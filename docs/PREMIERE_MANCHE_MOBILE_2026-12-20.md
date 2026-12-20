@@ -154,3 +154,16 @@ serveur. L’astuce ne revient que si sa fenêtre serveur est toujours
 ouverte. Le PC, les alertes, la finale, la fusion et les commandes ne
 changent pas. Vérifier en partie une alerte juste avant et pendant
 l’astuce, puis sa disparition avant/après la fin de la fenêtre.
+
+## Pads d’entraînement : observer uniquement le lobby
+
+Le script d’entraînement parcourait le monde entier et recevait les
+arrivées et retraits de tous les éléments des arènes, alors que ses pads
+sont des enfants directs de `GeneratedMap/Lobby/Activities`. Il suit
+maintenant uniquement ces dossiers et les pads qu’ils contiennent.
+Un pad qui arrive avant son attribut reste pris en charge ; les effets
+et abonnements de l’ancien lobby sont retirés s’il est remplacé.
+
+Les boosts, leur confirmation, les réglages graphiques et la progression
+ne changent pas. En partie réelle, vérifier le boost avant et après le
+changement d’arène, ainsi que l’arrivée tardive d’un pad sur mobile.

@@ -63,4 +63,61 @@ function Registry.new(onAttach, onDetach)
     return {watch = watch, stop = stop, count = count}
 end
 
+-- Follow named direct children. Arena parts never enter the pad registry,
+-- even when an arena is rebuilt while the lobby client remains alive.
+local LOBBY_PATH = {"GeneratedMap", "Lobby", "Activities"}
+
+function Registry.observeLobby(workspaceRoot, observers)
+    local function bind(parent, level)
+        local alive = true
+        local expected = LOBBY_PATH[level]
+        local child, disconnectChild
+        local watched = {}
+        local function sync(instance)
+            if not alive then return end
+            if expected then
+                if instance and instance.Name ~= expected then return end
+                local nextChild = parent:FindFirstChild(expected)
+                if nextChild == child then return end
+                if disconnectChild then disconnectChild() end
+                child = nextChild
+                disconnectChild = child and bind(child, level + 1) or nil
+            elseif instance then
+                -- Deferred add/remove events can describe an old parent.
+                if instance.Parent == parent then
+                    if observers.watch(instance) then
+                        watched[instance] = true
+                    end
+                elseif watched[instance] then
+                    watched[instance] = nil
+                    observers.stop(instance)
+                end
+            end
+        end
+
+        local added = parent.ChildAdded:Connect(sync)
+        local removed = parent.ChildRemoved:Connect(sync)
+        if expected then
+            sync()
+        else
+            for _, instance in ipairs(parent:GetChildren()) do
+                sync(instance)
+            end
+        end
+
+        return function()
+            alive = false
+            added:Disconnect()
+            removed:Disconnect()
+            if disconnectChild then disconnectChild() end
+            for pad in pairs(watched) do
+                observers.stop(pad)
+            end
+            table.clear(watched)
+        end
+    end
+
+    return bind(workspaceRoot, 1)
+end
+
 return Registry
