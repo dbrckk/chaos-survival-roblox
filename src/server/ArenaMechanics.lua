@@ -49,13 +49,16 @@ ArenaMechanics.Definitions = {
     },
     Towers = {
         Name = "UPDRAFT PADS",
-        Hint = "Climb four marked tower routes; use cyan updrafts and Skyrails; warning bridges can vanish",
+        Hint = "Cyan lifts lead to the first tower landings; cross Skyrails or detour around warning bridges",
         Color = Color3.fromRGB(65, 220, 255),
         Pads = {
-            {offset = Vector3.new(-28, 1.7, -28), impulse = Vector3.new(8, 55, 8)},
-            {offset = Vector3.new(28, 1.7, -28), impulse = Vector3.new(-8, 55, 8)},
-            {offset = Vector3.new(-28, 1.7, 28), impulse = Vector3.new(8, 55, -8)},
-            {offset = Vector3.new(28, 1.7, 28), impulse = Vector3.new(-8, 55, -8)},
+            -- Keep the four lift IDs, but place each on its actual approach
+            -- rather than beneath the tower it cannot reach. At the maximum
+            -- shrink both the pad and landing keep their separate footprints.
+            {offset = Vector3.new(-5, 1.7, -27.5), impulse = Vector3.new(-2.5, 49, 32), lift = 1},
+            {offset = Vector3.new(5, 1.7, -27.5), impulse = Vector3.new(2.5, 49, 32), lift = 4},
+            {offset = Vector3.new(-5, 1.7, 27.5), impulse = Vector3.new(-2.5, 49, -32), lift = 7},
+            {offset = Vector3.new(5, 1.7, 27.5), impulse = Vector3.new(2.5, 49, -32), lift = 10},
         },
     },
     Crossroads = {
@@ -110,7 +113,7 @@ ArenaMechanics.Definitions = {
 -- collapsing bridge, gold impulse lane or floor shockwave.
 ArenaMechanics.BaselineHints = {
     Classic = "Blue escape pads launch outward; four Grid Circuit nodes lead clockwise",
-    Towers = "Climb from the hub through low-to-high decks; cyan updrafts assist when safe",
+    Towers = "Step on a cyan lift to reach the first landing, then jump up the tower",
     Crossroads = "Reach the hub, then climb an outer lane and its elevated side branch",
     Orbital = "Follow a floor-level green booster to an outer ramp and cross a Helix",
     Harbor = "Follow cargo switchbacks; two different blue squall pads in 14s earn a transfer boost",
@@ -156,6 +159,9 @@ local function createPad(folder, center, definition, index)
     -- Authoritative index for two distinct Harbor transfers; no client
     -- touch claims or string parsing of prefabs.
     pad:SetAttribute("ArenaMobilityPadIndex", index)
+    if padDefinition.lift then
+        pad:SetAttribute("TowerLiftPlatform", padDefinition.lift)
+    end
     pad:SetAttribute("ImpulseX", padDefinition.impulse.X)
     pad:SetAttribute("ImpulseY", padDefinition.impulse.Y)
     pad:SetAttribute("ImpulseZ", padDefinition.impulse.Z)
@@ -235,6 +241,77 @@ function ArenaMechanics.readPadImpulse(pad, fallback)
     )
 end
 
+-- Award and spending pads are distinct: a lingering hit or repeated
+-- use of the same slab cannot automatically consume a new charge.
+function ArenaMechanics.canSpendHarborTransfer(state, padIndex, overdrive)
+    return overdrive ~= true and type(state) == "table"
+        and state.earned == true and type(padIndex) == "number"
+        and padIndex % 1 == 0 and padIndex >= 1 and padIndex <= 4
+        and state.index ~= padIndex
+end
+
+-- Aim a single bounded impulse at the LIVE landing footprint. No tween,
+-- teleport or lock on the character: normal steering still applies.
+function ArenaMechanics.towerLiftTrajectory(origin, landing, rise, gravity)
+    if type(gravity) ~= "number" or gravity ~= gravity or gravity < 35
+        or gravity > 235 or type(rise) ~= "number" or rise ~= rise
+        or rise < 1 or rise > 4.7 then return nil end
+    local delta = Vector3.new(landing.X - origin.X, 0, landing.Z - origin.Z)
+    local apex = rise + 2.1
+    local vy = math.sqrt(2 * gravity * apex)
+    local time = (vy + math.sqrt(2 * gravity * (apex - rise))) / gravity
+    local planar = delta * (1 / time)
+    if planar.Magnitude > 55 or vy > 58 then return nil end
+    return Vector3.new(planar.X, vy, planar.Z), time
+end
+
+-- Shared by the real touch and the NPC's checked contact. The existing
+-- directional impulse attributes remain usable for guide art and all
+-- other arenas; only lifts use a ballistic target.
+function ArenaMechanics.towerLiftVelocity(pad, root, gravity, overdrive)
+    local targetIndex = pad:GetAttribute("TowerLiftPlatform")
+    local expected = ArenaMechanics.Definitions.Towers.Pads[
+        pad:GetAttribute("ArenaMobilityPadIndex")]
+    if not expected or expected.lift ~= targetIndex then return nil end
+    local mechanics = pad.Parent
+    local arena = mechanics and mechanics.Parent
+    local base = arena and arena:FindFirstChild("Base")
+    local platforms = arena and arena:FindFirstChild("Platforms")
+    local target = platforms and platforms:FindFirstChild("Platform" .. targetIndex)
+    if not arena or arena:GetAttribute("VariantId") ~= "Towers"
+        or not pad.CanTouch or not base or not base:IsA("BasePart")
+        or not target or not target:IsA("BasePart") or not target.Anchored
+        or not target.CanCollide or target.Transparency >= 0.75
+        or target:GetAttribute("RouteTier") ~= 1
+        or target:GetAttribute("CollapsePhase") ~= nil then
+        return nil
+    end
+    local offset = root.Position - pad.Position
+    if math.abs(offset.X) > pad.Size.X * 0.61
+        or math.abs(offset.Z) > pad.Size.Z * 0.61
+        or offset.Y < -0.5 or offset.Y > 4.8 then return nil end
+
+    local mass = root.AssemblyMass
+    local gravityForce = root:FindFirstChild("MoonGravityForce")
+    if gravityForce and gravityForce:IsA("VectorForce") and gravityForce.Enabled
+        and mass > 0 then
+        gravity -= math.max(0, gravityForce.Force.Y / mass)
+    end
+    local rise = target.Position.Y + target.Size.Y * 0.5
+        - base.Position.Y - base.Size.Y * 0.5
+    local aim = target.Position
+    if overdrive then
+        -- Overdrive carries a bit farther onto the SAME landing without
+        -- raising the arc into the overhead bridge or overshooting it.
+        local heading = target.Position - pad.Position
+        local flat = Vector3.new(heading.X, 0, heading.Z)
+        if flat.Magnitude > 0.1 then
+            aim += flat.Unit * (math.min(target.Size.X, target.Size.Z) * 0.16)
+        end
+    end
+    return ArenaMechanics.towerLiftTrajectory(root.Position, aim, rise, gravity)
+end
+
 function ArenaMechanics.cooldownFor(finalRush)
     return finalRush == true and 0.65 or 1.1
 end
@@ -305,9 +382,15 @@ function ArenaMechanics.start(ctx, variantId)
                 return
             end
             local finalRush = ctx.FinalRush and ctx.FinalRush() == true
+            local overdrive = ctx.Overdrive and ctx.Overdrive() == true
+            local liftVelocity
+            if variantId == "Towers" then
+                liftVelocity = ArenaMechanics.towerLiftVelocity(
+                    pad, root, workspace.Gravity, overdrive)
+                if not liftVelocity then return end
+            end
             cooldownUntil[player.UserId] = now + ArenaMechanics.cooldownFor(finalRush)
 
-            local overdrive = ctx.Overdrive and ctx.Overdrive() == true
             -- A Harbor combo is recorded only AFTER a real eligible pad
             -- contact; random movement or client input cannot claim it.
             local harborNewClear = false
@@ -326,6 +409,7 @@ function ArenaMechanics.start(ctx, variantId)
                     player:SetAttribute("RoundHarborTransferEarned", true)
                     player:SetAttribute("RoundHarborTransferReady", true)
                 end
+                player:SetAttribute("RoundHarborTransferPad", nextState and nextState.index or 0)
                 player:SetAttribute("RoundHarborTransferStep",
                     nextState and nextState.earned and 2 or 1)
                 player:SetAttribute("RoundHarborTransferDeadline",
@@ -339,8 +423,10 @@ function ArenaMechanics.start(ctx, variantId)
             -- cooldown and physics limit.
             local circuitBoost = variantId == "Classic" and not overdrive
                 and player:GetAttribute("RoundGridCircuitBoostReady") == true
-            local harborBoost = variantId == "Harbor" and not overdrive
+            local harborBoost = variantId == "Harbor"
                 and player:GetAttribute("RoundHarborTransferReady") == true
+                and ArenaMechanics.canSpendHarborTransfer(
+                    harborTransferStates[player], index, overdrive)
             local currentImpulse = ArenaMechanics.readPadImpulse(pad, impulse)
             local appliedImpulse = ArenaMechanics.impulseFor(
                 currentImpulse, overdrive or circuitBoost or harborBoost)
@@ -351,7 +437,7 @@ function ArenaMechanics.start(ctx, variantId)
                 player:SetAttribute("RoundHarborTransferReady", false)
             end
 
-            root.AssemblyLinearVelocity = ArenaMechanics.safeVelocity(
+            root.AssemblyLinearVelocity = liftVelocity or ArenaMechanics.safeVelocity(
                 root.AssemblyLinearVelocity, appliedImpulse)
             if ctx.OnArenaMechanicUsed then
                 local label = definition.Name

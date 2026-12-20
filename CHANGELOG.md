@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Tower access lifts and readable Harbor transfers (candidate)
+
+- Four Tower Run pads now lead into the actual first landings. Players and NPCs share a bounded impulse based on live geometry and gravity.
+- Harbor pads show the second checkpoint and eligible bonus pad. Repeat contact on the charging pad cannot spend that same charge.
+- Optional pad housings follow shrinking arenas; no new world parts or interface layers.
+- [French map mechanics and verification](docs/MECANIQUES_TOWER_HARBOR_2026-12-21.md).
+
 ## 2026-12-21 — More forgiving tower jumps and emergency retreat routes (candidate)
 
 - Enlarge four Tower Run transfers and four Crossroads final landings without changing elevations, endpoints, spawn positions or platform IDs.

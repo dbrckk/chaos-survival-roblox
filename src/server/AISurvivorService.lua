@@ -4348,12 +4348,19 @@ local function tryPadImpulse(record, root, now)
 
     local overdrive = currentState.overdrive == true
     local variant = arenaVariantId()
+    local liftVelocity
+    if variant == "Towers" then
+        liftVelocity = ArenaMechanics.towerLiftVelocity(
+            record.targetPart, root, workspace.Gravity, overdrive)
+        if not liftVelocity then return end
+    end
+    local padIndex = record.targetPart:GetAttribute("ArenaMobilityPadIndex")
     -- NPC and human Harbor transfer chains use the SAME two distinct
     -- physical pad rule. No teleport or fabricated touch event.
     if variant == "Harbor" and record.model then
         local nextState, completed = ArenaMechanics.advanceHarborTransfer(
             record.harborTransferState,
-            record.targetPart:GetAttribute("ArenaMobilityPadIndex"), now)
+            padIndex, now)
         record.harborTransferState = nextState
         if completed
             and record.model:GetAttribute("HarborTransferEarned") ~= true then
@@ -4366,10 +4373,11 @@ local function tryPadImpulse(record, root, now)
     local circuitBoost = variant == "Classic" and not overdrive
         and record.model
         and record.model:GetAttribute("GridCircuitBoostReady") == true
-    local harborBoost = variant == "Harbor" and not overdrive
-        and record.model
+    local harborBoost = variant == "Harbor" and record.model
         and record.model:GetAttribute("HarborTransferReady") == true
-    root.AssemblyLinearVelocity = ArenaMechanics.safeVelocity(
+        and ArenaMechanics.canSpendHarborTransfer(
+            record.harborTransferState, padIndex, overdrive)
+    root.AssemblyLinearVelocity = liftVelocity or ArenaMechanics.safeVelocity(
         root.AssemblyLinearVelocity,
         ArenaMechanics.impulseFor(
             impulse, overdrive or circuitBoost or harborBoost)
