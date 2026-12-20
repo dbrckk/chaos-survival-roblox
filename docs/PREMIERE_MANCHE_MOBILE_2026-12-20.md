@@ -167,3 +167,17 @@ et abonnements de l’ancien lobby sont retirés s’il est remplacé.
 Les boosts, leur confirmation, les réglages graphiques et la progression
 ne changent pas. En partie réelle, vérifier le boost avant et après le
 changement d’arène, ainsi que l’arrivée tardive d’un pad sur mobile.
+
+## Retour au lobby : un vrai décompte avant la revanche
+
+Le panneau de récap utilise les secondes d’intermission reçues du
+serveur. Avant le vote, il indique « Prépare-toi » et le décompte ;
+pendant le vote, il indique l’action et le temps restant. En attente
+sans échéance, il ne montre aucun chrono. Un profil non chargé conserve
+son message de chargement. Un résultat répété ou plus ancien ne masque
+plus le panneau après le début du retour au lobby ; la consigne liée
+à la cause réelle de l’élimination reste affichée quand elle existe.
+
+Vérifier le panneau FR et EN en rejoignant la revanche à différents
+moments. Il n’y a ni délai ajouté, ni vote automatique, ni aller-retour
+réseau supplémentaire.
