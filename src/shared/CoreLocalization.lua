@@ -1041,6 +1041,20 @@ function CoreLocalization.challengeShort(localeId, challengeId, fallback)
         or fallback
 end
 
+-- Only station copy is translated; prompt activation, range and state stay native.
+local TEAM_RELAY_FR = {
+    ["ACTIVATE RECHARGE"] = "Activer la recharge",
+    ["TEAM RELAY A"] = "Relais de groupe A",
+    ["TEAM RELAY B"] = "Relais de groupe B",
+    ["TEAM DASH\nREADY"] = "DASH DE GROUPE\nDISPONIBLE",
+    ["TEAM DASH\nALLY HELPED"] = "DASH DE GROUPE\nALLIÉ AIDÉ",
+    ["TEAM DASH\nRELAY USED"] = "DASH DE GROUPE\nRELAIS UTILISÉ",
+}
+
+function CoreLocalization.teamRelayCopy(value)
+    return TEAM_RELAY_FR[value] or value
+end
+
 -- Server mechanic IDs are stable English tokens. Translate only the short
 -- reward banner; do not change IDs used by analytics or gameplay state.
 local MECHANIC_FEEDBACK_FR = {
@@ -1070,6 +1084,7 @@ local MECHANIC_FEEDBACK_FR = {
     ["DASH RESERVE"] = "DASH BONUS +1",
     ["TEAM DASH SHARED"] = "DASH PARTAGÉ",
     ["ALLY DASH SHARED"] = "ALLIÉ : DASH RECHARGÉ",
+    ["ALLY DASH RESERVE"] = "ALLIÉ : DASH BONUS +1",
 }
 
 function CoreLocalization.mechanicFeedback(localeId, mechanicId)

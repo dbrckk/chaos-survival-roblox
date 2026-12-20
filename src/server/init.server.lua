@@ -1662,7 +1662,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
                     target:SetAttribute("RoundBotDashReceived", botHelp + 1)
                     arenaMechanicFeedbackEvent:FireClient(target, {
                         variantId = currentArenaVariant,
-                        mechanicName = "ALLY DASH SHARED",
+                        mechanicName = benefit.kind == "reserve"
+                            and "ALLY DASH RESERVE" or "ALLY DASH SHARED",
                         overdrive = false,
                     })
                     GameAnalytics.custom(target, "TeamDashBotHelped", 1,

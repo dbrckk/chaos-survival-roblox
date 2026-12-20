@@ -111,3 +111,19 @@ et le repère au sol gardent l’identité du danger ; les invites qui
 dépendent d’un compte à rebours, notamment l’onde de choc, le conservent.
 Vérifier sur le candidat l’arrivée d’une alerte pendant l’intro et la
 libération du canal après l’impact, en FR/EN et en mouvements réduits.
+
+## Relais coopératifs : distinguer recharge et réserve
+
+L’invite native du relais indique « Activer la recharge » et garde la
+commande Roblox de maintien sur tactile, clavier et manette. En FR, le
+panneau en arène distingue « Disponible », « Relais utilisé » et
+« Allié aidé », y compris quand une console apparaît après l’arrivée du
+joueur. Les clients EN gardent le libellé anglais. Un allié qui donne une
+charge de réserve affiche « Allié : dash bonus +1 » plutôt que de prétendre
+que le dash a été rechargé. La recharge immédiate garde son message.
+Aucun nouveau bandeau, sondage de l’arène ou changement d’équilibrage.
+
+À vérifier sur Roblox : s’approcher d’un relais FR et EN, maintenir la
+commande native, quitter puis retrouver sa zone et comparer le texte au
+résultat réel avec un dash en récupération et un dash déjà prêt. Vérifier
+aussi qu’une alerte urgente garde la priorité sur la notification du relais.

@@ -250,12 +250,13 @@ local function build(folder, position, index, color)
     end
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "ShareDashCharge"
-    prompt.ActionText = "RECHARGE TEAM DASH"
+    prompt.ActionText = "ACTIVATE RECHARGE"
     prompt.ObjectText = index == 1 and "TEAM RELAY A" or "TEAM RELAY B"
     prompt.HoldDuration = TeamDashRelay.HoldSeconds
     prompt.MaxActivationDistance = TeamDashRelay.PromptDistance
     prompt.RequiresLineOfSight = false
     prompt.KeyboardKeyCode = Enum.KeyCode.E
+    prompt:AddTag("ChaosTeamDashRelayCopy")
     prompt.Parent = head
 
     local label = Instance.new("BillboardGui")
@@ -278,7 +279,8 @@ local function build(folder, position, index, color)
     text.Font = Enum.Font.GothamBold
     text.TextScaled = true
     text.TextColor3 = color
-    text.Text = "TEAM DASH\nHOLD TO SHARE"
+    text.Text = "TEAM DASH\nREADY"
+    text:AddTag("ChaosTeamDashRelayCopy")
     text.Parent = label
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 7)
