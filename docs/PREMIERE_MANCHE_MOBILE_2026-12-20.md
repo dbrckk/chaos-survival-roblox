@@ -127,3 +127,18 @@ Aucun nouveau bandeau, sondage de l’arène ou changement d’équilibrage.
 commande native, quitter puis retrouver sa zone et comparer le texte au
 résultat réel avec un dash en récupération et un dash déjà prêt. Vérifier
 aussi qu’une alerte urgente garde la priorité sur la notification du relais.
+
+## Chargement tactile : ne pas démarrer le guide de boost PC
+
+Le repère facultatif du pad de boost du compte à rebours est réservé aux
+clients sans commandes tactiles. Avant, son script parcourait quand même
+tous les objets de la carte au chargement ou au changement d’arène et
+écoutait les ajouts, les retraits et les changements de manche, même sur
+tactile. Il s’arrête maintenant avant la création du dossier local et
+avant toute connexion ou lecture de carte. Le guide de saut tactile,
+l’entraînement du lobby, les alertes et le repère PC ne changent pas.
+
+Pour mesurer le gain en jeu, comparer la même arène et le même scénario
+d’arrivée sur mobile avant/après, notamment les images longues au
+chargement. Le contrôle Luau reproduit la suppression du travail du
+script, pas un gain de FPS sur appareil.

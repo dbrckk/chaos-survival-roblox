@@ -1,8 +1,14 @@
+local UserInputService = game:GetService("UserInputService")
+
+-- Touch already uses rookie-parkour-cue for the first jump. This optional
+-- desktop boost marker never displayed on touch, but still subscribed to
+-- round/map changes and traversed the generated world on every map bind.
+if UserInputService.TouchEnabled then return end
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
@@ -323,8 +329,7 @@ local function buildWorldBeacon(part, color)
 end
 
 local function mark(part, text, color)
-    if currentTarget == part and highlight
-        and (billboard or UserInputService.TouchEnabled) then
+    if currentTarget == part and highlight and billboard then
         return
     end
 
@@ -346,11 +351,6 @@ local function mark(part, text, color)
     highlight.Parent = markerFolder
 
     buildWorldBeacon(part, color)
-
-    -- Mobile already shows the survival goal and imminent hazard in two
-    -- existing HUD owners. A third AlwaysOnTop label obscures the avatar
-    -- on narrow screens; the bounded world highlight alone is enough.
-    if UserInputService.TouchEnabled then return end
 
     billboard = Instance.new("BillboardGui")
     billboard.Name = "RookieGuideLabel"
@@ -448,10 +448,7 @@ local function refresh()
     end
 
     if currentState.phase == "ready" then
-        -- Touch uses the jump cue during READY. A second world marker
-        -- for an optional boost can point in a different direction.
-        if UserInputService.TouchEnabled
-            or player:GetAttribute("RoundParticipant") ~= true
+        if player:GetAttribute("RoundParticipant") ~= true
             or player:GetAttribute("RoundEliminated") == true then
             clearMarker()
             return
