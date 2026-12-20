@@ -53,6 +53,9 @@ arrive, et pour le profil « Réduire les mouvements ».
    cohérents. À l’horizon : silhouettes, pas de détails minuscules.
    Réutiliser les PBR déjà approuvés lorsqu’ils font une différence
    visible. N’introduire aucun upload ou achat sans décisions séparées.
+   Le [lot sols et repères](REPERES_ET_SOLS_ARENES_2026-12-21.md) a
+   corrigé les marquages et le contraste des premiers paliers des cinq
+   arènes. Les captures Roblox restent à faire.
 4. **Donner une scène forte aux catastrophes sans recouvrir les appuis.**
    Premier duo : météores + bombes, ensuite lave dans un autre décor,
    puis Blackout et onde de choc. Chaque effet se lit d’abord par sa

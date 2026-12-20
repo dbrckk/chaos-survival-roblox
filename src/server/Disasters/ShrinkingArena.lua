@@ -37,9 +37,15 @@ end
 -- Flat decals and panel insets are decoration, not collision geometry.
 -- Scale their footprint with the base so they never show a ghost floor
 -- beyond the shrinking walkable surface.
-function D.scaledFloorTransform(originalSize, localPosition, scale)
+function D.scaledFloorTransform(originalSize, localPosition, scale, verticalCylinder)
     local safeScale = math.clamp(tonumber(scale) or 1, 0.05, 1)
     local size = typeof(originalSize) == "Vector3" and originalSize or Vector3.one
+    if verticalCylinder then
+        -- World height is local X on the horizontal Orbital badge.
+        return Vector3.new(size.X, math.max(0.05, size.Y * safeScale),
+            math.max(0.05, size.Z * safeScale)),
+            D.scaledLocalPosition(localPosition, safeScale)
+    end
     return Vector3.new(
         math.max(0.05, size.X * safeScale),
         size.Y,
@@ -96,6 +102,10 @@ function D.start(ctx)
                     or name:match("^TowerAscentChevron%d+_%-?%d+$")
                     or name:match("^CrossroadLaneFill%d+$")
                     or name:match("^FluxRouteChevron%d+_%d+_%-?%d+$")
+                    or name == "CrossroadHubMark" or name == "OrbitalCoreMark"
+                    or name:match("^OrbitalSpoke%d+$")
+                    or name:match("^HarborQuayInlay%d+$")
+                    or name:match("^FloorMaintenancePanel%d+$")
                     -- Keep 320-stud district navigation markings on the
                     -- contracting floor, not floating beyond lethal edges.
                     -- All original thin floor panels, recessed seams,
@@ -108,6 +118,7 @@ function D.start(ctx)
                 if floorArt then
                     floorDetails[#floorDetails+1] = {
                         part = item,
+                        verticalCylinder = name == "OrbitalCoreMark",
                         size = item.Size,
                         cframe = item.CFrame,
                         localCFrame = originalCFrame:ToObjectSpace(item.CFrame),
@@ -342,7 +353,7 @@ function D.start(ctx)
                 local floorArt = state.part
                 if floorArt.Parent then
                     local size, position = D.scaledFloorTransform(
-                        state.size, state.localPosition, scale
+                        state.size, state.localPosition, scale, state.verticalCylinder
                     )
                     local rotationOnly = state.localCFrame - state.localCFrame.Position
                     floorArt.Size = size

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Legible landings and inlaid map navigation (candidate)
+
+- Fix spawn chevron direction, clarify real ascent approaches, and separate the painted Crossroads lanes from their hub.
+- Lay Orbital’s corrected radial badge flat, separate Harbor’s metal quay inlays, and keep remaining inlays attached to the solid arena during shrink.
+- Give near landings five distinct material tones; Harbor’s detailed tread and native fallback now match. No new parts, lights, purchases or physics changes.
+- [French map notes and validation](docs/REPERES_ET_SOLS_ARENES_2026-12-21.md).
+
 ## 2026-12-21 — Harbor crane silhouettes and Orbital containment assets (candidate)
 
 - Four Harbor native gantry fallback models use angled support legs, beveled counterweights, and a connected cab/hoist assembly. Approved moving meshes and their sensors are untouched.

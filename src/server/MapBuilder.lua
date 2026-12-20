@@ -1389,6 +1389,17 @@ local function addArenaHologram(decor, config, variant, theme)
     hint.Parent = gui
 end
 
+-- Build both arms from endpoints. Local -Z is forward: the larger
+-- separation is at the tail, regardless of arena orientation. Keep a
+-- small seam at the tip so the arms do not render coplanar over each other.
+local function setChevronArm(mark, facing, side, spread, depth)
+    local tail = (facing * CFrame.new(side * spread, 0, depth * 0.5)).Position
+    local tip = (facing * CFrame.new(
+        side * mark.Size.X * 0.55, 0, -depth * 0.5)).Position
+    mark.Size = Vector3.new(mark.Size.X, mark.Size.Y, (tip - tail).Magnitude)
+    mark.CFrame = CFrame.lookAt(tail:Lerp(tip, 0.5), tip, Vector3.yAxis)
+end
+
 local function addVariantFloorLanguage(decor, config, variant, theme)
     local center = config.ArenaCenter
 
@@ -1437,15 +1448,13 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
                 local marker = decorPart(
                     decor,
                     "ClassicEntryChevron" .. routeIndex .. "_" .. tostring(side),
-                    Vector3.new(0.15, 0.05, 1.35),
+                    Vector3.new(0.23, 0.05, 1.35),
                     position,
                     routeIndex % 2 == 0 and theme.Secondary or theme.Accent,
                     VisualTheme.Materials.Glow
                 )
-                marker.CFrame = facing
-                    * CFrame.new(side * 0.36, 0, 0)
-                    * CFrame.Angles(0, math.rad(side * 36), 0)
-                marker.Transparency = 0.47
+                setChevronArm(marker, facing, side, 0.72, 1.18)
+                marker.Transparency = 0.38
             end
         end
     elseif variant.Id == "Towers" then
@@ -1488,30 +1497,30 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
         }
         for index, signs in ipairs(approaches) do
             local x, z = signs[1], signs[2]
-            local origin = center + Vector3.new(x * 10, 1.22, z * 23)
-            local firstDeck = center + Vector3.new(x * 6, 1.22, z * 14)
+            local origin = center + Vector3.new(x * 10, 1.27, z * 23)
+            local firstDeck = center + Vector3.new(x * 6, 1.27, z * 14)
             local facing = CFrame.lookAt(origin, firstDeck, Vector3.yAxis)
             for side = -1, 1, 2 do
                 local arrow = decorPart(
                     decor,
                     "TowerAscentChevron" .. index .. "_" .. tostring(side),
-                    Vector3.new(0.14, 0.055, 1.25),
+                    Vector3.new(0.23, 0.055, 1.25),
                     origin,
                     index % 2 == 0 and theme.Accent or theme.Secondary,
                     VisualTheme.Materials.Glow
                 )
-                arrow.CFrame = facing
-                    * CFrame.new(side * 0.37, 0, 0)
-                    * CFrame.Angles(0, math.rad(side * 34), 0)
-                arrow.Transparency = 0.47
+                setChevronArm(arrow, facing, side, 0.72, 1.18)
+                arrow.Transparency = 0.38
             end
         end
     elseif variant.Id == "Crossroads" then
+        -- Terminate each approach just before the hub instead of drawing
+        -- four overlapping transparent quads through its centre.
         local laneDefs = {
-            {size = Vector3.new(13, 0.08, 56), offset = Vector3.new(0, 1.20, -25)},
-            {size = Vector3.new(13, 0.08, 56), offset = Vector3.new(0, 1.20, 25)},
-            {size = Vector3.new(56, 0.08, 13), offset = Vector3.new(-25, 1.20, 0)},
-            {size = Vector3.new(56, 0.08, 13), offset = Vector3.new(25, 1.20, 0)},
+            {size = Vector3.new(12, 0.08, 50), offset = Vector3.new(0, 1.22, -37)},
+            {size = Vector3.new(12, 0.08, 50), offset = Vector3.new(0, 1.22, 37)},
+            {size = Vector3.new(50, 0.08, 12), offset = Vector3.new(-37, 1.22, 0)},
+            {size = Vector3.new(50, 0.08, 12), offset = Vector3.new(37, 1.22, 0)},
         }
         for i, def in ipairs(laneDefs) do
             local lane = decorPart(
@@ -1526,7 +1535,7 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
         end
 
         -- Flux Relay navigation is physically readable from the floor.
-        -- Inlaid cyan chevrons teach the return-to-hub loop rather than
+        -- Inlaid chevrons mark the return-to-hub loop rather than
         -- forcing the player to decode a HUD paragraph during a disaster.
         for laneIndex = 1, 4 do
             local direction = laneIndex == 1 and Vector3.new(1, 0, 0)
@@ -1534,7 +1543,7 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
                     or (laneIndex == 3 and Vector3.new(-1, 0, 0)
                         or Vector3.new(0, 0, -1)))
             for stepIndex = 1, 3 do
-                local distance = 23 + stepIndex * 3.15
+                local distance = 17 + stepIndex * 5
                 local position = center + direction * distance
                     + Vector3.new(0, 1.29, 0)
                 local facing = CFrame.lookAt(position,
@@ -1544,13 +1553,12 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
                         decor,
                         "FluxRouteChevron" .. laneIndex .. "_" ..
                             stepIndex .. "_" .. tostring(side),
-                        Vector3.new(0.13, 0.05, 0.95),
+                        Vector3.new(0.22, 0.05, 1.18),
                         position,
                         stepIndex == 3 and theme.Accent or theme.Secondary,
                         VisualTheme.Materials.Glow
                     )
-                    mark.CFrame = facing * CFrame.new(side * 0.38, 0, 0)
-                        * CFrame.Angles(0, math.rad(side * 34), 0)
+                    setChevronArm(mark, facing, side, 0.70, 1.14)
                     mark.Transparency = 0.36 + (3 - stepIndex) * 0.06
                     mark.CastShadow = false
                 end
@@ -1583,11 +1591,12 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
         for index, lane in ipairs(lanes) do
             local line = decorPart(
                 decor, "HarborQuayInlay" .. index,
-                lane.alongX and Vector3.new(52, 0.055, 0.45)
-                    or Vector3.new(0.45, 0.055, 52),
-                center + Vector3.new(lane.x, 1.20, lane.z),
-                index % 2 == 0 and theme.Accent or theme.Secondary,
-                theme.PanelMaterial
+                lane.alongX and Vector3.new(42, 0.055, 0.68)
+                    or Vector3.new(0.68, 0.055, 42),
+                center + Vector3.new(lane.x, 1.21, lane.z),
+                theme.Detail:Lerp(index % 2 == 0 and theme.Accent
+                    or theme.Secondary, 0.22),
+                Enum.Material.DiamondPlate
             )
             line.Transparency = 0.38
             line.CastShadow = false
@@ -1595,16 +1604,17 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
     elseif variant.Id == "Orbital" then
         for i = 0, 7 do
             local angle = math.rad(i * 45)
-            local radius = 25
+            local innerRadius, outerRadius = 8, 26
+            local midRadius = (innerRadius + outerRadius) * 0.5
             local position = center + Vector3.new(
-                math.cos(angle) * radius * 0.5,
-                1.20,
-                math.sin(angle) * radius * 0.5
+                math.cos(angle) * midRadius,
+                1.21,
+                math.sin(angle) * midRadius
             )
             local spoke = decorPart(
                 decor,
                 "OrbitalSpoke" .. tostring(i + 1),
-                Vector3.new(radius, 0.07, 0.20),
+                Vector3.new(outerRadius - innerRadius, 0.07, i % 2 == 0 and 0.30 or 0.20),
                 position,
                 i % 2 == 0 and theme.Accent or theme.Secondary,
                 VisualTheme.Materials.Glow
@@ -1616,11 +1626,13 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
         local coreMark = decorPart(
             decor,
             "OrbitalCoreMark",
-            Vector3.new(14, 0.10, 14),
+            Vector3.new(0.10, 14, 14),
             center + Vector3.new(0, 1.21, 0),
             theme.Detail:Lerp(theme.Accent, 0.28),
             theme.PanelMaterial or Enum.Material.Metal
         )
+        -- Roblox cylinders run along local X. After the quarter turn
+        -- thickness is vertical; the eight radial seams stop outside it.
         coreMark.Shape = Enum.PartType.Cylinder
         coreMark.CFrame = CFrame.new(coreMark.Position) * CFrame.Angles(0, 0, math.rad(90))
         coreMark.Transparency = 0.34
@@ -1631,10 +1643,10 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
     local panelRotation = variant.Id == "Orbital" and 45
         or (variant.Id == "Crossroads" and 0 or 8)
     local panelOffsets = {
-        Vector3.new(-panelOffsetX, 1.17, -panelOffsetZ),
-        Vector3.new(panelOffsetX, 1.17, -panelOffsetZ),
-        Vector3.new(-panelOffsetX, 1.17, panelOffsetZ),
-        Vector3.new(panelOffsetX, 1.17, panelOffsetZ),
+        Vector3.new(-panelOffsetX, 1.21, -panelOffsetZ),
+        Vector3.new(panelOffsetX, 1.21, -panelOffsetZ),
+        Vector3.new(-panelOffsetX, 1.21, panelOffsetZ),
+        Vector3.new(panelOffsetX, 1.21, panelOffsetZ),
     }
     for i, offset in ipairs(panelOffsets) do
         local maintenance = decorPart(
@@ -1654,7 +1666,15 @@ local function addVariantFloorLanguage(decor, config, variant, theme)
     end
 end
 
-local function addPlatformFinish(decor, platform, index, theme)
+local LANDING_FACE = {
+    Classic = Color3.fromRGB(137, 163, 183), -- brushed alloy
+    Towers = Color3.fromRGB(119, 152, 159), -- cool structural steel
+    Crossroads = Color3.fromRGB(157, 145, 169), -- violet-gray deck coating
+    Orbital = Color3.fromRGB(169, 190, 185), -- pale reactor ceramic
+    Harbor = Color3.fromRGB(143, 166, 169), -- salt-washed quay hardware
+}
+
+local function addPlatformFinish(decor, platform, index, theme, variantId)
     local topPanel = decorPart(
         decor,
         "PlatformPanel" .. index,
@@ -1711,6 +1731,35 @@ local function addPlatformFinish(decor, platform, index, theme)
             perimeterStep == 8 and theme.Accent or theme.Secondary,
             perimeterStep == 8 and 0.13 or 0.06
         )
+    end
+
+    -- Prioritize the first approachable landings. Distant and ornamental
+    -- decks don't compete for the same contrast. Use the same cosmetic
+    -- panel/material so native, PBR and approved meshes preserve ownership.
+    local entry = parkourGrade == 1 or routeTier == 1
+        or platform:GetAttribute("PerimeterStep") == 1
+    local landingTone = LANDING_FACE[variantId]
+    if variantId == "Harbor" then
+        local cargo = tonumber(platform:GetAttribute("HarborStep"))
+        local spoke = tonumber(platform:GetAttribute("HarborSpokeStep"))
+        local skyway = platform:GetAttribute("HarborSkywayLane")
+        if skyway then
+            landingTone = Color3.fromRGB(113, 127, 131)
+        elseif spoke then
+            landingTone = Color3.fromRGB(151, 129, 106)
+            entry = spoke == 1
+        elseif cargo then
+            landingTone = Color3.fromRGB(145, 123, 103)
+            entry = cargo == 1
+        end
+        if skyway or spoke or cargo then
+            -- Existing timber inset, including Harbor's no-asset fallback.
+            -- More timber pigment, less blue from the maritime lighting.
+            topPanel.Color = topPanel.Color:Lerp(landingTone, entry and 0.80 or 0.68)
+        end
+    end
+    if landingTone then
+        topPanel.Color = topPanel.Color:Lerp(landingTone, entry and 0.54 or 0.21)
     end
 
     -- Four separate, shallow edge chamfers give the deck a deliberate
@@ -2542,15 +2591,14 @@ function MapBuilder.buildArena(config, variantId, arenaVariants, themeProvider)
             local guide = decorPart(
                 entryGuides,
                 "EntryChevron" .. i .. "_" .. tostring(side),
-                Vector3.new(2.6, 0.08, 0.24),
+                Vector3.new(0.25, 0.05, 1.50),
                 spawnPosition,
                 guideColor,
                 VisualTheme.Materials.Glow
             )
-            guide.CFrame = s.CFrame
-                * CFrame.new(side * 0.78, 0.04, -3.0)
-                * CFrame.Angles(0, math.rad(side * 34), 0)
-            guide.Transparency = 0.22
+            setChevronArm(guide, s.CFrame * CFrame.new(0, 0.09, -3.2),
+                side, 1.02, 1.63)
+            guide.Transparency = 0.34
         end
 
         local glow = part(
@@ -2977,7 +3025,7 @@ function MapBuilder.buildArena(config, variantId, arenaVariants, themeProvider)
         else
             trim.Transparency = 0.64
         end
-        addPlatformFinish(decor, platform, i, theme)
+        addPlatformFinish(decor, platform, i, theme, variant.Id)
         -- Real 320-stud arenas need strong visual destinations, not more
         -- small repeated squares. Twelve major route portals stand on
         -- PHYSICAL perimeter ascent decks #1, #4 and #8, not floating
@@ -3024,9 +3072,7 @@ function MapBuilder.buildArena(config, variantId, arenaVariants, themeProvider)
                         Vector3.new(0.30, 0.08, 2.55), point.Position,
                         tone, Enum.Material.Neon
                     )
-                    mark.CFrame = heading
-                        * CFrame.new(side * 0.62, 0, 0)
-                        * CFrame.Angles(0, math.rad(side * 35), 0)
+                    setChevronArm(mark, heading, side, 0.95, 1.62)
                     mark.Transparency = 0.34
                     mark:SetAttribute("PerimeterPlatformIndex", i)
                     mark:SetAttribute("ChaosWayfinding", true)

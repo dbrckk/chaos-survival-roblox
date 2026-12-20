@@ -361,14 +361,9 @@ local function addInsetModel(entry, platform, template, source)
     piece.TextureID = ""
     piece.Material = entry.insetMaterial
     piece.MaterialVariant = ""
-    if entry.timber then
-        -- Slate-grey weathered wood with subtle treatment by route family.
-        piece.Color = platform:GetAttribute("HarborSkywayLane") and Color3.fromRGB(118,107,96)
-            or (platform:GetAttribute("HarborSpokeRoute") and Color3.fromRGB(142,118,91)
-                or Color3.fromRGB(128,109,91))
-    else
-        piece.Color = platform.Color
-    end
+    -- Use the live, fitted owner panel on mount. This initial color is
+    -- hidden until fit and visibility validation succeed.
+    piece.Color = platform.Color
     piece:SetAttribute("PreserveNativeMaterial",true)
     local thickness = entry.timber and .031 or .075
     piece.Size = Vector3.new(width,thickness,length)
@@ -745,7 +740,9 @@ local function syncVisibility(entry, platform)
             and entry.inset.Parent ~= nil
             and entry.inset.Parent == getTemplate("PremiumJumpDeck")
         entry.insetVisible = safe
-        if safe and not entry.timber then
+        if safe then
+            -- Match the native surface when the high-detail mesh fits,
+            -- including the Harbor timber palette. No visible color pop.
             entry.insetPiece.Color = entry.panel.Color
         end
     end
