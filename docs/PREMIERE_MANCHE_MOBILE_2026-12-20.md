@@ -181,3 +181,15 @@ plus le panneau après le début du retour au lobby ; la consigne liée
 Vérifier le panneau FR et EN en rejoignant la revanche à différents
 moments. Il n’y a ni délai ajouté, ni vote automatique, ni aller-retour
 réseau supplémentaire.
+
+## Caméra tactile : arrêter les vérifications hors partie
+
+Le système qui rend les obstacles devant la caméra légèrement
+transparents vérifie toujours la visibilité à la même cadence pendant
+le compte à rebours et la manche, uniquement pour un participant.
+Il n’a plus de minuterie en attente au lobby ou en spectateur.
+À l’élimination, les transparences locales sont restaurées sans attendre
+le prochain contrôle. Le premier contrôle part dès la reprise et un
+contrôle différé de l’ancienne manche ne peut pas modifier la nouvelle.
+Les limites de transparence et les vérifications de caméra restent
+inchangées. Ce gain de travail ne vaut pas une mesure de FPS sur mobile.

@@ -1,8 +1,10 @@
 -- Keep the local avatar readable on Android when a nearby arena
 -- support or another survivor blocks the third-person camera. Cosmetic
 -- local fading only; no physics, replication or server gameplay changes.
-local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+if not UserInputService.TouchEnabled then return end
+
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CameraOcclusionRules = require(ReplicatedStorage.Shared.CameraOcclusionRules)
 local CameraSightlineFilterCache = require(script.Parent.CameraSightlineFilterCache)
@@ -193,7 +195,6 @@ end
 local cameraWatch = nil
 local cameraConnections = {}
 local function bindCameraWatch()
-    if not UserInputService.TouchEnabled then return end
     local camera = workspace.CurrentCamera
     if camera == cameraWatch then return end
     for _, connection in ipairs(cameraConnections) do
@@ -258,15 +259,13 @@ local function supportedTarget(part, arena, base)
         and (not helixCircuit or not part:IsDescendantOf(helixCircuit))
 end
 
-local function update()
-    if not UserInputService.TouchEnabled
-        or (activePhase ~= "ready" and activePhase ~= "round")
-        or player:GetAttribute("RoundParticipant") ~= true
-        or player:GetAttribute("RoundEliminated") == true then
-        restore()
-        return
-    end
+local function canSample()
+    return (activePhase == "ready" or activePhase == "round")
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+end
 
+local function update()
     local camera = workspace.CurrentCamera
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -349,19 +348,39 @@ local function update()
     refreshAvatarOccluder(camera, root, character)
 end
 
+local sampling = false
+local sampleGeneration = 0
+
+local syncSampling
+local function runSample(generation)
+    if generation ~= sampleGeneration then return end
+    if not canSample() then
+        syncSampling()
+        return
+    end
+    update()
+    task.delay(0.18, runSample, generation)
+end
+
+syncSampling = function()
+    local needed = canSample()
+    if needed == sampling then return end
+    sampling = needed
+    sampleGeneration += 1
+    if needed then
+        runSample(sampleGeneration)
+    else
+        -- Restore immediately on elimination or return to lobby. A
+        -- callback already queued for the last sample cannot fade again.
+        restore()
+    end
+end
+
 roundState.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
     activePhase = tostring(state.phase or "waiting")
-    if activePhase ~= "round" and activePhase ~= "ready" then
-        restore()
-    end
+    syncSampling()
 end)
-
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(syncSampling)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(syncSampling)
 player.CharacterRemoving:Connect(restore)
-
-task.spawn(function()
-    while true do
-        task.wait((activePhase == "round" or activePhase == "ready") and 0.18 or 0.55)
-        update()
-    end
-end)
