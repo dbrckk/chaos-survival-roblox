@@ -79,3 +79,20 @@ la caméra ; une ancienne cause, une cause inconnue ou une arrivée en
 spectateur ne reçoit pas de conseil spécifique. Le récap de fin reste
 inchangé. Vérifier sur le candidat la lave, un danger non identifié, le
 passage à la manche suivante et un joueur qui arrive tard et n’a pas perdu.
+
+## Premier palier : contrôler l’accès physique sans surcharger le mobile
+
+Au sol, Classic Grid, Tower Run et Crossroads pouvaient choisir le palier
+de départ en fonction de sa hauteur, de sa distance et des dangers actifs,
+sans vérifier le passage physique depuis les pieds du joueur. Le guide
+utilise désormais le contrôle d’espace déjà employé à Storm Harbor :
+approche au sol, point d’envol et trajectoire jusqu’au bord du palier.
+
+On écarte d’abord les paliers sous alerte, puis on vérifie au plus quatre
+approches par rafraîchissement, de la plus proche à la plus éloignée. Si
+elles sont toutes bloquées, le repère facultatif s’efface ; l’avertissement
+de catastrophe reste prioritaire. Sous lave, le rayon de recherche existant
+et l’exclusion des paliers submergés sont conservés. Le texte de départ
+désigne le « Premier palier ». Les rampes d’Orbital et la logique de
+sélection de Storm Harbor ne changent pas. Le mécanisme ne déplace pas
+l’avatar et ne modifie ni collision ni seuil de saut.
