@@ -42,14 +42,16 @@ UITheme.addCorner(cue, UITheme.Corners.Pill)
 -- toasts *as soon as the warning is selected*, not 250 ms later when
 -- the district compass polls the other ScreenGui. Reuse the existing
 -- one-notification lane; the phase timer and touch controls are separate.
--- Rank 85 outranks escalation (70), rewards (10), near miss (30), while
--- the round-introduction (100) retains its initial presentation priority.
+-- A real nearby hazard now owns the lane even during the optional intro.
 local hazardNoticeClaimed = false
+local actionOnly = false
 local function showUrgentCue(visible)
     cue.Visible = visible
     if not UserInputService.TouchEnabled then return end
     if visible then
-        hazardNoticeClaimed = MobileHudNotices.claim("imminent-hazard", 85)
+        hazardNoticeClaimed = MobileHudNotices.claim(
+            "imminent-hazard", MobileHudNotices.ImminentHazardPriority
+        )
     elseif hazardNoticeClaimed then
         MobileHudNotices.release("imminent-hazard")
         hazardNoticeClaimed = false
@@ -109,6 +111,8 @@ local function applyCueLayout()
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
     local profile = UIResponsive.mobileProfile(viewport)
     local compact = profile.compactHeight
+    actionOnly = UserInputService.TouchEnabled
+        and (profile.veryNarrow or profile.tinyHeight)
     local cueHeight = profile.tinyHeight and 34 or (compact and 38 or 42)
     local cueWidth = profile.veryNarrow and 210 or 230
     local topGap = profile.tinyHeight and 8 or 10
@@ -176,7 +180,7 @@ local function localizedHazardCue(kind)
         or CoreLocalization.text(localeId, "DANGER")
     local action = CoreLocalization.hazardAction(localeId, disasterId)
         or CoreLocalization.text(localeId, "STAY_ALERT")
-    return name .. "  •  " .. action
+    return actionOnly and action or (name .. "  •  " .. action)
 end
 
 local KIND_BADGES = {
@@ -652,8 +656,12 @@ ensureRenderLoop = function()
                 cueBadge.Text = "!"
                 local fr = string.sub(string.lower(tostring(localeId)), 1, 2) == "fr"
                 if harborGuide.phase == "Pulse" then
-                    cueText.Text = fr and "BALAYAGE • BOUGE !"
-                        or "SWEEP • MOVE NOW!"
+                    if actionOnly then
+                        cueText.Text = fr and "BOUGE !" or "MOVE NOW!"
+                    else
+                        cueText.Text = fr and "BALAYAGE • BOUGE !"
+                            or "SWEEP • MOVE NOW!"
+                    end
                 else
                     cueText.Text = string.format("%s  %.1fs",
                         fr and "SAUTE OU SORS" or "JUMP OR EXIT",

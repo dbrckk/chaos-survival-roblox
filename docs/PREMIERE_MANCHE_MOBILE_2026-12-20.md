@@ -96,3 +96,18 @@ et l’exclusion des paliers submergés sont conservés. Le texte de départ
 désigne le « Premier palier ». Les rampes d’Orbital et la logique de
 sélection de Storm Harbor ne changent pas. Le mécanisme ne déplace pas
 l’avatar et ne modifie ni collision ni seuil de saut.
+
+## Le danger réel passe avant l’intro sur petit écran
+
+Sur tactile, une alerte locale reprend le canal partagé même si le bandeau
+d’introduction est déjà visible. Elle annule l’intro facultative sans la
+rejouer à la fin de l’alerte. Si le danger a déjà commencé, l’intro ne
+s’ouvre pas. Le nom de la catastrophe et le compteur restent disponibles
+dans le HUD principal. PC, commandes, détection et dégâts sont inchangés.
+
+Sur un écran très étroit ou très bas, le texte du bandeau garde uniquement
+l’action courte (« Esquive », « Écarte-toi », « Bouge ! »). Le pictogramme
+et le repère au sol gardent l’identité du danger ; les invites qui
+dépendent d’un compte à rebours, notamment l’onde de choc, le conservent.
+Vérifier sur le candidat l’arrivée d’une alerte pendant l’intro et la
+libération du canal après l’impact, en FR/EN et en mouvements réduits.

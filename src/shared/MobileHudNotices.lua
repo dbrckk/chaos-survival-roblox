@@ -6,6 +6,9 @@ local owner = nil
 local priority = 0
 
 local MobileHudNotices = {}
+-- Active local damage guidance outranks the decorative round intro.
+MobileHudNotices.IntroPriority = 100
+MobileHudNotices.ImminentHazardPriority = 110
 MobileHudNotices.Changed = signal.Event
 
 function MobileHudNotices.claim(name, rank)

@@ -355,6 +355,19 @@ local function cancelBannerTweens()
     end
 end
 
+-- Cancel the optional intro rather than queueing it behind danger.
+-- The main HUD still shows the disaster name and round timer.
+MobileHudNotices.Changed:Connect(function(owner)
+    if owner ~= "imminent-hazard" or MobileHudNotices.current() ~= owner
+        or not UserInputService.TouchEnabled or not banner.Visible then
+        return
+    end
+    bannerToken += 1
+    bannerFadingOut = false
+    cancelBannerTweens()
+    banner.Visible = false
+end)
+
 local function animateBanner(item, info, properties)
     if bannerTweens[item] then
         bannerTweens[item]:Cancel()
@@ -372,9 +385,13 @@ local function animateBanner(item, info, properties)
 end
 
 local function showBanner(mainText, subText, accent, duration)
-    if UserInputService.TouchEnabled and not bannerFits then
-        -- This is an optional duplicate of the persistent critical HUD.
-        -- Do not claim the only notice lane for an invisible frame.
+    if UserInputService.TouchEnabled and (not bannerFits
+        or not MobileHudNotices.claim("intro", MobileHudNotices.IntroPriority)) then
+        -- Do not draw the duplicate intro if the urgent cue owns the lane
+        -- or if the viewport cannot display the intro without overlap.
+        bannerToken += 1
+        bannerFadingOut = false
+        cancelBannerTweens()
         banner.Visible = false
         MobileHudNotices.release("intro")
         return
@@ -393,11 +410,6 @@ local function showBanner(mainText, subText, accent, duration)
     )
     bannerTitle.Text = mainText or ""
     bannerSub.Text = subText or ""
-    -- An urgent disaster introduction is the only foreground notification
-    -- on Android. Escalation and pickup toasts must yield while it appears.
-    if UserInputService.TouchEnabled then
-        MobileHudNotices.claim("intro", 100)
-    end
     banner.Visible = true
     local reduced = player:GetAttribute("ReduceMotion") == true
     banner.BackgroundTransparency = reduced and 0.08 or 1
