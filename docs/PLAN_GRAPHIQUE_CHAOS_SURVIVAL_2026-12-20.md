@@ -45,7 +45,9 @@ arrive, et pour le profil « Réduire les mouvements ».
    vu en approche du réacteur. Travailler cadrage, vides entre structures
    et profondeur en masquant le décor superflu avant d’ajouter des détails.
    Comparer les modèles déjà approuvés et leurs replis Low ; renforcer
-   uniquement ceux clairement visibles depuis la caméra de jeu.
+   uniquement ceux clairement visibles depuis la caméra de jeu. Le [premier lot d’assets](ASSETS_HARBOR_ORBITAL_2026-12-21.md)
+   reprend les quatre grues et les deux lectures du réacteur, sans
+   accroître le nombre de pièces ni dépendre d’un nouvel upload.
 3. **Réviser les trois niveaux de matière.** Au sol : grain discret et
    bord net. À moyenne distance : grands assemblages, joints et reflets
    cohérents. À l’horizon : silhouettes, pas de détails minuscules.

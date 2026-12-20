@@ -316,51 +316,62 @@ end
 local function addOrbitalReactorLandmark(base, theme, tier)
     local hx = base.Size.X * 0.5
     local frame = localFrame(base, -hx - 14, 0, 0, -90)
-    local coreSize = tier.Name == "Low" and 5.5 or 7.5
+    local low = tier.Name == "Low"
+    local center = frame * CFrame.new(0, 10.4, 0)
+    local coreSize = low and 5.8 or 7.0
 
+    -- The familiar core remains the existing motion owner. Give it a
+    -- mechanical seat and a ring of ceramic jaw-like containment petals,
+    -- rather than putting it behind a full-height rectangular pole.
     local core = makePart(
         "OrbitalReactorCore",
         Vector3.new(coreSize, coreSize, coreSize),
-        frame * CFrame.new(0, 8.8, 0),
-        theme.Accent,
+        center,
+        theme.Accent:Lerp(Color3.fromRGB(171, 225, 214), 0.32),
         Enum.Material.Neon,
-        tier.Name == "Low" and 0.42 or 0.20,
+        low and 0.50 or 0.34,
         false
     )
     core.Shape = Enum.PartType.Ball
 
-    local hub = makePart(
+    local mount = makePart(
         "OrbitalReactorHub",
-        Vector3.new(3.2, 16, 3.2),
-        frame * CFrame.new(0, 8.4, 0),
-        theme.Structure,
+        Vector3.new(5.6, 8.4, 8.4),
+        frame * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, 0, math.pi * 0.5),
+        theme.Structure:Lerp(VisualTheme.World.Deep, 0.22),
         Enum.Material.Metal,
-        tier.Name == "Low" and 0.18 or 0.08,
+        0.04,
         tier.Name == "High"
     )
+    mount.Shape = Enum.PartType.Cylinder
 
-    local armCount = tier.Name == "Low" and 4 or 6
+    local armCount = low and 4 or 6
+    local ceramic = theme.Detail:Lerp(Color3.fromRGB(194, 214, 208), 0.61)
+    local darkAlloy = theme.Structure:Lerp(Color3.fromRGB(24, 48, 57), 0.33)
     for i = 1, armCount do
-        local angle = ((i - 1) / armCount) * math.pi * 2
-        makePart(
+        -- Twist each bracket so the lit bevel looks inward, leaving real
+        -- gaps around the core instead of a screen-filling glow disc.
+        local angle = ((i - 1) / armCount) * math.pi * 2 + math.pi / armCount
+        local petalFrame = center * CFrame.Angles(0, 0, angle)
+            * CFrame.new(low and 6.9 or 7.3, 0, 0.18)
+            * CFrame.Angles(0, -math.pi * 0.5, 0)
+        makeWedge(
             "OrbitalReactorArm" .. i,
-            Vector3.new(8.5, 0.50, 0.66),
-            frame
-                * CFrame.new(0, 8.8, 0)
-                * CFrame.Angles(0, 0, angle)
-                * CFrame.new(4.2, 0, 0),
-            i % 2 == 0 and theme.Secondary or theme.Detail,
-            Enum.Material.Metal,
-            tier.Name == "Low" and 0.34 or 0.14,
+            Vector3.new(low and 3.4 or 3.8, low and 3.35 or 3.0, 4.5),
+            petalFrame,
+            i % 2 == 0 and ceramic or ceramic:Lerp(darkAlloy, 0.27),
+            Enum.Material.CeramicTiles,
+            0.07,
             tier.Name == "High"
         )
     end
 
     local panel = makePart(
         "OrbitalReactorPanel",
-        Vector3.new(9.0, 3.3, 0.50),
-        frame * CFrame.new(0, 2.8, -2.2),
-        VisualTheme.World.Deep,
+        Vector3.new(9.0, 2.65, 0.45),
+        frame * CFrame.new(0, 2.55, -4.28)
+            * CFrame.Angles(math.rad(-10), 0, 0),
+        darkAlloy,
         Enum.Material.Metal,
         0.02,
         false
@@ -368,11 +379,10 @@ local function addOrbitalReactorLandmark(base, theme, tier)
     makeSurfaceLabel(
         panel,
         Enum.NormalId.Front,
-        "ORBITAL // REACTOR ONLINE",
+        "ORBITAL // CONTAINMENT",
         theme.Secondary,
         tier
     )
-    hub.CastShadow = tier.Name == "High"
 end
 
 local function addAsymmetricServiceCluster(base, theme, tier, variant)

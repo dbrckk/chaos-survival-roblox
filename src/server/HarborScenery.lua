@@ -208,8 +208,8 @@ function HarborScenery.build(decor, base, theme)
             base.Position.Z + slot.z
         ) * CFrame.Angles(0, slot.yaw, 0)
 
-        local function beam(name, size, offset, color, material)
-            local p = Instance.new("Part")
+        local function beam(name, size, offset, color, material, kind)
+            local p = Instance.new(kind or "Part")
             p.Name = name
             p.Size = size
             p.CFrame = origin * offset
@@ -224,27 +224,38 @@ function HarborScenery.build(decor, base, theme)
             return p
         end
 
-        beam("PortLeg", Vector3.new(1.7, 30, 1.7),
-            CFrame.new(-8, 15, 0))
-        beam("StarboardLeg", Vector3.new(1.7, 30, 1.7),
-            CFrame.new(8, 15, 0))
+        -- A recognizable A-frame gantry before any optional MeshPart
+        -- loads. The crossgirder stays the exact anchor for imported art.
+        local legColor = metal:Lerp(Color3.fromRGB(102, 133, 129), 0.37)
+        for side = -1, 1, 2 do
+            beam(side < 0 and "PortLeg" or "StarboardLeg",
+                Vector3.new(2.40, 30.1, 2.45),
+                CFrame.new(side * 8.8, 15, 0)
+                    * CFrame.Angles(0, 0, side * math.rad(3)),
+                legColor, Enum.Material.CorrodedMetal)
+        end
         beam("MainCrossgirder", Vector3.new(20, 1.8, 2.2),
             CFrame.new(0, 30, 0))
-        beam("TrolleyTrack", Vector3.new(1.8, 1.4, 34),
-            CFrame.new(0, 32, -3))
+        beam("TrolleyTrack", Vector3.new(1.8, 1.4, 36),
+            CFrame.new(0, 32, -4), shadow)
         beam("Counterweight", Vector3.new(5.8, 3.5, 4),
-            CFrame.new(0, 31.7, 15), shadow)
-        beam("TrolleyCabin", Vector3.new(4.1, 3.4, 3.6),
-            CFrame.new(0, 29.5, -11), theme.Detail)
-        beam("CabinWindow", Vector3.new(3.0, 1.6, 0.12),
-            CFrame.new(0, 29.7, -12.88), trim, Enum.Material.Glass)
+            CFrame.new(0, 31.7, 15), shadow, Enum.Material.CorrodedMetal)
+
+        -- Preserve the approved animation sensors. The new cab, glass
+        -- and gearbox now form one mass down to the actual cable head.
+        beam("TrolleyCabin", Vector3.new(4.5, 3.4, 3.8),
+            CFrame.new(0, 29.5, -11), legColor, Enum.Material.Metal)
+        beam("CabinWindow", Vector3.new(3.2, 1.65, 0.27),
+            CFrame.new(0, 29.85, -16.02)
+                * CFrame.Angles(math.rad(-11), 0, 0),
+            Color3.fromRGB(60, 113, 120), Enum.Material.Glass)
         beam("HoistCable", Vector3.new(0.25, 13, 0.25),
             CFrame.new(0, 22, -15), shadow)
         beam("CargoSpreader", Vector3.new(9, 0.8, 1.2),
             CFrame.new(0, 15.5, -15), theme.Detail)
         for _, sign in ipairs({-1, 1}) do
             beam(sign < 0 and "PortKnee" or "StarboardKnee",
-                Vector3.new(1.15, 12, 1.15),
+                Vector3.new(1.42, 12.5, 1.46),
                 CFrame.new(sign * 5, 23.8, 0)
                     * CFrame.Angles(0, 0, math.rad(sign * 31)), metal)
         end
@@ -260,15 +271,15 @@ function HarborScenery.build(decor, base, theme)
                 color or metal, Enum.Material.Metal)
         end
         for side = -1, 1, 2 do
-            beam("TrackRail" .. side, Vector3.new(0.38, 0.34, 31),
-                CFrame.new(side * 1.15, 33.0, -3), trim)
+            beam("TrackRail" .. side, Vector3.new(0.42, 0.48, 34),
+                CFrame.new(side * 1.15, 33.0, -4), legColor)
             brace("GantryKneeBrace" .. side,
                 Vector3.new(side * 8, 4.5, -4.2),
                 Vector3.new(side * 8, 27.0, 3.4), 0.48, metal)
             beam("CounterweightArmor" .. side,
-                Vector3.new(0.45, 3.0, 3.7),
-                CFrame.new(side * 2.96, 31.7, 15),
-                shadow:Lerp(metal, 0.24), Enum.Material.CorrodedMetal)
+                Vector3.new(0.88, 3.45, 4.2),
+                CFrame.new(side * 3.11, 31.7, 15),
+                shadow:Lerp(metal, 0.32), Enum.Material.CorrodedMetal, "WedgePart")
             for section = 0, 2 do
                 local z = -18 + section * 11
                 brace("BoomTruss" .. side .. "_" .. section,
@@ -280,8 +291,8 @@ function HarborScenery.build(decor, base, theme)
                 Vector3.new(side * 3.9, 15.2, -15),
                 Vector3.new(side * 3.6, 12.8, -15), 0.20, shadow)
         end
-        beam("TrolleyDriveHousing", Vector3.new(3.8, 1.4, 3.3),
-            CFrame.new(0, 31.6, -13), shadow, Enum.Material.CorrodedMetal)
+        beam("TrolleyDriveHousing", Vector3.new(4.45, 3.0, 5.6),
+            CFrame.new(0, 30.0, -13), shadow, Enum.Material.CorrodedMetal)
 
         -- Alternating container and industrial cable drum give the four
         -- skyline cranes distinct profiles; no loose or falling objects.
@@ -296,8 +307,8 @@ function HarborScenery.build(decor, base, theme)
                 CFrame.new(0, 12.72, -15), metal)
             for side = -1, 1, 2 do
                 beam("ContainerRib" .. side,
-                    Vector3.new(0.27, 4.4, 0.27),
-                    CFrame.new(side * 3.25, 10.1, -17.72), trim)
+                    Vector3.new(0.62, 4.35, 0.38),
+                    CFrame.new(side * 3.25, 10.1, -17.73), legColor)
             end
         else
             local drum = beam("CableDrum",
@@ -310,6 +321,7 @@ function HarborScenery.build(decor, base, theme)
                     Vector3.new(0.46, 5.1, 5.1),
                     CFrame.new(side * 3.9, 10.3, -15), metal)
                 cap.Shape = Enum.PartType.Cylinder
+                cap.Color = metal:Lerp(Color3.fromRGB(133, 125, 103), 0.40)
             end
         end
 

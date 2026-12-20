@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 — Harbor crane silhouettes and Orbital containment assets (candidate)
+
+- Four Harbor native gantry fallback models use angled support legs, beveled counterweights, and a connected cab/hoist assembly. Approved moving meshes and their sensors are untouched.
+- Orbital uses ceramic containment petals and a rounded collar. The north torus keeps its sixteen authentic mount positions and the native piece count is unchanged.
+- [Asset notes and verification](docs/ASSETS_HARBOR_ORBITAL_2026-12-21.md). No Roblox upload or native frame-rate claim.
+
 ## 2026-12-20 — Five arena art directions during live rounds (source candidate)
 
 - Retain distinct arena skies and distance colors during the same disaster. Keep near surfaces more neutral and lower full-scene glare on small screens and during fusions.

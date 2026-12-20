@@ -441,13 +441,16 @@ local function addArenaSignatureMegastructure(decor, config, variant, theme)
                 CFrame.new(radius * math.sin(angle),
                     29 + radius * math.cos(angle), 0)
                     * CFrame.Angles(0, 0, -angle),
-                Enum.Material.Metal,
-                index % 4 == 0 and rim or metal, 0.05)
+                index % 4 == 0 and Enum.Material.CeramicTiles or Enum.Material.Metal,
+                index % 4 == 0 and glint:Lerp(Color3.fromRGB(203, 221, 216), 0.55)
+                    or metal, 0.05)
         end
         for side = -1, 1, 2 do
             piece(side < 0 and "RingSupportLeft" or "RingSupportRight",
-                "Part", Vector3.new(3.3, 24, 3.5),
-                CFrame.new(side * 17, 12, 0), Enum.Material.Metal, hull)
+                "Part", Vector3.new(3.25, 24.2, 4.0),
+                CFrame.new(side * 16.8, 12, 0)
+                    * CFrame.Angles(0, 0, side * math.rad(4)),
+                Enum.Material.Metal, hull)
             piece(side < 0 and "RingFootLeft" or "RingFootRight",
                 "WedgePart", Vector3.new(7, 6, 8),
                 CFrame.new(side * 17, 3, 0)
@@ -458,8 +461,14 @@ local function addArenaSignatureMegastructure(decor, config, variant, theme)
             Vector3.new(10, 10, 10), CFrame.new(0, 29, 0),
             Enum.Material.Glass, glint, 0.32)
         core.Shape = Enum.PartType.Ball
-        piece("CoreRetainer", "Part", Vector3.new(13, 1.4, 3),
-            CFrame.new(0, 29, 0), Enum.Material.Metal, hull, 0.06)
+        -- Both native and approved torus retain this observable collar.
+        -- Its cylinder replaces the rectangular crossbar without changing
+        -- the ring's measured mount points or introducing another MeshPart.
+        local retainer = piece("CoreRetainer", "Part", Vector3.new(1.1, 13.4, 13.4),
+            CFrame.new(0, 28.9, 0) * CFrame.Angles(0, 0, math.pi * 0.5),
+            Enum.Material.CeramicTiles,
+            metal:Lerp(Color3.fromRGB(173, 205, 196), 0.40), 0.06)
+        retainer.Shape = Enum.PartType.Cylinder
     elseif variant.Id == "Towers" then
         -- A distant suspended service bridge with two asymmetrical
         -- elevator towers and cable trusses; no player can reach it.
