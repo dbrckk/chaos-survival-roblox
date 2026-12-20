@@ -64,3 +64,18 @@ un vote ou un clic comme deuxième manche. Vérifier également l’accès aux
 commandes après une élimination, le retour après un changement de serveur,
 et l’absence de perte de progression. Toute mesure mobile réelle reste
 séparée du build et des simulations locales.
+
+## Apprendre de l’élimination sans attendre la fin
+
+Si le serveur dispose d’une cause pour le joueur éliminé, la carte
+spectateur réutilise la consigne de revanche (par exemple « Monte plus
+haut » pour la lave). Elle conserve le compte à rebours et le nom de la
+personne observée ; le total des survivants reste dans le HUD principal.
+Il n’y a ni pop-up, ni pause ni seconde tentative dans la même manche.
+
+La cause et le numéro de manche sont répliqués ensemble. Une cause qui
+arrive après l’état « éliminé » rafraîchit le texte sans changer la cible de
+la caméra ; une ancienne cause, une cause inconnue ou une arrivée en
+spectateur ne reçoit pas de conseil spécifique. Le récap de fin reste
+inchangé. Vérifier sur le candidat la lave, un danger non identifié, le
+passage à la manche suivante et un joueur qui arrive tard et n’a pas perdu.

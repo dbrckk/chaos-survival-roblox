@@ -9,6 +9,7 @@ local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local SpectatorTargetRules = require(ReplicatedStorage.Shared.SpectatorTargetRules)
+local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -509,6 +510,20 @@ local function roundSummary()
     local seconds = state.botShowdown == true
         and tonumber(state.botShowdownSeconds)
         or tonumber(state.seconds)
+    if player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") == true then
+        local tip = ResultPresentation.spectatorReplayTip(
+            player:GetAttribute("RoundEliminationHint"),
+            tonumber(state.roundNumber),
+            localeId
+        )
+        if tip then
+            -- The top HUD retains the survivor count. Use this scarce
+            -- line for the next action and keep the real clock alongside it.
+            return seconds and (tip .. "  •  " .. tostring(math.max(0, math.floor(seconds))) .. "s")
+                or tip
+        end
+    end
     -- The always-visible top HUD already announces BOT SHOWDOWN.
     -- Keep this narrow Android spectator card to two readable lines:
     -- target name, then surviving contestants and the correct clock.
@@ -695,6 +710,10 @@ nextButton.Activated:Connect(function()
 end)
 
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
+-- Properties and attributes may arrive a frame apart on mobile.
+player:GetAttributeChangedSignal("RoundEliminationHint"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then refresh() end
+end)
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
 player:GetAttributeChangedSignal("DataLoaded"):Connect(refresh)
 player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()

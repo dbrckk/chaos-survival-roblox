@@ -142,27 +142,47 @@ local ELIMINATION_TO_DISASTER = {
 -- elimination cause. Spectators never get a false personal result.
 -- The board still shows the actual disasters and the next voting action.
 local REPLAY_ACTIONS_EN = {
-    Meteor = "REMATCH: MOVE EARLY",
-    Bomb = "REMATCH: LEAVE RED ZONES",
-    Lava = "REMATCH: CLIMB HIGHER",
-    Tornado = "REMATCH: DODGE THE WIND",
-    JumpShock = "REMATCH: TIME YOUR JUMP",
-    LowGravity = "REMATCH: STEER IN THE AIR",
-    DisappearingPlatforms = "REMATCH: LEAVE FLASHING DECKS",
-    ShrinkingArena = "REMATCH: REACH THE CENTER",
-    Fall = "REMATCH: AIM YOUR LANDING",
+    Meteor = "MOVE EARLY",
+    Bomb = "LEAVE RED ZONES",
+    Lava = "CLIMB HIGHER",
+    Tornado = "DODGE THE WIND",
+    JumpShock = "TIME YOUR JUMP",
+    LowGravity = "STEER IN THE AIR",
+    DisappearingPlatforms = "LEAVE FLASHING DECKS",
+    ShrinkingArena = "REACH THE CENTER",
+    Fall = "AIM YOUR LANDING",
 }
 local REPLAY_ACTIONS_FR = {
-    Meteor = "REVANCHE : BOUGE PLUS TÔT",
-    Bomb = "REVANCHE : QUITTE LE ROUGE",
-    Lava = "REVANCHE : MONTE PLUS HAUT",
-    Tornado = "REVANCHE : ÉVITE LA TORNADE",
-    JumpShock = "REVANCHE : SAUTE À TEMPS",
-    LowGravity = "REVANCHE : CORRIGE EN L'AIR",
-    DisappearingPlatforms = "REVANCHE : QUITTE LES DALLES",
-    ShrinkingArena = "REVANCHE : VA AU CENTRE",
-    Fall = "REVANCHE : VISE TON SAUT",
+    Meteor = "BOUGE PLUS TÔT",
+    Bomb = "QUITTE LE ROUGE",
+    Lava = "MONTE PLUS HAUT",
+    Tornado = "ÉVITE LA TORNADE",
+    JumpShock = "SAUTE À TEMPS",
+    LowGravity = "CORRIGE EN L'AIR",
+    DisappearingPlatforms = "QUITTE LES DALLES",
+    ShrinkingArena = "VA AU CENTRE",
+    Fall = "VISE TON SAUT",
 }
+
+local function replayAction(cause, localeId)
+    local actions = french(localeId) and REPLAY_ACTIONS_FR or REPLAY_ACTIONS_EN
+    return actions[cause]
+end
+
+-- The same short action as the results card, but only when the server
+-- supplied a reason for THIS round while the local contestant is out.
+function ResultPresentation.spectatorReplayTip(stamp, roundNumber, localeId)
+    if type(stamp) ~= "string" or type(roundNumber) ~= "number"
+        or roundNumber < 1 or roundNumber >= math.huge
+        or roundNumber ~= math.floor(roundNumber) then
+        return nil
+    end
+    local tagged, cause = string.match(stamp, "^(%d+):([A-Za-z]+)$")
+    if tonumber(tagged) ~= roundNumber then
+        return nil
+    end
+    return replayAction(cause, localeId)
+end
 
 function ResultPresentation.lobbyReplayCue(feedback, localeId)
     if type(feedback) ~= "table" or feedback.spectating == true then
@@ -177,10 +197,11 @@ function ResultPresentation.lobbyReplayCue(feedback, localeId)
         return fr and "SURVÉCU — REJOUE !" or "SURVIVED — PLAY AGAIN!"
     end
     if feedback.survived ~= false then return nil end
-    local actions = fr and REPLAY_ACTIONS_FR or REPLAY_ACTIONS_EN
-    return actions[tostring(feedback.eliminationCause or "")]
-        or (fr and "REVANCHE : RÉESSAIE !"
-            or "REMATCH: TRY AGAIN!")
+    local action = replayAction(tostring(feedback.eliminationCause or ""), localeId)
+    if action then
+        return (fr and "REVANCHE : " or "REMATCH: ") .. action
+    end
+    return fr and "REVANCHE : RÉESSAIE !" or "REMATCH: TRY AGAIN!"
 end
 
 function ResultPresentation.visualHazardOrder(feedback)

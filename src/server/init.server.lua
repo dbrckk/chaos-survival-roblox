@@ -1213,6 +1213,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         -- This is a per-round server-only statistic, never a cash grant.
         player:SetAttribute("RoundBotDashReceived", 0)
         player:SetAttribute("RoundParticipant", true)
+        player:SetAttribute("RoundEliminationHint", nil)
         player:SetAttribute("RoundEliminated", false)
         player:SetAttribute("RoundChaosShards", 0)
         player:SetAttribute("RoundShardCoins", 0)
@@ -1285,6 +1286,12 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 eliminationCauses[player.UserId] = tostring(cause or "Unknown")
 
                 if player.Parent == Players then
+                    if roundActive and cause then
+                        -- One round-tagged value avoids mixing an old death
+                        -- reason with a new round during attribute replication.
+                        player:SetAttribute("RoundEliminationHint",
+                            tostring(roundNumber) .. ":" .. cause)
+                    end
                     player:SetAttribute("RoundEliminated", true)
                 end
             end)
