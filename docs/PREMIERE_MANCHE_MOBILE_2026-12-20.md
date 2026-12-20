@@ -204,3 +204,15 @@ interrompt une astuce déjà visible, elle disparaît immédiatement.
 Le bouton reste disponible pendant l’alerte lorsque le dash est
 réellement utilisable. Aucun changement de portée, de recharge, de
 requête réseau ou de règle d’activation.
+
+## Storm Harbor : retirer l’ordre d’esquive après la sortie
+
+Le balayage garde sa bande d’avertissement visible dans l’arène.
+La consigne personnelle et ses flèches ne s’affichent que si le joueur
+est dans le volume réellement balayé. Client et serveur utilisent
+les mêmes limites de largeur et de hauteur : au-dessus ou à côté,
+le jeu ne demande plus de sauter pour une menace déjà évitée.
+La force, les délais et la rotation des balayages restent inchangés.
+
+En jeu, vérifier la bordure de la bande, la sortie à pied, la montée
+sur une plateforme et la priorité d’un météore ou d’une bombe proche.

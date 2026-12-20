@@ -9,6 +9,10 @@ local movementModule = script and script.Parent:FindFirstChild("MovementSafety")
 local MovementSafety = if movementModule
     then require(movementModule) else require("./MovementSafety")
 
+local HarborSweepVolume = if script
+    then require(game:GetService("ReplicatedStorage").Shared.HarborSweepVolume)
+    else require("../shared/HarborSweepVolume")
+
 local HarborCargoSweep = {}
 
 HarborCargoSweep.InitialDelay = 7
@@ -65,10 +69,9 @@ end
 function HarborCargoSweep.inside(position, band)
     if typeof(position) ~= "Vector3" or not band
         or not band:IsA("BasePart") then return false end
-    local localPoint = band.CFrame:PointToObjectSpace(position)
-    return math.abs(localPoint.X) <= band.Size.X * 0.5 + 0.3
-        and math.abs(localPoint.Z) <= band.Size.Z * 0.5 + 0.3
-        and localPoint.Y >= 1 and localPoint.Y <= 5.1
+    return HarborSweepVolume.contains(
+        band.CFrame:PointToObjectSpace(position), band.Size
+    )
 end
 
 -- Push TOWARD the middle of the 320-stud harbor, never off an edge.

@@ -2,6 +2,10 @@
 -- crane sweeps. No collision, rewards or timing decisions originate here:
 -- only the actual replicated lane phase, dimensions, timestamps and
 -- the player's current position are used for the local warning.
+local HarborSweepVolume = if script
+    then require(script.Parent.HarborSweepVolume)
+    else require("./HarborSweepVolume")
+
 local HarborSweepGuidance = {}
 
 local function finite(value)
@@ -56,18 +60,11 @@ function HarborSweepGuidance.read(band, playerPosition, arenaCenter, serverNow)
     if not remaining then return nil end
 
     local localPoint = band.CFrame:PointToObjectSpace(playerPosition)
-    -- The server pulse affects only the low floor corridor, up to
-    -- root height 5.1. Above it, parkour players are deliberately safe.
-    if localPoint.Y < 0.5 or localPoint.Y > 5.1 then
-        return nil
-    end
-
-    local halfX, halfZ = band.Size.X * 0.5, band.Size.Z * 0.5
-    local distanceX = math.abs(localPoint.X) - halfX
-    local distanceZ = math.abs(localPoint.Z) - halfZ
-    local outside = math.max(0, distanceX, distanceZ)
-    if outside > 4 then return nil end
-
+    -- The visible world stripe still warns nearby players. Only tell a
+    -- player to act urgently when the authoritative volume includes them.
+    local size = band.Size
+    if not HarborSweepVolume.contains(localPoint, size) then return nil end
+    local halfX, halfZ = size.X * 0.5, size.Z * 0.5
     local centerLocal = band.CFrame:PointToObjectSpace(arenaCenter)
     local toX = halfX - math.abs(localPoint.X)
     local toZ = halfZ - math.abs(localPoint.Z)
@@ -91,8 +88,6 @@ function HarborSweepGuidance.read(band, playerPosition, arenaCenter, serverNow)
         phase = phase,
         remaining = remaining,
         direction = direction,
-        outside = outside,
-        inside = distanceX <= 0 and distanceZ <= 0,
         position = band.Position,
     }
 end
@@ -108,12 +103,9 @@ function HarborSweepGuidance.select(folder, playerPosition, arenaCenter, serverN
                 band, playerPosition, arenaCenter, serverNow
             )
             if candidate then
-                -- Active pulse > amber warning; physically inside >
-                -- outside the strip. Overlapping port bands cannot
-                -- generate multiple contradictory phone instructions.
+                -- Active pulse > amber warning, then earliest event.
+                -- Only one local instruction even if strips overlap.
                 local priority = (candidate.phase == "Pulse" and 0 or 10)
-                    + (candidate.inside and 0 or 3)
-                    + candidate.outside
                     + candidate.remaining * 0.01
                 if not bestPriority or priority < bestPriority then
                     best, bestPriority = candidate, priority
