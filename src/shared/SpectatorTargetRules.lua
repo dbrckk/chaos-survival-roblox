@@ -14,6 +14,13 @@ function SpectatorTargetRules.canPractice(roundActive, participant, eliminated)
     return roundActive == true and participant == false and eliminated == false
 end
 
+-- Apply the default only to confirmed new touch-only arrivals. An
+-- unavailable profile or a keyboard user keeps the normal spectator view.
+function SpectatorTargetRules.preferArrivalPractice(touch, keyboard, dataLoaded, dataLoadFailed, games, entered)
+    return touch == true and keyboard == false and dataLoaded == true and dataLoadFailed == false
+        and games == 0 and (entered == nil or entered == 0)
+end
+
 -- A spectator card has room for one context line on compact Android.
 -- Never offer training to an eliminated competitor or repeat an action
 -- invitation while the player is already practicing.

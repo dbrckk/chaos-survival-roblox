@@ -348,7 +348,7 @@ if not isStudioE2E then
     task.defer(startPremiumAssets)
 end
 LobbySpawnSafety.start()
-local lobbyActivitiesOk, lobbyActivitiesError = pcall(LobbyActivities.start, Config)
+local lobbyActivitiesOk, lobbyActivitiesError = pcall(LobbyActivities.start, Config, GameAnalytics.practice)
 if not lobbyActivitiesOk then
     warn("Lobby activities failed to start:", lobbyActivitiesError)
 end

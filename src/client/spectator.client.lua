@@ -151,6 +151,8 @@ UITheme.addCorner(healthFill, UITheme.Corners.Pill)
 local roundActive = false
 local lastRoundNumber = nil
 local practiceMode = false
+local selectedArrivalMode = false
+local practiceLayout = false
 -- Track exactly which native camera/subject we took over. Once another
 -- director (cinematic, respawn, or gameplay) owns the camera, never force
 -- CameraType/CameraSubject back from a periodic RoundState heartbeat.
@@ -243,7 +245,7 @@ applyResponsive = function()
 
     if UserInputService.TouchEnabled then
         local profile = UIResponsive.mobileProfile(viewport)
-        local twoActions = practiceButton.Visible
+        local twoActions = practiceButton.Visible and not practiceMode
         local cardHeight = twoActions and (profile.tinyHeight and 90 or 100)
             or (profile.tinyHeight and 64 or 72)
         card.Position = UDim2.fromScale(0.5, profile.tinyHeight and 0.76 or 0.82)
@@ -252,8 +254,8 @@ applyResponsive = function()
         local actionWidth = profile.tinyHeight and 88 or 98
         nextButton.Size = UDim2.fromOffset(actionWidth, twoActions and 36 or 44)
         nextButton.Position = UDim2.new(1, -8, twoActions and 0.75 or 0.5, 0)
-        practiceButton.Size = UDim2.fromOffset(actionWidth, 36)
-        practiceButton.Position = UDim2.new(1, -8, 0.30, 0)
+        practiceButton.Size = UDim2.fromOffset(actionWidth, twoActions and 36 or 44)
+        practiceButton.Position = UDim2.new(1, -8, twoActions and 0.30 or 0.50, 0)
 
         local glyphSize = profile.tinyHeight and 30 or 36
         hazardGlyph.Size = UDim2.fromOffset(glyphSize, glyphSize)
@@ -616,6 +618,15 @@ local function refresh()
 
     if not canPractice then
         practiceMode = false
+    elseif not selectedArrivalMode and SpectatorTargetRules.preferArrivalPractice(
+        UserInputService.TouchEnabled, UserInputService.KeyboardEnabled,
+        player:GetAttribute("DataLoaded"), player:GetAttribute("DataLoadFailed"),
+        player:GetAttribute("Games"), player:GetAttribute("SessionRoundsPlayed")
+    ) then
+        -- Start with real movement in the lobby, not a stolen camera.
+        -- Never re-enter automatically after the player selects Watch.
+        practiceMode = true
+        selectedArrivalMode = true
     end
     local changedPracticeVisibility = practiceButton.Visible ~= canPractice
     practiceButton.Visible = canPractice
@@ -637,7 +648,9 @@ local function refresh()
             healthTrack.Visible = false
             clearTargetHealth()
             restoreCamera()
-            label.Text = CoreLocalization.text(localeId, "SPECTATOR_TRAINING")
+            local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
+            label.Text = CoreLocalization.text(localeId,
+                uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING")
             local summary = roundSummary()
             if summary ~= "" then
                 label.Text ..= "\n" .. summary
@@ -656,7 +669,9 @@ local function refresh()
         restoreCamera()
     end
 
-    if changedPracticeVisibility then
+    -- Switching between watching and practice changes the action layout.
+    if changedPracticeVisibility or practiceMode ~= practiceLayout then
+        practiceLayout = practiceMode
         applyResponsive()
     end
 end
@@ -669,6 +684,7 @@ practiceButton.Activated:Connect(function()
     ) then return end
     local hum = localHumanoid()
     if not hum or hum.Health <= 0 then return end
+    selectedArrivalMode = true
     practiceMode = not practiceMode
     refresh()
 end)
@@ -680,6 +696,10 @@ end)
 
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
+player:GetAttributeChangedSignal("DataLoaded"):Connect(refresh)
+player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
+    if practiceMode then refresh() end
+end)
 -- A delayed Humanoid from an older respawn must not restore its camera
 -- after the newest character has become active on a slow mobile client.
 local spawnVersion = 0
