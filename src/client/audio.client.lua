@@ -1,13 +1,14 @@
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local ImpactAudioRules = require(ReplicatedStorage.Shared.ImpactAudioRules)
+local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 
 local player = Players.LocalPlayer
@@ -172,7 +173,6 @@ lobbyMusic:Play()
 local activeLoopName = nil
 local loopVolumeTweens = {}
 local lastPhase = nil
-local lastTitle = nil
 local lastCountdown = nil
 local lastReadyCountdown = nil
 local lastLevel = player:GetAttribute("Level") or 1
@@ -490,14 +490,23 @@ setMix(lastPhase or "waiting", lastOverdrive, lastFinalRush)
 -- A separate gate per blast family prevents simultaneous Double Chaos
 -- meteor/bomb impacts from erasing each other's sound signatures.
 local lastSpatialImpactByKind = {}
+local spatialHolders = {}
+
+local function effectsMuted()
+    return player:GetAttribute("AudioMuted") == true
+        or AudioMixRules.percent(player:GetAttribute("EffectsVolume")) == 0
+end
+
+local function clearSpatialImpacts()
+    for _, holder in ipairs(spatialHolders) do holder:Destroy() end
+    table.clear(spatialHolders)
+    table.clear(lastSpatialImpactByKind)
+end
+
 local function playSpatialImpact(payload)
-    if type(payload) ~= "table" then return end
-    if player:GetAttribute("AudioMuted") == true
-        or AudioMixRules.percent(player:GetAttribute("EffectsVolume")) == 0 then
-        return
-    end
+    if not ImpactSetpieceRules.isForRound(payload, lastPhase, lastRoundCueNumber)
+        or effectsMuted() then return end
     local position = payload.position
-    if typeof(position) ~= "Vector3" then return end
 
     local camera = workspace.CurrentCamera
     local character = player.Character
@@ -511,10 +520,11 @@ local function playSpatialImpact(payload)
         or (kind == "Bomb" and AudioConfig.Sfx.Bombs or nil)
     if not definition then return end
 
-    local tierName = VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
-    local plan = ImpactAudioRules.plan(
-        kind, (position - observer).Magnitude, tierName,
-        player:GetAttribute("AudioMuted") == true)
+    local touch = UserInputService.TouchEnabled
+    local tierName = VfxQuality.deviceTier(
+        player:GetAttribute("VfxQualityTier"), touch).Name
+    local distance = (position - observer).Magnitude
+    local plan = ImpactAudioRules.plan(kind, distance, tierName, false)
     if not plan then return end
 
     local now = os.clock()
@@ -522,6 +532,20 @@ local function playSpatialImpact(payload)
         kind, now, lastSpatialImpactByKind, tierName
     )
     if not permitted then return end
+
+    for i = #spatialHolders, 1, -1 do
+        if not spatialHolders[i].Parent then table.remove(spatialHolders, i) end
+    end
+    local distances = {}
+    for i, holder in ipairs(spatialHolders) do
+        distances[i] = (holder.Position - observer).Magnitude
+    end
+    local hasSlot, evict = ImpactAudioRules.clusterSlot(tierName, touch, distance, distances)
+    if not hasSlot then return end
+    if evict then
+        local previous = table.remove(spatialHolders, evict)
+        previous:Destroy()
+    end
     lastSpatialImpactByKind[kind] = now
 
     local holder = Instance.new("Part")
@@ -532,8 +556,10 @@ local function playSpatialImpact(payload)
     holder.CanCollide = false
     holder.CanTouch = false
     holder.CanQuery = false
+    holder.CastShadow = false
     holder.Transparency = 1
     holder.Parent = workspace
+    table.insert(spatialHolders, holder)
 
     local function addLayer(name, layerDefinition, volumeScale, pitchOffset, delaySeconds)
         if not layerDefinition then
@@ -566,7 +592,7 @@ local function playSpatialImpact(payload)
         local delayValue = math.max(0, delaySeconds or 0)
         if delayValue > 0 then
             task.delay(delayValue, function()
-                if sound.Parent then
+                if holder.Parent and sound.Parent == holder and not effectsMuted() then
                     sound:Play()
                 end
             end)
@@ -619,7 +645,11 @@ local function playSpatialImpact(payload)
         end
     end
 
-    Debris:AddItem(holder, plan.Lifetime)
+    task.delay(plan.Lifetime, function()
+        local index = table.find(spatialHolders, holder)
+        if index then table.remove(spatialHolders, index) end
+        if holder.Parent then holder:Destroy() end
+    end)
 end
 
 -- Storm Harbor's amber crane lane is visible in-world, but the view
@@ -734,9 +764,12 @@ stateEvent.OnClientEvent:Connect(function(state)
         or roundNumber < 1 or roundNumber ~= math.floor(roundNumber) then
         roundNumber = nil
     end
-    if phase ~= lastPhase
-        or (roundNumber ~= nil and roundNumber ~= lastRoundCueNumber) then
+    if roundNumber and lastRoundCueNumber and roundNumber < lastRoundCueNumber then return end
+    local cueChanged = phase ~= lastPhase
+        or (roundNumber ~= nil and roundNumber ~= lastRoundCueNumber)
+    if cueChanged then
         roundCueEpoch += 1
+        clearSpatialImpacts()
     end
     if roundNumber ~= nil then lastRoundCueNumber = roundNumber end
     local cueEpoch = roundCueEpoch
@@ -793,7 +826,7 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     if phase == "ready" then
         stopDisasterLoop()
-        if phase ~= lastPhase or state.title ~= lastTitle then
+        if cueChanged then
             play("Ready")
         end
 
@@ -816,7 +849,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         lastReadyCountdown = nil
         setDisasterLoop(state.disasterIds)
 
-        if phase ~= lastPhase or state.title ~= lastTitle then
+        if cueChanged then
             play(state.doubleChaos and "DoubleChaos" or "RoundStart")
 
             for index, id in ipairs(state.disasterIds or {}) do
@@ -877,14 +910,19 @@ stateEvent.OnClientEvent:Connect(function(state)
     lastFinalRush = finalRush
     lastOverdrive = overdrive
     lastPhase = phase
-    lastTitle = state.title
 end)
 
 for _, setting in ipairs({"AudioMuted", "MusicVolume", "EffectsVolume"}) do
     player:GetAttributeChangedSignal(setting):Connect(function()
         setMix(lastPhase or "waiting", lastOverdrive, lastFinalRush)
+        if effectsMuted() then clearSpatialImpacts() end
     end)
 end
+
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(clearSpatialImpacts)
+workspace.ChildRemoved:Connect(function(child)
+    if child.Name == "GeneratedMap" then clearSpatialImpacts() end
+end)
 
 feedbackEvent.OnClientEvent:Connect(function(feedback)
     local momentumBest = math.max(0, math.floor(tonumber(feedback.momentumBest) or 0))

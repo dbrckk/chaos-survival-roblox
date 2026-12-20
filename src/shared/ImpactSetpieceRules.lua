@@ -1,6 +1,6 @@
 -- Lightweight impact-specific 3D accents layered on top of the existing
 -- shock rings, smoke, scorch decals and game-authoritative damage.
--- Only Meteor and Bomb events are known to the HazardImpactFeedback protocol.
+-- The impact event also carries the global JumpShock pulse; only blasts make debris.
 local ImpactSetpieceRules = {}
 
 -- Network-sourced impact data must not reach CFrame/Tween/raycast math
@@ -23,6 +23,17 @@ function ImpactSetpieceRules.validPayload(payload)
         and c.R >= 0 and c.R <= 1
         and c.G >= 0 and c.G <= 1
         and c.B >= 0 and c.B <= 1
+end
+
+-- RoundState and impact feedback use separate events. A packet left in
+-- flight must not restart any cosmetic reaction after results or replay.
+function ImpactSetpieceRules.isForRound(payload, phase, roundNumber)
+    return phase == "round" and finite(roundNumber) and roundNumber >= 1
+        and roundNumber == math.floor(roundNumber)
+        and ImpactSetpieceRules.validPayload(payload)
+        and payload.roundNumber == roundNumber
+        and (payload.kind == "Meteor" or payload.kind == "Bomb"
+            or payload.kind == "JumpShock")
 end
 
 -- Invalid/missing radii produce bounded neutral art, never NaN geometry.

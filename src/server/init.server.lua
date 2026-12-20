@@ -1501,6 +1501,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
                     180
                 ) then
                     hazardImpactFeedbackEvent:FireClient(player, {
+                        roundNumber = roundNumber,
                         position = position,
                         color = color,
                         radius = radius,

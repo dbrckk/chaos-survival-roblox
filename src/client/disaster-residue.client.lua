@@ -259,7 +259,7 @@ end
 local function impactResidue(payload)
     -- Same finite-coordinate/color guard as the transient client impact VFX.
     -- Reject before camera distance, arena raycast or constructing scars.
-    if phase ~= "round" or not ImpactSetpieceRules.validPayload(payload) then
+    if not ImpactSetpieceRules.isForRound(payload, phase, lastRoundNumber) then
         return
     end
     local kind = tostring(payload.kind or "")

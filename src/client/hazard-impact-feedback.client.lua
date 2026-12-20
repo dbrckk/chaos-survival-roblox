@@ -126,14 +126,9 @@ local function makeAftermath(kind, profile, style, frame, radius)
 end
 
 local function renderBurst(payload)
-    -- The warning and damage are server-owned. Optional impact geometry
-    -- must never obscure result/READY after a confirmed phase change.
-    -- Before the first RoundState arrives, accept genuine feedback to
-    -- avoid losing a live impact on slow streaming clients.
-    if hasRoundSnapshot and currentPhase ~= "round" then return end
-    if not ImpactSetpieceRules.validPayload(payload) then
-        return
-    end
+    if not ImpactSetpieceRules.isForRound(
+        payload, currentPhase, lastRoundNumber
+    ) then return end
     local position = payload.position
     local color = payload.color
     local radius = ImpactSetpieceRules.safeRadius(payload.radius)
@@ -153,6 +148,10 @@ local function renderBurst(payload)
 
     local profile = tier()
     local reduced = player:GetAttribute("ReduceMotion") == true
+    local touch = UserInputService.TouchEnabled
+    local cameraDistance = camera and (camera.CFrame.Position - position).Magnitude
+        or viewerDistance
+    local ringOnly = ImpactPulseRules.ringOnly(reduced, cameraDistance, radius, kind)
     local peripheralCap = ImpactPulseRules.peripheralBurstCap(
         profile.Name, reduced, UserInputService.TouchEnabled, viewerDistance
     )
@@ -171,7 +170,7 @@ local function renderBurst(payload)
     -- a 10% viewport margin so partly visible blast clouds keep detail.
     -- Missing cameras do not suppress critical nearby feedback.
     local inViewport = nil
-    if camera and UserInputService.TouchEnabled then
+    if not ringOnly and camera and touch then
         local point = camera:WorldToViewportPoint(position)
         local viewport = camera.ViewportSize
         local margin = math.max(40, math.min(viewport.X, viewport.Y) * 0.10)
@@ -180,7 +179,7 @@ local function renderBurst(payload)
             and point.Y >= -margin and point.Y <= viewport.Y + margin
     end
     local foregroundDetail = ImpactPulseRules.richDetailVisible(
-        UserInputService.TouchEnabled, viewerDistance, inViewport
+        touch, viewerDistance, inViewport
     )
     -- Preserve rich impact sculpture for nearby play. Distant bursts still
     -- retain their authoritative warnings and a compact visual pulse, but
@@ -190,10 +189,9 @@ local function renderBurst(payload)
     -- chips, however, survive much longer; on Android they share a SECOND
     -- pool covering their whole on-screen lifetime. An offscreen burst
     -- never spends this optional geometry budget.
-    local touch = UserInputService.TouchEnabled
     local bundleCap = touch and ImpactPulseRules.decorativeBundleCap(
         profile.Name, reduced, activeDisasterCount) or nil
-    local decorate = foregroundDetail
+    local decorate = not ringOnly and foregroundDetail
         and (not touch or (bundleCap > 0
             and activeDecorativeBundles < bundleCap))
     if touch and decorate then
@@ -229,14 +227,35 @@ local function renderBurst(payload)
     local pulseRecipe = ImpactPulseRules.pulse(
         profile.Name, reduced, viewerDistance, activeBursts, kind
     )
+    if kind == "JumpShock" and activeBursts <= 1 then
+        pulseRecipe = {Name = "ShockwaveGroundEcho", Scale = 1,
+            Duration = 0.18, Alpha = 0.71}
+    end
     if pulseRecipe then
         CinematicPulseRingKit.emit(
             setpieceFolder, pulseRecipe.Name,
             CFrame.new(position + Vector3.new(0, 0.16, 0)),
             color, math.max(1, targetDiameter * 0.15),
             targetDiameter * pulseRecipe.Scale,
-            pulseRecipe.Duration, profile.Name, reduced, pulseRecipe.Alpha
+            pulseRecipe.Duration, ringOnly and "Low" or profile.Name,
+            reduced or ringOnly, ringOnly and 0.76 or pulseRecipe.Alpha
         )
+    end
+    local lifetime = duration * 1.35 + 0.08
+    local function releaseBurst()
+        if emittedEpoch == burstEpoch then
+            activeBursts = math.max(0, activeBursts - 1)
+            if peripheralCap then
+                activePeripheralBursts = math.max(0, activePeripheralBursts - 1)
+            end
+        end
+    end
+    if ringOnly then
+        -- Four dim stationary arcs, no translucent covering volume;
+        -- skip even the ring when its ordinary budget is exhausted.
+        if pulseRecipe then task.delay(pulseRecipe.Duration + 0.12, releaseBurst)
+        else releaseBurst() end
+        return
     end
 
     -- Reuse the SINGLE ground raycast already performed for material chips
@@ -267,7 +286,7 @@ local function renderBurst(payload)
     burst.CastShadow = false
     burst.Material = Enum.Material.Neon
     burst.Color = color
-    burst.Transparency = 0.2
+    burst.Transparency = (touch or activeDisasterCount > 1) and 0.48 or 0.28
     burst.Parent = setpieceFolder
 
     -- Hollow arcs above replace screen-covering circular pressure discs.
@@ -484,7 +503,6 @@ local function renderBurst(payload)
         makeAftermath(kind, profile, materialStyle, groundFrame, radius)
     end
 
-    local lifetime = duration * 1.35 + 0.08
     Debris:AddItem(burst, lifetime)
     if plumeAnchor then
         Debris:AddItem(plumeAnchor, math.max(0.85, lifetime * 2.2))
@@ -492,16 +510,7 @@ local function renderBurst(payload)
     if core then
         Debris:AddItem(core, lifetime)
     end
-    task.delay(lifetime, function()
-        -- A cancelled/old round must not consume a new Double Chaos
-        -- burst slot when its previously scheduled lifetime expires.
-        if emittedEpoch == burstEpoch then
-            activeBursts = math.max(0, activeBursts - 1)
-            if peripheralCap then
-                activePeripheralBursts = math.max(0, activePeripheralBursts - 1)
-            end
-        end
-    end)
+    task.delay(lifetime, releaseBurst)
 end
 
 stateEvent.OnClientEvent:Connect(function(state)
@@ -546,6 +555,10 @@ workspace.ChildRemoved:Connect(function(child)
     if child.Name == "GeneratedMap" then
         clearBurstVisuals()
     end
+end)
+
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") == true then clearBurstVisuals() end
 end)
 
 feedbackEvent.OnClientEvent:Connect(renderBurst)

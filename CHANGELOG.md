@@ -7,6 +7,7 @@
 - Shards require live support and reasonable time to collect. Linking two blast shields now works; links go offline before their stations flood.
 - Cooperative generators advertise the second link opportunity in English and French; the result shows honestly saved HP, and lethal hits remain lethal.
 - Stable ballots through roster churn, bounded parallel avatar loading, and READY cancellation no longer consumes the first-round tutorial or a quest credit.
+- Camera-close and reduced-motion blasts use subtle ground outlines; mobile explosion audio has a near-impact reserve and stale impact events are ignored across rounds.
 - [Mechanics and playtest recipe](docs/VARIETE_MANCHES_2026-12-20.md). Not part of public v125.
 
 ## 2026-11-02 — Monumental climb architecture and intuitive escape towers (source only)

@@ -61,4 +61,27 @@ function ImpactAudioRules.gate(kind, now, lastByKind, tierName)
     return true, overlap and 0.68 or 1
 end
 
+-- One anchor can play up to three layers. Its lifetime, not the very
+-- short per-kind trigger gate, defines how many can overlap on a phone.
+function ImpactAudioRules.clusterSlot(tierName, touchDevice, distance, activeDistances)
+    if not finite(distance) or distance < 0 then return false end
+    local maxClusters = tierName == "High" and (touchDevice and 4 or 6)
+        or (tierName == "Medium" and 3 or 2)
+    local near = distance <= 36
+    if #activeDistances < (near and maxClusters or maxClusters - 1) then
+        return true
+    end
+    if not near then return false end
+
+    local farthest, index = 36, nil
+    for i, current in ipairs(activeDistances) do
+        if finite(current) and current > farthest then
+            farthest, index = current, i
+        end
+    end
+    -- Prefer the nearby detonation to a lingering distant one, but
+    -- never replace a near Meteor with a near Bomb (or vice versa).
+    return index ~= nil, index
+end
+
 return ImpactAudioRules

@@ -129,3 +129,42 @@ bouclier. Pas de pièces, XP ou avantage durable ajoutés.
 4. Sortir de manche avec plusieurs survivants dont un retour doit
    réapparaître. Les autres doivent pouvoir lancer et voter normalement
    sans attendre ce retour.
+
+## Confort pendant les explosions et les fusions
+
+- Quand la caméra est dans un impact, le volume brillant et ses fumées
+  laissent place à une fine trace au sol. Avec **Réduire les mouvements**,
+  la trace reste fixe et il n'y a pas de boule lumineuse, lumière locale,
+  fumée ni débris de ce contrôleur d'impact. Activer l'option coupe
+  immédiatement les effets transitoires déjà affichés. L'onde de choc
+  utilise elle aussi une trace discrète plutôt qu'une boule générique.
+  Les avertissements avant impact et les zones réellement dangereuses
+  gardent leur visibilité et leur rayon d'origine.
+- Le nombre de sources audio d'explosion qui sonnent en même temps est
+  plafonné sur mobile à 2/3/4 en qualité basse/moyenne/haute. Une place
+  reste libre pour un impact proche ; une source déjà éloignée peut
+  céder la place à celui-ci. Les signatures des météores et des bombes
+  restent distinctes. Le bouton Muet coupe aussi les sons d'impact en
+  attente, et les annonces de départ ne se rejouent plus quand le
+  titre change en cours de manche.
+- Les effets, les traces au sol, les secousses et les vibrations portant
+  sur un impact n'acceptent que la manche identifiée dans le message
+  serveur. Les sons transitoires sont nettoyés en sortant de cette
+  manche. La mise au point ne change ni les dégâts, ni les horloges
+  d'alerte, ni l'IA et n'ajoute pas de nouvel asset.
+
+### Recette confort
+
+1. Fusion **Météores + Bombes**, caméra collée au sol puis caméra éloignée.
+   Vérifier qu'on voit encore le trajet proche et les cercles d'alerte ;
+   on doit entendre les deux familles quand elles tombent ensemble.
+2. Enchaîner plusieurs impacts éloignés puis en déclencher un à proximité.
+   Contrôler le plafond de sources selon la qualité, puis activer Muet
+   avant une couche sonore retardée. Basculer Réduire les mouvements
+   pendant un impact riche : la boule doit disparaître, pas le danger.
+3. Provoquer des événements retardés après le résultat et à la manche
+   suivante. Aucun ancien son, arc, débris ou retour haptique. Vérifier
+   comme participant puis comme spectateur sur mobile.
+4. Le comptage des instances et la simulation valident le budget ; seuls
+   un vrai client Roblox et un appareil permettent de mesurer FPS, chauffe,
+   confort audio et comportement des alertes.
