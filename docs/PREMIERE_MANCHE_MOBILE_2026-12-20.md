@@ -193,3 +193,14 @@ le prochain contrôle. Le premier contrôle part dès la reprise et un
 contrôle différé de l’ancienne manche ne peut pas modifier la nouvelle.
 Les limites de transparence et les vérifications de caméra restent
 inchangées. Ce gain de travail ne vaut pas une mesure de FPS sur mobile.
+
+## Dash : disponibilité et charge affichées dès leur réception
+
+Le bouton suit les changements de manche, de participation, de
+recharge et de réserve dès qu’ils sont reçus côté client. Le décompte
+de recharge reste basé sur l’horloge serveur. Sur tactile, l’astuce
+de prise en main attend la fin d’une alerte urgente ; si l’alerte
+interrompt une astuce déjà visible, elle disparaît immédiatement.
+Le bouton reste disponible pendant l’alerte lorsque le dash est
+réellement utilisable. Aucun changement de portée, de recharge, de
+requête réseau ou de règle d’activation.

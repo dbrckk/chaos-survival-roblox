@@ -12,6 +12,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local PhaseDashRules = require(ReplicatedStorage.Shared.PhaseDashRules)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local ObserverRegistry = require(script.Parent.PhaseDashObserverRegistry)
 local DashVisualRules = require(script.Parent.PhaseDashVisualRules)
 
@@ -68,7 +69,7 @@ intro.Font = Enum.Font.GothamBold
 intro.TextColor3 = Color3.fromRGB(190, 248, 239)
 intro.TextScaled = true
 intro.TextWrapped = true
-intro.Text = french and "ESQUIVE LES DANGERS" or "DODGE THE DANGER"
+intro.Text = french and "DASH POUR ESQUIVER" or "DASH TO DODGE"
 intro.Visible = false
 intro.Parent = button
 UITheme.addCorner(intro, UITheme.Corners.Medium)
@@ -329,53 +330,82 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed or UserInputService:GetFocusedTextBox() then return end
     if input.KeyCode == Enum.KeyCode.Q then requestDash() end
 end)
+local touchDevice = UserInputService.TouchEnabled
+local function refreshDash()
+    if not gui.Parent then return false end
+    local active = canUse()
+    local remainingSeconds = active and remaining() or 0
+    local grounded = active and isGrounded()
+    local ready = active and grounded and remainingSeconds <= 0
+    local tutorialAllowed = not touchDevice
+        or MobileHudNotices.current() ~= "imminent-hazard"
+    if ready and tutorialAllowed and not introduced then
+        introduced = true
+        introUntil = os.clock() + 3.5
+    end
+    button.Visible = active
+    -- The disabled cooldown state must still swallow a touch inside its
+    -- rectangle, otherwise Roblox's underlying jump button can fire.
+    -- Activated remains harmless: requestDash verifies all conditions.
+    button.Active = active
+    button.Selectable = ready
+    intro.Visible = ready and tutorialAllowed and os.clock() < introUntil
+    if active then
+        if remainingSeconds > 0 then
+            button.Text = string.format("%.1fs", remainingSeconds)
+            button.TextColor3 = Color3.fromRGB(155, 177, 194)
+            charge.Size = UDim2.fromScale(
+                1 - math.clamp(remainingSeconds / PhaseDashRules.Cooldown, 0, 1), 1
+            )
+        elseif not grounded then
+            button.Text = french and "ATTERRIS" or "LAND"
+            button.TextColor3 = Color3.fromRGB(155, 177, 194)
+            charge.Size = UDim2.fromScale(1, 1)
+        else
+            -- Reserve comes only from a real shared relay. Players see
+            -- the extra server-issued dash without a new HUD element.
+            local reserve = player:GetAttribute("TeamDashReserve") == 1
+            button.Text = reserve and (UserInputService.TouchEnabled
+                and "DASH +1" or "Q • DASH +1")
+                or (UserInputService.TouchEnabled and "DASH" or "Q • DASH")
+            button.TextColor3 = Color3.fromRGB(117, 251, 233)
+            charge.Size = UDim2.fromScale(1, 1)
+        end
+    end
+    return active
+end
+
 stateEvent.OnClientEvent:Connect(function(state)
     local nextPhase = type(state) == "table"
         and tostring(state.phase or "waiting") or "waiting"
     -- The first-use hint begins only when Dash is actually usable, not
     -- when the phase changes before the avatar has finished spawning.
     phase = nextPhase
+    refreshDash()
 end)
+
+-- A server charge, elimination or reserve update changes the display
+-- now, not at the next countdown frame. The actual request gate above
+-- still checks the current server timestamp, phase and ground contact.
+for _, attribute in ipairs({
+    "RoundParticipant", "RoundEliminated", "PhaseDashReadyAt", "TeamDashReserve",
+}) do
+    player:GetAttributeChangedSignal(attribute):Connect(refreshDash)
+end
+
+if touchDevice then
+    local lastHazardOwner = MobileHudNotices.current() == "imminent-hazard"
+    MobileHudNotices.Changed:Connect(function()
+        local hazardOwner = MobileHudNotices.current() == "imminent-hazard"
+        if hazardOwner == lastHazardOwner then return end
+        lastHazardOwner = hazardOwner
+        refreshDash()
+    end)
+end
 
 task.spawn(function()
     while gui.Parent do
-        local active = canUse()
-        local remainingSeconds = active and remaining() or 0
-        local grounded = active and isGrounded()
-        local ready = active and grounded and remainingSeconds <= 0
-        if ready and not introduced then
-            introduced = true
-            introUntil = os.clock() + 3.5
-        end
-        button.Visible = active
-        -- The disabled cooldown state must still swallow a touch inside its
-        -- rectangle, otherwise Roblox's underlying jump button can fire.
-        -- Activated remains harmless: requestDash verifies all conditions.
-        button.Active = active
-        button.Selectable = ready
-        intro.Visible = ready and os.clock() < introUntil
-        if active then
-            if remainingSeconds > 0 then
-                button.Text = string.format("%.1fs", remainingSeconds)
-                button.TextColor3 = Color3.fromRGB(155, 177, 194)
-                charge.Size = UDim2.fromScale(
-                    1 - math.clamp(remainingSeconds / PhaseDashRules.Cooldown, 0, 1), 1
-                )
-            elseif not grounded then
-                button.Text = french and "ATTERRIS" or "LAND"
-                button.TextColor3 = Color3.fromRGB(155, 177, 194)
-                charge.Size = UDim2.fromScale(1, 1)
-            else
-                -- Reserve comes only from a real shared relay. Players see
-                -- the extra server-issued dash without a new HUD element.
-                local reserve = player:GetAttribute("TeamDashReserve") == 1
-                button.Text = reserve and (UserInputService.TouchEnabled
-                    and "DASH +1" or "Q • DASH +1")
-                    or (UserInputService.TouchEnabled and "DASH" or "Q • DASH")
-                button.TextColor3 = Color3.fromRGB(117, 251, 233)
-                charge.Size = UDim2.fromScale(1, 1)
-            end
-        end
+        local active = refreshDash()
         task.wait(active and 0.12 or 0.35)
     end
 end)
