@@ -11,6 +11,8 @@ local RigRegistry = require(script.Parent.CharacterReactionRigRegistry)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local Viewport = require(ReplicatedStorage.Shared.VisualViewportRules)
 
+local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local nearMissEvent = remotes:WaitForChild("HazardNearMiss")
@@ -113,7 +115,7 @@ local function nearMiss(payload)
 end
 
 local function impact(payload)
-    if type(payload) ~= "table"
+    if not ImpactSetpieceRules.isForRound(payload, phase, lastRoundNumber)
         or not Rules.validPosition(payload.position)
     then
         return

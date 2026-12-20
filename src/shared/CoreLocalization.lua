@@ -8,6 +8,8 @@ local TEXT = {
         SYNCING_PROGRESS = "SYNCING PROGRESS",
         READY = "READY",
         ENTERING_ARENA = "ENTERING ARENA",
+        PREPARING_NEXT_ARENA = "PREPARING THE ARENA",
+        PREPARING_NEXT_ARENA_HINT = "VOTING CLOSED • GET READY TO MOVE",
         SURVIVE_ADAPT_ESCAPE = "SURVIVE  •  ADAPT  •  ESCAPE",
         SURVIVE_ZERO = "SURVIVE UNTIL 0",
         SURVIVE = "SURVIVE",
@@ -255,6 +257,7 @@ local TEXT = {
         RESULT_PARKOUR_TAG = "PARKOUR x%d",
         RESULT_MEDALS_TAG = "MEDALS x%d",
         RESULT_TEAM_SHARED_TAG = "TEAM DASH SHARED x%d",
+        RESULT_BLAST_SHIELD_TAG = "SHIELD SAVED %d HP",
         RESULT_BOT_BACKUP_TAG = "BOT HELP x%d",
         RESULT_STREAK_TAG = "STREAK x%d",
         RESULT_CREW_ROUNDS = "CREW • %d ROUNDS TOGETHER",
@@ -315,6 +318,8 @@ local TEXT = {
         SYNCING_PROGRESS = "SYNCHRONISATION",
         READY = "PRÊT",
         ENTERING_ARENA = "ENTRÉE DANS L'ARÈNE",
+        PREPARING_NEXT_ARENA = "PRÉPARATION DE L’ARÈNE",
+        PREPARING_NEXT_ARENA_HINT = "VOTE TERMINÉ • PRÉPARE-TOI À BOUGER",
         SURVIVE_ADAPT_ESCAPE = "SURVIS  •  ADAPTE-TOI  •  ÉCHAPPE-TOI",
         SURVIVE_ZERO = "SURVIS JUSQU'À 0",
         SURVIVE = "SURVIS",
@@ -562,6 +567,7 @@ local TEXT = {
         RESULT_PARKOUR_TAG = "PARCOURS x%d",
         RESULT_MEDALS_TAG = "MÉDAILLES x%d",
         RESULT_TEAM_SHARED_TAG = "DASH PARTAGÉ x%d",
+        RESULT_BLAST_SHIELD_TAG = "BOUCLIER : %d PV PRÉSERVÉS",
         RESULT_BOT_BACKUP_TAG = "AIDE DU BOT x%d",
         RESULT_STREAK_TAG = "SÉRIE x%d",
         RESULT_CREW_ROUNDS = "ÉQUIPE • %d MANCHES ENSEMBLE",
@@ -1057,6 +1063,30 @@ local TEAM_RELAY_FR = {
 
 function CoreLocalization.teamRelayCopy(value)
     return TEAM_RELAY_FR[value] or value
+end
+
+local BLAST_SHIELD_FR = {
+    ["PROTECT TEAM"] = "Protéger l’équipe",
+    ["BLAST SHIELD"] = "Bouclier anti-explosion",
+    ["LINK SHIELDS"] = "Relier les boucliers",
+    ["TEAM SHIELD\nHOLD TO ACTIVATE"] = "BOUCLIER D’ÉQUIPE\nMAINTIENS POUR ACTIVER",
+    ["LINK AVAILABLE\nHOLD TO CONNECT"] = "LIAISON DISPONIBLE\nMAINTIENS POUR RELIER",
+    ["ALLY ACTIVATED\nBLAST SHIELD"] = "BOUCLIER ACTIVÉ\nPAR UN ALLIÉ",
+    ["BLAST SHIELD\nLESS BLAST DAMAGE"] = "BOUCLIER ACTIF\nEXPLOSIONS ATTÉNUÉES",
+    ["TEAM SHIELD\nRECHARGING"] = "BOUCLIER D’ÉQUIPE\nRECHARGE",
+    ["SHIELD OFFLINE\nUNSAFE FLOOR"] = "BOUCLIER HORS SERVICE\nSOL DANGEREUX",
+    ["SHIELD OFFLINE\nLAVA: CLIMB"] = "BOUCLIER HORS SERVICE\nLAVE : MONTE",
+    ["TEAM LINK ACTIVE\nLESS BLAST DAMAGE"] = "LIAISON ACTIVE\nEXPLOSIONS ATTÉNUÉES",
+}
+
+function CoreLocalization.blastShieldCopy(value)
+    local fixed = BLAST_SHIELD_FR[value]
+    if fixed then return fixed end
+    local amount = string.match(value, "^SHIELD ACTIVE\n(%d+) HP SAVED$")
+    if amount then return "BOUCLIER ACTIF\n" .. amount .. " PV PRÉSERVÉS" end
+    amount = string.match(value, "^TEAM LINK ACTIVE\n(%d+) HP SAVED$")
+    if amount then return "LIAISON ACTIVE\n" .. amount .. " PV PRÉSERVÉS" end
+    return value
 end
 
 -- Server mechanic IDs are stable English tokens. Translate only the short

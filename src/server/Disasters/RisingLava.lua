@@ -215,11 +215,20 @@ function D.start(ctx)
 
     task.spawn(function()
         local lastStage = ctx.LavaStage
+        local floorFloodReported = false
         while ctx.Active() and lava.Parent do
             local alpha, stage = D.riseAt(
                 os.clock() - started, duration, surgeEnabled
             )
             lava.Position = Vector3.new(lava.Position.X, startY + alpha * riseDistance, lava.Position.Z)
+            if not floorFloodReported and base and base:IsA("BasePart")
+                and type(ctx.OnLavaFloodedArenaFloor) == "function"
+                and lava.Position.Y + lava.Size.Y * 0.5
+                    >= base.Position.Y + base.Size.Y * 0.5 - 2 then
+                floorFloodReported = true
+                local ok, err = pcall(ctx.OnLavaFloodedArenaFloor)
+                if not ok then warn("Arena flood response failed:", err) end
+            end
             if stage ~= lastStage then
                 ctx.LavaStage = stage
                 lastStage = stage

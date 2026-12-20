@@ -10,6 +10,8 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
 local GroundFx = require(script.Parent.LocomotionGroundFx)
 
+local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local feedbackEvent = remotes:WaitForChild("RoundFeedback")
@@ -381,7 +383,7 @@ mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
 end)
 
 hazardImpactEvent.OnClientEvent:Connect(function(payload)
-    if roundPhase ~= "round"
+    if not ImpactSetpieceRules.isForRound(payload, roundPhase, lastRoundNumber)
         or player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true
         or player:GetAttribute("ReduceMotion") == true

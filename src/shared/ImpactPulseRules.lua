@@ -116,4 +116,13 @@ function ImpactPulseRules.richDetailVisible(touchDevice, distance, inViewport)
         and distance >= 0 and distance <= 28
 end
 
+-- A camera inside the blast needs to see the landing, not a glowing
+-- volume. Keep the thin terrain pulse, with no sparks, light or flash.
+function ImpactPulseRules.ringOnly(reducedMotion, cameraDistance, radius, kind)
+    if reducedMotion == true or kind == "JumpShock" then return true end
+    return type(cameraDistance) == "number"
+        and cameraDistance >= 0
+        and cameraDistance <= math.max(12, radius * 1.15)
+end
+
 return ImpactPulseRules

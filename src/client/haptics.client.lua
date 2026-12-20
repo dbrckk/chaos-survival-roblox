@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -14,6 +15,8 @@ local feedbackEvent = remotes:WaitForChild("RoundFeedback")
 local stateEvent = remotes:WaitForChild("RoundState")
 
 local lastPulseAt = 0
+local impactPhase = "waiting"
+local impactRound = nil
 local lastFinalRush = false
 local pulseToken = 0
 
@@ -140,7 +143,9 @@ mechanicEvent.OnClientEvent:Connect(function(payload)
 end)
 
 impactEvent.OnClientEvent:Connect(function(payload)
-    if typeof(payload) ~= "table" or typeof(payload.position) ~= "Vector3" then
+    if not ImpactSetpieceRules.isForRound(payload, impactPhase, impactRound)
+        or player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then
         return
     end
 
@@ -150,7 +155,7 @@ impactEvent.OnClientEvent:Connect(function(payload)
         return
     end
 
-    local radius = math.max(1, tonumber(payload.radius) or 8)
+    local radius = ImpactSetpieceRules.safeRadius(payload.radius)
     local reach = math.max(22, radius * 5.2)
     local distance = (root.Position - payload.position).Magnitude
     if distance > reach then
@@ -186,6 +191,11 @@ end)
 
 stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
+    local number = tonumber(state.roundNumber)
+    if number and impactRound and number < impactRound then return end
+    if number and number >= 1 and number < math.huge
+        and number == math.floor(number) then impactRound = number end
+    impactPhase = state.phase
     local finalRush = state.phase == "round" and state.finalRush == true
     if finalRush and not lastFinalRush then
         pulse(0.30, 0.08, false)

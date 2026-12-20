@@ -108,29 +108,45 @@ end
 -- Keep the entire protected three-round learning window focused on the
 -- central survival objective. A new player joining a veteran server must not
 -- inherit a shard/momentum challenge before learning the basic controls.
-function RoundChallenge.forContext(roundNumber, firstRound, arenaId, activeDisasters)
+function RoundChallenge.forContext(roundNumber, firstRound, arenaId, activeDisasters, nextStandard)
     if firstRound == true then
         return RoundChallenge.FirstRoundDefinition
     end
     local sequence = math.floor(tonumber(roundNumber) or 1)
+    local hasCloseCall, terrainUnstable, floodsFloor = false, false, false
+    for _, disaster in ipairs(activeDisasters or {}) do
+        local id = type(disaster) == "table" and disaster.Id or disaster
+        if id == "Meteors" or id == "Bombs" or id == "JumpShock" then
+            hasCloseCall = true
+        elseif id == "DisappearingPlatforms" or id == "ShrinkingArena"
+            or id == "RisingLava" then
+            terrainUnstable = true
+            floodsFloor = floodsFloor or id == "RisingLava"
+        end
+    end
     local routeMission = RoundChallenge.HighGround[tostring(arenaId)]
     if routeMission and sequence > 0 and sequence % 3 == 0
+        and not terrainUnstable
         and (type(activeDisasters) ~= "table" or #activeDisasters <= 1) then
-        -- No unobtainable platform challenges while the arena floor
-        -- is disappearing or shrinking. A dangerous but fully stable
-        -- ordinary round may still offer a fair skill objective.
-        local blocked = false
-        for _, disaster in ipairs(activeDisasters or {}) do
-            local id = type(disaster) == "table" and disaster.Id or disaster
-            if id == "DisappearingPlatforms" or id == "ShrinkingArena"
-                or id == "RisingLava" then
-                blocked = true
-                break
-            end
-        end
-        if not blocked then return routeMission end
+        -- A high-ground round doesn't consume a standard rotation slot.
+        return routeMission, nextStandard
     end
-    return RoundChallenge.forRound(roundNumber)
+
+    local count = #RoundChallenge.Definitions
+    local slot = math.max(1, math.floor(tonumber(nextStandard) or sequence))
+    for offset = 0, count - 1 do
+        local index = ((slot + offset - 1) % count) + 1
+        local candidate = RoundChallenge.Definitions[index]
+        -- The only servers which emit a genuine close call are Meteor,
+        -- Bomb and Jump Shock. Don't promise the objective without one.
+        local attainable = (candidate.Metric ~= "nearMisses" or hasCloseCall
+            or type(activeDisasters) ~= "table")
+            and (candidate.Metric ~= "shards" or not floodsFloor)
+        if attainable then
+            return candidate, (index % count) + 1
+        end
+    end
+    return RoundChallenge.Definitions[1], 2
 end
 
 function RoundChallenge.progress(definition, shards, pads, nearMisses, momentumBest, flowCoins, survived, highGround)

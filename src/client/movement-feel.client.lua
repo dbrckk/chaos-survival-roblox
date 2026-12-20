@@ -11,6 +11,8 @@ local LocomotionDynamics = require(ReplicatedStorage.Shared.LocomotionDynamics)
 local CharacterReactionRules = require(ReplicatedStorage.Shared.CharacterReactionRules)
 local JumpLandingPreviewKit = require(script.Parent.JumpLandingPreviewKit)
 
+local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+
 local player = Players.LocalPlayer
 local landingPreview = JumpLandingPreviewKit.new(player)
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -339,7 +341,7 @@ end)
 bindTornado(workspace:FindFirstChild("RoundTornado"))
 
 hazardImpactEvent.OnClientEvent:Connect(function(payload)
-    if previousPhase ~= "round"
+    if not ImpactSetpieceRules.isForRound(payload, previousPhase, lastRoundNumber)
         or player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true
         or not root or root.Parent ~= character or type(payload) ~= "table" then

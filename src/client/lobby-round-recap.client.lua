@@ -21,6 +21,7 @@ folder.Parent = workspace
 
 local currentPhase = "waiting"
 local hasBallot = false
+local preparingArena = false
 local intermissionSeconds = nil
 local latestRecap = nil
 local anchor = nil
@@ -302,6 +303,8 @@ local function refresh()
             local action = "RECAP_NEXT_UP"
             if player:GetAttribute("DataLoaded") ~= true then
                 action = "RECAP_LOADING_PROFILE"
+            elseif preparingArena then
+                action = "PREPARING_NEXT_ARENA"
             elseif hasBallot then
                 action = intermissionSeconds and "RECAP_VOTE_SECONDS" or "RECAP_VOTE_DISASTER"
             elseif intermissionSeconds then
@@ -366,6 +369,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
 
     currentPhase = phase
+    preparingArena = phase == "intermission" and state.preparingArena == true
     hasBallot = phase == "intermission" and FirstTimeExperience.hasVoteOptions(state)
     local seconds = tonumber(state.seconds)
     intermissionSeconds = phase == "intermission" and seconds

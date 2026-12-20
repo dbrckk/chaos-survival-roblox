@@ -73,14 +73,8 @@ for _, sweep in ipairs(sweeps) do
     watchSweep(sweep)
 end
 
-function JumpRouteHazards.read(arena)
-    local result = {}
-    for part in pairs(liveWarnings) do
-        if part.Parent == workspace then
-            result[#result + 1] = part
-        end
-    end
-
+function JumpRouteHazards.readSweeps(arena, result)
+    result = result or {}
     local mechanics = arena and arena:FindFirstChild("Mechanics")
     if mechanics then
         for _, sweep in ipairs(sweeps) do
@@ -95,6 +89,17 @@ function JumpRouteHazards.read(arena)
             end
         end
     end
+    return result
+end
+
+function JumpRouteHazards.read(arena)
+    local result = {}
+    for part in pairs(liveWarnings) do
+        if part.Parent == workspace then
+            result[#result + 1] = part
+        end
+    end
+    JumpRouteHazards.readSweeps(arena, result)
     return result, workspace:FindFirstChild("RoundLava")
 end
 
