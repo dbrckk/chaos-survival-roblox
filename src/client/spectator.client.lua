@@ -759,13 +759,13 @@ end)
 -- A streamed Humanoid may arrive after an arbitrarily slow respawn.
 -- Only observe the current rig and refresh as soon as its Humanoid arrives.
 local observedLocalCharacter = nil
-local localCharacterConnection = nil
+local localCharacterConnections = {}
 local function releaseLocalCharacter()
     observedLocalCharacter = nil
-    if localCharacterConnection then
-        localCharacterConnection:Disconnect()
-        localCharacterConnection = nil
+    for _, connection in ipairs(localCharacterConnections) do
+        connection:Disconnect()
     end
+    table.clear(localCharacterConnections)
 end
 
 local function watchLocalCharacter(character)
@@ -773,12 +773,15 @@ local function watchLocalCharacter(character)
     releaseLocalCharacter()
     if not character then return end
     observedLocalCharacter = character
-    localCharacterConnection = character.ChildAdded:Connect(function(child)
+    local function onHumanoidChanged(child)
         if observedLocalCharacter == character and player.Character == character
             and child:IsA("Humanoid") then
             refresh()
         end
-    end)
+    end
+    -- Reconcile both arrival and removal; old rigs own neither listener.
+    table.insert(localCharacterConnections, character.ChildAdded:Connect(onHumanoidChanged))
+    table.insert(localCharacterConnections, character.ChildRemoved:Connect(onHumanoidChanged))
     if localHumanoid() then refresh() end
 end
 
