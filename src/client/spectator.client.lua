@@ -9,6 +9,7 @@ local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local SpectatorTargetRules = require(ReplicatedStorage.Shared.SpectatorTargetRules)
+local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -151,6 +152,8 @@ UITheme.addCorner(healthFill, UITheme.Corners.Pill)
 local roundActive = false
 local lastRoundNumber = nil
 local practiceMode = false
+local selectedArrivalMode = false
+local practiceLayout = false
 -- Track exactly which native camera/subject we took over. Once another
 -- director (cinematic, respawn, or gameplay) owns the camera, never force
 -- CameraType/CameraSubject back from a periodic RoundState heartbeat.
@@ -166,6 +169,9 @@ local observedHumanoid = nil
 local shownPrimaryId = nil
 local shownSecondaryId = nil
 local targetDiedConnection = nil
+local targetHealthTween = nil
+local refreshTargetHealth = nil
+local cardEntranceTween = nil
 local spectateIndex
 local viewportConnection = nil
 local applyResponsive
@@ -243,17 +249,15 @@ applyResponsive = function()
 
     if UserInputService.TouchEnabled then
         local profile = UIResponsive.mobileProfile(viewport)
-        local twoActions = practiceButton.Visible
-        local cardHeight = twoActions and (profile.tinyHeight and 90 or 100)
-            or (profile.tinyHeight and 64 or 72)
-        card.Position = UDim2.fromScale(0.5, profile.tinyHeight and 0.76 or 0.82)
-        card.Size = UDim2.new(profile.veryNarrow and 0.92 or 0.78, 0, 0, cardHeight)
+        local twoActions = practiceButton.Visible and not practiceMode
+        local layout = UIResponsive.mobileSpectatorActions(viewport, twoActions)
+        card.Position = UDim2.fromScale(0.5, layout.bottomScale)
+        card.Size = UDim2.new(layout.widthScale, 0, 0, layout.cardHeight)
 
-        local actionWidth = profile.tinyHeight and 88 or 98
-        nextButton.Size = UDim2.fromOffset(actionWidth, twoActions and 36 or 44)
-        nextButton.Position = UDim2.new(1, -8, twoActions and 0.75 or 0.5, 0)
-        practiceButton.Size = UDim2.fromOffset(actionWidth, 36)
-        practiceButton.Position = UDim2.new(1, -8, 0.30, 0)
+        nextButton.Size = UDim2.fromOffset(layout.actionWidth, layout.actionHeight)
+        nextButton.Position = UDim2.new(1, -8, 0, layout.lowerCenter)
+        practiceButton.Size = UDim2.fromOffset(layout.actionWidth, layout.actionHeight)
+        practiceButton.Position = UDim2.new(1, -8, 0, layout.upperCenter)
 
         local glyphSize = profile.tinyHeight and 30 or 36
         hazardGlyph.Size = UDim2.fromOffset(glyphSize, glyphSize)
@@ -362,6 +366,11 @@ local function clearTargetHealth()
         targetDiedConnection = nil
     end
     observedHumanoid = nil
+    refreshTargetHealth = nil
+    if targetHealthTween then
+        targetHealthTween:Cancel()
+        targetHealthTween = nil
+    end
     healthFill.Size = UDim2.fromScale(0, 1)
 end
 
@@ -376,19 +385,31 @@ local function bindTargetHealth(humanoid)
     observedHumanoid = humanoid
 
     local function update()
+        if observedHumanoid ~= humanoid then return end
         local ratio = humanoid.MaxHealth > 0
             and math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
             or 0
         healthFill.BackgroundColor3 = ratio > 0.55
             and UITheme.Colors.Green
             or (ratio > 0.25 and UITheme.Colors.Gold or UITheme.Colors.Red)
-        TweenService:Create(
-            healthFill,
-            TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = UDim2.fromScale(ratio, 1)}
-        ):Play()
+        if targetHealthTween then
+            targetHealthTween:Cancel()
+            targetHealthTween = nil
+        end
+        local fillSize = UDim2.fromScale(ratio, 1)
+        if player:GetAttribute("ReduceMotion") == true then
+            healthFill.Size = fillSize
+        else
+            targetHealthTween = TweenService:Create(
+                healthFill,
+                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                {Size = fillSize}
+            )
+            targetHealthTween:Play()
+        end
     end
 
+    refreshTargetHealth = update
     update()
     targetHealthConnection = humanoid.HealthChanged:Connect(update)
     targetDiedConnection = humanoid.Died:Connect(function()
@@ -507,6 +528,20 @@ local function roundSummary()
     local seconds = state.botShowdown == true
         and tonumber(state.botShowdownSeconds)
         or tonumber(state.seconds)
+    if player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") == true then
+        local tip = ResultPresentation.spectatorReplayTip(
+            player:GetAttribute("RoundEliminationHint"),
+            tonumber(state.roundNumber),
+            localeId
+        )
+        if tip then
+            -- The top HUD retains the survivor count. Use this scarce
+            -- line for the next action and keep the real clock alongside it.
+            return seconds and (tip .. "  •  " .. tostring(math.max(0, math.floor(seconds))) .. "s")
+                or tip
+        end
+    end
     -- The always-visible top HUD already announces BOT SHOWDOWN.
     -- Keep this narrow Android spectator card to two readable lines:
     -- target name, then surviving contestants and the correct clock.
@@ -616,6 +651,15 @@ local function refresh()
 
     if not canPractice then
         practiceMode = false
+    elseif not selectedArrivalMode and SpectatorTargetRules.preferArrivalPractice(
+        UserInputService.TouchEnabled, UserInputService.KeyboardEnabled,
+        player:GetAttribute("DataLoaded"), player:GetAttribute("DataLoadFailed"),
+        player:GetAttribute("Games"), player:GetAttribute("SessionRoundsPlayed")
+    ) then
+        -- Start with real movement in the lobby, not a stolen camera.
+        -- Never re-enter automatically after the player selects Watch.
+        practiceMode = true
+        selectedArrivalMode = true
     end
     local changedPracticeVisibility = practiceButton.Visible ~= canPractice
     practiceButton.Visible = canPractice
@@ -625,19 +669,29 @@ local function refresh()
     if shouldSpectate then
         if not card.Visible then
             card.Visible = true
-            scale.Scale = 0.88
-            TweenService:Create(
-                scale,
-                TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                {Scale = 1}
-            ):Play()
+            if cardEntranceTween then cardEntranceTween:Cancel() end
+            cardEntranceTween = nil
+            if UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true then
+                -- Scaling the card also shrinks the 44px touch targets.
+                scale.Scale = 1
+            else
+                scale.Scale = 0.88
+                cardEntranceTween = TweenService:Create(
+                    scale,
+                    TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                    {Scale = 1}
+                )
+                cardEntranceTween:Play()
+            end
         end
         if practiceMode then
             nextButton.Visible = false
             healthTrack.Visible = false
             clearTargetHealth()
             restoreCamera()
-            label.Text = CoreLocalization.text(localeId, "SPECTATOR_TRAINING")
+            local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
+            label.Text = CoreLocalization.text(localeId,
+                uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING")
             local summary = roundSummary()
             if summary ~= "" then
                 label.Text ..= "\n" .. summary
@@ -656,7 +710,9 @@ local function refresh()
         restoreCamera()
     end
 
-    if changedPracticeVisibility then
+    -- Switching between watching and practice changes the action layout.
+    if changedPracticeVisibility or practiceMode ~= practiceLayout then
+        practiceLayout = practiceMode
         applyResponsive()
     end
 end
@@ -669,6 +725,7 @@ practiceButton.Activated:Connect(function()
     ) then return end
     local hum = localHumanoid()
     if not hum or hum.Health <= 0 then return end
+    selectedArrivalMode = true
     practiceMode = not practiceMode
     refresh()
 end)
@@ -679,34 +736,59 @@ nextButton.Activated:Connect(function()
 end)
 
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
-player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
--- A delayed Humanoid from an older respawn must not restore its camera
--- after the newest character has become active on a slow mobile client.
-local spawnVersion = 0
-player.CharacterAdded:Connect(function(spawnedCharacter)
-    spawnVersion += 1
-    local version = spawnVersion
-    local spawnedHumanoid = spawnedCharacter:WaitForChild("Humanoid", 5)
-    if not spawnedHumanoid or not spawnedHumanoid:IsA("Humanoid")
-        or version ~= spawnVersion or player.Character ~= spawnedCharacter then
-        return
-    end
-
-    local eliminated = player:GetAttribute("RoundEliminated") == true
-    local participant = player:GetAttribute("RoundParticipant") == true
-    if practiceMode and SpectatorTargetRules.canPractice(
-        roundActive, participant, eliminated
-    ) then
-        restoreCamera()
-    elseif SpectatorTargetRules.isSpectating(
-        roundActive, participant, eliminated
-    ) then
-        spectateIndex(false)
-    else
-        restoreCamera()
-    end
-    refresh()
+-- Properties and attributes may arrive a frame apart on mobile.
+player:GetAttributeChangedSignal("RoundEliminationHint"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then refresh() end
 end)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
+player:GetAttributeChangedSignal("DataLoaded"):Connect(refresh)
+player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
+    if practiceMode then refresh() end
+end)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") == true then
+        if cardEntranceTween then
+            cardEntranceTween:Cancel()
+            cardEntranceTween = nil
+        end
+        scale.Scale = 1
+        if refreshTargetHealth then refreshTargetHealth() end
+    end
+end)
+
+-- A streamed Humanoid may arrive after an arbitrarily slow respawn.
+-- Only observe the current rig and refresh as soon as its Humanoid arrives.
+local observedLocalCharacter = nil
+local localCharacterConnection = nil
+local function releaseLocalCharacter()
+    observedLocalCharacter = nil
+    if localCharacterConnection then
+        localCharacterConnection:Disconnect()
+        localCharacterConnection = nil
+    end
+end
+
+local function watchLocalCharacter(character)
+    if character ~= player.Character then return end
+    releaseLocalCharacter()
+    if not character then return end
+    observedLocalCharacter = character
+    localCharacterConnection = character.ChildAdded:Connect(function(child)
+        if observedLocalCharacter == character and player.Character == character
+            and child:IsA("Humanoid") then
+            refresh()
+        end
+    end)
+    if localHumanoid() then refresh() end
+end
+
+player.CharacterAdded:Connect(watchLocalCharacter)
+player.CharacterRemoving:Connect(function(character)
+    if observedLocalCharacter == character then
+        releaseLocalCharacter()
+    end
+end)
+watchLocalCharacter(player.Character)
 
 stateEvent.OnClientEvent:Connect(function(state)
     -- Invalid or older numbered packets must not restore a past camera

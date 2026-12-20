@@ -174,6 +174,33 @@ local function markFirstSessionMilestone(player, key, eventName, solo)
     )
 end
 
+local function markFirstUsefulAction(player, kind)
+    local session = sessions[player.UserId]
+    if not session or session.firstActionAt then return end
+    local reachedAt = os.clock()
+    session.firstActionAt = reachedAt
+    local device = "Device:" .. tostring(player:GetAttribute("ClientDeviceClass") or "Unknown")
+    local arrival = "Arrival:" .. session.arrivalPhase
+    GameAnalytics.custom(
+        player, "TimeToFirstUsefulActionSeconds", math.max(0, reachedAt - session.startedAt),
+        "Action:" .. kind, device, arrival
+    )
+    -- Never subtract dashboard aggregates. Both timestamps come from this
+    -- visit's server clock. A pad used before the HUD handshake is valid,
+    -- but it is not a sample for the after-HUD measurement.
+    local hudReadyAt = session.clientReadyAt
+    if hudReadyAt and reachedAt >= hudReadyAt then
+        GameAnalytics.custom(
+            player, "TimeFromHUDToUsefulActionSeconds", reachedAt - hudReadyAt,
+            "Action:" .. kind, device, arrival
+        )
+    end
+end
+
+function GameAnalytics.practice(player)
+    markFirstUsefulAction(player, "PracticeBoost")
+end
+
 function GameAnalytics.clientReady(player)
     local session = sessions[player.UserId]
     if not session then return end
@@ -230,6 +257,11 @@ function GameAnalytics.roundStarted(player, roundNumber, solo, disasterId, doubl
     markFirstSessionMilestone(
         player, "firstRoundAt", "TimeToFirstRoundSeconds", solo
     )
+    if session and session.rounds == 2 and session.firstCompletedAt then
+        markFirstSessionMilestone(
+            player, "secondRoundAt", "TimeToSecondRoundSeconds", solo
+        )
+    end
 
     GameAnalytics.custom(
         player,
@@ -362,6 +394,7 @@ function GameAnalytics.arenaBotMetrics(anchorPlayer, metrics)
 end
 
 function GameAnalytics.vote(player, disasterId, solo)
+    markFirstUsefulAction(player, "Vote")
     markFirstSessionMilestone(
         player, "firstVoteAt", "TimeToFirstVoteSeconds", solo
     )

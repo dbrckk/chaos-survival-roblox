@@ -371,4 +371,33 @@ function HazardWarningSignatureRules.preferThreat(
     return remaining < previousRemaining
 end
 
+-- Compare near-simultaneous impacts against the earliest exposed strike,
+-- not the currently selected item. Pairwise tolerance alone is not
+-- transitive and can step through progressively later warnings.
+function HazardWarningSignatureRules.selectEscapeThreat(candidates)
+    local earliest = math.huge
+    for _, candidate in ipairs(candidates) do
+        if candidate.clearance <= 0 then
+            earliest = math.min(earliest, candidate.remaining)
+        end
+    end
+    local best = nil
+    for _, candidate in ipairs(candidates) do
+        local eligible = earliest == math.huge
+            or (candidate.clearance <= 0 and candidate.remaining <= earliest + 0.12)
+        if eligible and (not best
+            or candidate.clearance < best.clearance
+            or (candidate.clearance == best.clearance
+                and (candidate.remaining < best.remaining
+                    or (candidate.remaining == best.remaining and candidate.key < best.key)))) then
+            best = candidate
+        end
+    end
+    return best, earliest
+end
+
+function HazardWarningSignatureRules.showEscapeArrows(touch, mode)
+    return touch ~= true or (mode ~= "shock" and mode ~= "harbor")
+end
+
 return HazardWarningSignatureRules

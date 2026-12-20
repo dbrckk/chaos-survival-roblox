@@ -8,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
+local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -19,6 +20,8 @@ folder.Name = "LobbyRoundRecapLocal"
 folder.Parent = workspace
 
 local currentPhase = "waiting"
+local hasBallot = false
+local intermissionSeconds = nil
 local latestRecap = nil
 local anchor = nil
 local billboard = nil
@@ -294,12 +297,17 @@ local function refresh()
         )
         meta.TextColor3 = accent.BackgroundColor3
         if nextStep then
-            local french = string.sub(string.lower(tostring(localeId)), 1, 2) == "fr"
-            nextStep.Text = currentPhase == "intermission"
-                and (french and "PROCHAINE ÉTAPE : VOTE POUR L'ARÈNE"
-                    or "NEXT: VOTE FOR THE ARENA")
-                or (french and "PROCHAINE MANCHE : BIENTÔT"
-                    or "NEXT ROUND: COMING SOON")
+            -- The server selects the arena independently. Only offer a
+            -- vote when this snapshot includes an actionable disaster ballot.
+            local action = "RECAP_NEXT_UP"
+            if player:GetAttribute("DataLoaded") ~= true then
+                action = "RECAP_LOADING_PROFILE"
+            elseif hasBallot then
+                action = intermissionSeconds and "RECAP_VOTE_SECONDS" or "RECAP_VOTE_DISASTER"
+            elseif intermissionSeconds then
+                action = "RECAP_INTERMISSION_SECONDS"
+            end
+            nextStep.Text = CoreLocalization.text(localeId, action, intermissionSeconds or 0)
         end
 
         renderGlyph(glyphCanvas, ids[1], accent.BackgroundColor3)
@@ -329,36 +337,40 @@ end
 
 stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
-    currentPhase = tostring(state.phase or "waiting")
-
-    if currentPhase == "result"
-        and type(state.disasterIds) == "table"
-        and #state.disasterIds > 0
-    then
+    local phase = tostring(state.phase or "waiting")
+    if phase == "result" then
         local incomingRound = tonumber(state.roundNumber)
-        local previousRound = latestRecap and tonumber(latestRecap.roundNumber)
-        -- Reconnected mobile clients can receive delayed or duplicated
-        -- result snapshots. Never replace a newer lobby recap with an
-        -- older completed round, even if the network packets reorder.
-        if incomingRound and incomingRound == incomingRound
-            and incomingRound > 0 and incomingRound < math.huge
-            and incomingRound == math.floor(incomingRound)
-            and (not previousRound or incomingRound >= previousRound)
-        then
-            latestRecap = {
-                disasterIds = table.clone(state.disasterIds),
-                arenaId = state.arenaId,
-                arenaName = state.arenaName,
-                survivorsAlive = state.survivorsAlive,
-                contestantCount = state.contestantCount,
-                roundNumber = incomingRound,
-                personalFeedback = ResultPresentation.fallbackFeedback(
-                    state, player.UserId,
-                    player:GetAttribute("RoundParticipant") == true
-                ),
-            }
+        local previousRound = latestRecap and latestRecap.roundNumber
+        -- A duplicate result is expected during its results window, but
+        -- must not hide a newer intermission or its valid vote prompt.
+        if not incomingRound or incomingRound ~= incomingRound
+            or incomingRound <= 0 or incomingRound == math.huge
+            or incomingRound ~= math.floor(incomingRound)
+            or (previousRound and (incomingRound < previousRound
+                or (incomingRound == previousRound and currentPhase ~= "result")))
+            or type(state.disasterIds) ~= "table" or #state.disasterIds == 0 then
+            return
         end
+        latestRecap = {
+            disasterIds = table.clone(state.disasterIds),
+            arenaId = state.arenaId,
+            arenaName = state.arenaName,
+            survivorsAlive = state.survivorsAlive,
+            contestantCount = state.contestantCount,
+            roundNumber = incomingRound,
+            personalFeedback = ResultPresentation.fallbackFeedback(
+                state, player.UserId,
+                player:GetAttribute("RoundParticipant") == true
+            ),
+        }
     end
+
+    currentPhase = phase
+    hasBallot = phase == "intermission" and FirstTimeExperience.hasVoteOptions(state)
+    local seconds = tonumber(state.seconds)
+    intermissionSeconds = phase == "intermission" and seconds
+        and seconds > 0 and seconds < math.huge
+        and seconds == math.floor(seconds) and seconds or nil
 
     refresh()
 end)

@@ -209,6 +209,7 @@ feedbackEvent.OnClientEvent:Connect(function(payload)
         or mechanic == "DASH RESERVE"
         or mechanic == "TEAM DASH SHARED"
         or mechanic == "ALLY DASH SHARED"
+        or mechanic == "ALLY DASH RESERVE"
     local priority = gridClear or fluxMaster or skyrailAce
         or orbitMaster or harborMaster
     if now - lastTrigger < 0.18 and not priority then

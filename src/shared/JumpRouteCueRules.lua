@@ -280,6 +280,23 @@ function JumpRouteCueRules.nearestLavaClimbEntry(
     return selected
 end
 
+-- Check the closest hazard-free entries first, regardless of streaming
+-- order. Only four physical approaches per refresh: if none are clear,
+-- omit the optional arrow rather than guessing or exhaustively casting.
+function JumpRouteCueRules.firstClearFloorEntry(selectNearest, isSafe, isClear)
+    local rejected = {}
+    local function canConsider(part)
+        return not rejected[part] and isSafe(part)
+    end
+    for _ = 1, 4 do
+        local entry = selectNearest(canConsider)
+        if not entry then return nil end
+        if isClear(entry) then return entry end
+        rejected[entry] = true
+    end
+    return nil
+end
+
 -- A real tactical fork exists at perimeter step five: continue up the
 -- main escape ridge or turn toward the side lookout. Expose BOTH
 -- server-authored destinations, but never fabricate a diagonal jump.

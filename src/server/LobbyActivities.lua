@@ -92,7 +92,7 @@ local function createPad(folder, center, definition, index)
     return pad
 end
 
-function LobbyActivities.start(config)
+function LobbyActivities.start(config, onFirstPractice)
     local generatedMap = workspace:FindFirstChild("GeneratedMap")
     local lobby = generatedMap and generatedMap:FindFirstChild("Lobby")
     if not lobby then
@@ -124,15 +124,16 @@ function LobbyActivities.start(config)
                 return
             end
             cooldownUntil[player.UserId] = now + 0.9
-            player:SetAttribute(
-                "LobbyPracticeUses",
-                math.max(0, math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)) + 1
-            )
+            local uses = math.max(0, math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)) + 1
+            player:SetAttribute("LobbyPracticeUses", uses)
 
             root.AssemblyLinearVelocity = LobbyActivities.safeVelocity(
                 root.AssemblyLinearVelocity,
                 definition.impulse
             )
+            if uses == 1 and onFirstPractice then
+                task.defer(onFirstPractice, player)
+            end
         end)
     end
 

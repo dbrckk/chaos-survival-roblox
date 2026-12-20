@@ -224,15 +224,7 @@ end
 -- the marker independently of arrival order and release the subscription
 -- when the pad streams out or the lobby is regenerated.
 local padObservers = PracticePadRegistry.new(attach, remove)
-
-local function scan(root)
-    for _, descendant in ipairs(root:GetDescendants()) do
-        padObservers.watch(descendant)
-    end
-end
-
-workspace.DescendantAdded:Connect(padObservers.watch)
-workspace.DescendantRemoving:Connect(padObservers.stop)
+PracticePadRegistry.observeLobby(workspace, padObservers)
 
 local function refreshAll()
     for pad, bundle in pairs(tracked) do
@@ -256,9 +248,6 @@ end)
 
 -- Refreshing no longer recreates particle attachments or effects.
 -- Existing tracked pads stay stable across graphics/accessibility changes.
-
-scan(workspace)
-
 
 local lastPracticeUses = math.max(
     0,

@@ -85,6 +85,25 @@ local targetConnections = {}
 local currentMap
 local mapPlatforms
 local routeClearance
+local floorClearance
+
+local function firstFloorEntry(pieces, floorPoint, base, lava, underLava, canApproach, isSafe)
+    local function nearest(canUse)
+        if underLava then
+            return JumpRouteCueRules.nearestLavaClimbEntry(
+                pieces, floorPoint, lava, 106, canUse)
+        end
+        return JumpRouteCueRules.nearestEntry(pieces, floorPoint, 42, canUse)
+    end
+    -- Harbor keeps its existing traversal path and selection logic.
+    if routeClearance or not floorClearance then
+        return nearest(canApproach)
+    end
+    return JumpRouteCueRules.firstClearFloorEntry(nearest, isSafe, function(deck)
+        return floorClearance(base, deck, floorPoint)
+    end)
+end
+
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -413,7 +432,9 @@ local function update()
     end
     if generated ~= currentMap or platforms ~= mapPlatforms then
         currentMap, mapPlatforms = generated, platforms
-        routeClearance = variant == "Harbor" and JumpRouteClearance.forArena(arena) or nil
+        -- Orbital has authored ramp entries and its own guide.
+        floorClearance = variant ~= "Orbital" and JumpRouteClearance.forArena(arena) or nil
+        routeClearance = variant == "Harbor" and floorClearance or nil
         hide()
         resetRecovery()
         resetSkyway()
@@ -585,8 +606,7 @@ local function update()
                     skyRouteDirection(from))
             end
         elseif from == base then
-            target = JumpRouteCueRules.nearestLavaClimbEntry(
-                pieces, hit.Position, lava, 106, canApproach)
+            target = firstFloorEntry(pieces, hit.Position, base, lava, true, canApproach, isSafe)
         elseif from.Parent == platforms then
             target = JumpRouteCueRules.nextPhysical(
                 from, pieces, base.Position, variant,
@@ -640,9 +660,10 @@ local function update()
     elseif from == base then
         -- The largest missing first-session cue was *before* the first
         -- jump. Guide from the actual floor to a short, grounded entry.
-        target = JumpRouteCueRules.nearestEntry(
-            pieces, hit.Position, 42, canApproach
-        )
+        target = firstFloorEntry(pieces, hit.Position, base, lava, false, canApproach, isSafe)
+        if target then
+            hint = french and "PREMIER PALIER  ↑" or "FIRST LANDING  ↑"
+        end
     elseif from.Parent == platforms then
         target = JumpRouteCueRules.nextPhysical(
             from, pieces, base.Position, variant, skyRouteDirection(from), isClear

@@ -110,6 +110,11 @@ local TEXT = {
         YOUR_VOTE = "YOUR VOTE",
         LEADING = "LEADING",
         CHOOSE = "CHOOSE",
+        RECAP_NEXT_UP = "WAITING FOR THE NEXT ROUND",
+        RECAP_VOTE_SECONDS = "VOTE FOR A HAZARD: %d s",
+        RECAP_INTERMISSION_SECONDS = "GET READY: %d s",
+        RECAP_LOADING_PROFILE = "LOADING YOUR PROFILE",
+        RECAP_VOTE_DISASTER = "VOTE FOR A DISASTER",
         TOP = "TOP",
         TAP = "TAP",
         VOTE_ONE = "%d VOTE",
@@ -121,7 +126,8 @@ local TEXT = {
         JOINING_WAITING = "JOINING NEXT ROUND • WAITING FOR SURVIVORS",
         SPECTATOR_PRACTICE = "PRACTICE",
         SPECTATOR_WATCH = "WATCH",
-        SPECTATOR_TRAINING = "PRACTICE BOOST PADS • PLAY NEXT ROUND",
+        SPECTATOR_TRAINING = "STEP ON A BOOST PAD",
+        SPECTATOR_PRACTICED = "READY FOR THE NEXT ROUND",
         SPECTATOR_LATE_ACTIONS = "TRAIN OR WATCH",
         SPECTATOR_LATE_WATCH = "WATCH",
         ALIVE_SHORT = "%d ALIVE",
@@ -411,6 +417,11 @@ local TEXT = {
         YOUR_VOTE = "TON VOTE",
         LEADING = "EN TÊTE",
         CHOOSE = "CHOISIS",
+        RECAP_NEXT_UP = "EN ATTENTE DE LA PROCHAINE MANCHE",
+        RECAP_VOTE_SECONDS = "VOTE POUR UN DANGER : %d s",
+        RECAP_INTERMISSION_SECONDS = "PRÉPARE-TOI : %d s",
+        RECAP_LOADING_PROFILE = "CHARGEMENT DE TON PROFIL",
+        RECAP_VOTE_DISASTER = "VOTE POUR UN DANGER",
         TOP = "1ER",
         TAP = "TOUCHE",
         VOTE_ONE = "%d VOTE",
@@ -422,7 +433,8 @@ local TEXT = {
         JOINING_WAITING = "PROCHAINE MANCHE • EN ATTENTE DES SURVIVANTS",
         SPECTATOR_PRACTICE = "ENTRAÎNEMENT",
         SPECTATOR_WATCH = "REGARDER",
-        SPECTATOR_TRAINING = "TESTE LES BOOSTS • PROCHAINE MANCHE",
+        SPECTATOR_TRAINING = "MARCHE SUR UN PAD DE BOOST",
+        SPECTATOR_PRACTICED = "PRÊT POUR LA PROCHAINE MANCHE",
         SPECTATOR_LATE_ACTIONS = "TESTE OU REGARDE",
         SPECTATOR_LATE_WATCH = "REGARDE",
         ALIVE_SHORT = "%d EN VIE",
@@ -1033,6 +1045,20 @@ function CoreLocalization.challengeShort(localeId, challengeId, fallback)
         or fallback
 end
 
+-- Only station copy is translated; prompt activation, range and state stay native.
+local TEAM_RELAY_FR = {
+    ["ACTIVATE RECHARGE"] = "Activer la recharge",
+    ["TEAM RELAY A"] = "Relais de groupe A",
+    ["TEAM RELAY B"] = "Relais de groupe B",
+    ["TEAM DASH\nREADY"] = "DASH DE GROUPE\nDISPONIBLE",
+    ["TEAM DASH\nALLY HELPED"] = "DASH DE GROUPE\nALLIÉ AIDÉ",
+    ["TEAM DASH\nRELAY USED"] = "DASH DE GROUPE\nRELAIS UTILISÉ",
+}
+
+function CoreLocalization.teamRelayCopy(value)
+    return TEAM_RELAY_FR[value] or value
+end
+
 -- Server mechanic IDs are stable English tokens. Translate only the short
 -- reward banner; do not change IDs used by analytics or gameplay state.
 local MECHANIC_FEEDBACK_FR = {
@@ -1062,6 +1088,7 @@ local MECHANIC_FEEDBACK_FR = {
     ["DASH RESERVE"] = "DASH BONUS +1",
     ["TEAM DASH SHARED"] = "DASH PARTAGÉ",
     ["ALLY DASH SHARED"] = "ALLIÉ : DASH RECHARGÉ",
+    ["ALLY DASH RESERVE"] = "ALLIÉ : DASH BONUS +1",
 }
 
 function CoreLocalization.mechanicFeedback(localeId, mechanicId)
