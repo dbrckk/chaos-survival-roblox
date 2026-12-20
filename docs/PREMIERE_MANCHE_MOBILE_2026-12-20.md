@@ -216,3 +216,40 @@ La force, les délais et la rotation des balayages restent inchangés.
 
 En jeu, vérifier la bordure de la bande, la sortie à pied, la montée
 sur une plateforme et la priorité d’un météore ou d’une bombe proche.
+
+## Lot alertes : consigne unique, ordre stable et arrêt à la sortie
+
+- **Catastrophes simultanées.** La sélection des météores et des bombes
+  ne dépend plus de l’ordre d’arrivée des objets. Parmi les impacts qui
+  toucheraient le joueur, le plus proche dans le temps fixe la fenêtre
+  de priorité ; la profondeur d’exposition départage les impacts quasi
+  simultanés. Si la consigne est de sauter pour l’onde de choc, les
+  chevrons locaux d’esquive ne donnent pas une instruction concurrente
+  sur tactile. Les zones de danger dans le monde restent visibles.
+- **Élimination et fin de manche.** L’alerte et ses repères personnels
+  s’effacent au passage en spectateur ou au retrait de leur source.
+  La vérification périodique ne tourne plus au lobby ni en spectateur.
+  Les avertissements du monde, les dégâts et les délais sont inchangés.
+- **Petit écran.** La consigne centrale se place après la barre Roblox
+  et le compteur de survivants selon le profil d’écran. Le repère
+  hors champ reste entre les zones réservées à l’en-tête et aux
+  commandes ; il s’efface si la hauteur manque, sans supprimer la
+  consigne centrale. Rendu et lisibilité restent à vérifier sur appareil.
+
+Rejouer les cas suivants sur le même candidat : onde de choc et avis de
+météore simultanés, deux impacts chevauchés, élimination avant l’impact,
+arrivée en spectateur, passage de High à Low et rotation portrait/paysage.
+
+## Lot spectateur : commandes tactiles et retour après réapparition
+
+« Suivant » et « Entraînement » restent deux commandes séparées de
+44 pixels de haut même lorsqu’elles sont affichées ensemble. Sans
+animation de mise à l’échelle sur tactile, elles gardent cette taille
+à l’ouverture du panneau. En mouvements réduits, la barre de vie
+s’actualise immédiatement ; un changement de cible annule l’ancienne
+animation de barre.
+
+Le panneau d’entraînement attend désormais l’arrivée réelle de
+l’avatar, sans abandonner après cinq secondes. Un avatar ancien ne
+peut pas reprendre la caméra après une nouvelle réapparition. La
+participation à la manche et les commandes de jeu restent inchangées.

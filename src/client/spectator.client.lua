@@ -169,6 +169,9 @@ local observedHumanoid = nil
 local shownPrimaryId = nil
 local shownSecondaryId = nil
 local targetDiedConnection = nil
+local targetHealthTween = nil
+local refreshTargetHealth = nil
+local cardEntranceTween = nil
 local spectateIndex
 local viewportConnection = nil
 local applyResponsive
@@ -247,16 +250,14 @@ applyResponsive = function()
     if UserInputService.TouchEnabled then
         local profile = UIResponsive.mobileProfile(viewport)
         local twoActions = practiceButton.Visible and not practiceMode
-        local cardHeight = twoActions and (profile.tinyHeight and 90 or 100)
-            or (profile.tinyHeight and 64 or 72)
-        card.Position = UDim2.fromScale(0.5, profile.tinyHeight and 0.76 or 0.82)
-        card.Size = UDim2.new(profile.veryNarrow and 0.92 or 0.78, 0, 0, cardHeight)
+        local layout = UIResponsive.mobileSpectatorActions(viewport, twoActions)
+        card.Position = UDim2.fromScale(0.5, layout.bottomScale)
+        card.Size = UDim2.new(layout.widthScale, 0, 0, layout.cardHeight)
 
-        local actionWidth = profile.tinyHeight and 88 or 98
-        nextButton.Size = UDim2.fromOffset(actionWidth, twoActions and 36 or 44)
-        nextButton.Position = UDim2.new(1, -8, twoActions and 0.75 or 0.5, 0)
-        practiceButton.Size = UDim2.fromOffset(actionWidth, twoActions and 36 or 44)
-        practiceButton.Position = UDim2.new(1, -8, twoActions and 0.30 or 0.50, 0)
+        nextButton.Size = UDim2.fromOffset(layout.actionWidth, layout.actionHeight)
+        nextButton.Position = UDim2.new(1, -8, 0, layout.lowerCenter)
+        practiceButton.Size = UDim2.fromOffset(layout.actionWidth, layout.actionHeight)
+        practiceButton.Position = UDim2.new(1, -8, 0, layout.upperCenter)
 
         local glyphSize = profile.tinyHeight and 30 or 36
         hazardGlyph.Size = UDim2.fromOffset(glyphSize, glyphSize)
@@ -365,6 +366,11 @@ local function clearTargetHealth()
         targetDiedConnection = nil
     end
     observedHumanoid = nil
+    refreshTargetHealth = nil
+    if targetHealthTween then
+        targetHealthTween:Cancel()
+        targetHealthTween = nil
+    end
     healthFill.Size = UDim2.fromScale(0, 1)
 end
 
@@ -379,19 +385,31 @@ local function bindTargetHealth(humanoid)
     observedHumanoid = humanoid
 
     local function update()
+        if observedHumanoid ~= humanoid then return end
         local ratio = humanoid.MaxHealth > 0
             and math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
             or 0
         healthFill.BackgroundColor3 = ratio > 0.55
             and UITheme.Colors.Green
             or (ratio > 0.25 and UITheme.Colors.Gold or UITheme.Colors.Red)
-        TweenService:Create(
-            healthFill,
-            TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = UDim2.fromScale(ratio, 1)}
-        ):Play()
+        if targetHealthTween then
+            targetHealthTween:Cancel()
+            targetHealthTween = nil
+        end
+        local fillSize = UDim2.fromScale(ratio, 1)
+        if player:GetAttribute("ReduceMotion") == true then
+            healthFill.Size = fillSize
+        else
+            targetHealthTween = TweenService:Create(
+                healthFill,
+                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                {Size = fillSize}
+            )
+            targetHealthTween:Play()
+        end
     end
 
+    refreshTargetHealth = update
     update()
     targetHealthConnection = humanoid.HealthChanged:Connect(update)
     targetDiedConnection = humanoid.Died:Connect(function()
@@ -651,12 +669,20 @@ local function refresh()
     if shouldSpectate then
         if not card.Visible then
             card.Visible = true
-            scale.Scale = 0.88
-            TweenService:Create(
-                scale,
-                TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                {Scale = 1}
-            ):Play()
+            if cardEntranceTween then cardEntranceTween:Cancel() end
+            cardEntranceTween = nil
+            if UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true then
+                -- Scaling the card also shrinks the 44px touch targets.
+                scale.Scale = 1
+            else
+                scale.Scale = 0.88
+                cardEntranceTween = TweenService:Create(
+                    scale,
+                    TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                    {Scale = 1}
+                )
+                cardEntranceTween:Play()
+            end
         end
         if practiceMode then
             nextButton.Visible = false
@@ -719,33 +745,50 @@ player:GetAttributeChangedSignal("DataLoaded"):Connect(refresh)
 player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
     if practiceMode then refresh() end
 end)
--- A delayed Humanoid from an older respawn must not restore its camera
--- after the newest character has become active on a slow mobile client.
-local spawnVersion = 0
-player.CharacterAdded:Connect(function(spawnedCharacter)
-    spawnVersion += 1
-    local version = spawnVersion
-    local spawnedHumanoid = spawnedCharacter:WaitForChild("Humanoid", 5)
-    if not spawnedHumanoid or not spawnedHumanoid:IsA("Humanoid")
-        or version ~= spawnVersion or player.Character ~= spawnedCharacter then
-        return
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") == true then
+        if cardEntranceTween then
+            cardEntranceTween:Cancel()
+            cardEntranceTween = nil
+        end
+        scale.Scale = 1
+        if refreshTargetHealth then refreshTargetHealth() end
     end
-
-    local eliminated = player:GetAttribute("RoundEliminated") == true
-    local participant = player:GetAttribute("RoundParticipant") == true
-    if practiceMode and SpectatorTargetRules.canPractice(
-        roundActive, participant, eliminated
-    ) then
-        restoreCamera()
-    elseif SpectatorTargetRules.isSpectating(
-        roundActive, participant, eliminated
-    ) then
-        spectateIndex(false)
-    else
-        restoreCamera()
-    end
-    refresh()
 end)
+
+-- A streamed Humanoid may arrive after an arbitrarily slow respawn.
+-- Only observe the current rig and refresh as soon as its Humanoid arrives.
+local observedLocalCharacter = nil
+local localCharacterConnection = nil
+local function releaseLocalCharacter()
+    observedLocalCharacter = nil
+    if localCharacterConnection then
+        localCharacterConnection:Disconnect()
+        localCharacterConnection = nil
+    end
+end
+
+local function watchLocalCharacter(character)
+    if character ~= player.Character then return end
+    releaseLocalCharacter()
+    if not character then return end
+    observedLocalCharacter = character
+    localCharacterConnection = character.ChildAdded:Connect(function(child)
+        if observedLocalCharacter == character and player.Character == character
+            and child:IsA("Humanoid") then
+            refresh()
+        end
+    end)
+    if localHumanoid() then refresh() end
+end
+
+player.CharacterAdded:Connect(watchLocalCharacter)
+player.CharacterRemoving:Connect(function(character)
+    if observedLocalCharacter == character then
+        releaseLocalCharacter()
+    end
+end)
+watchLocalCharacter(player.Character)
 
 stateEvent.OnClientEvent:Connect(function(state)
     -- Invalid or older numbered packets must not restore a past camera

@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local LocalizationService = game:GetService("LocalizationService")
+local GuiService = game:GetService("GuiService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -105,19 +106,22 @@ local offscreenStroke = UITheme.addStroke(offscreenArrow, UITheme.Colors.Red, 1.
 UITheme.addTextConstraint(offscreenArrow, 18, 28)
 
 local cameraConnection = nil
+local mobileLayout = nil
 
 local function applyCueLayout()
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
     local profile = UIResponsive.mobileProfile(viewport)
-    local compact = profile.compactHeight
-    actionOnly = UserInputService.TouchEnabled
-        and (profile.veryNarrow or profile.tinyHeight)
-    local cueHeight = profile.tinyHeight and 34 or (compact and 38 or 42)
+    local cueHeight = profile.tinyHeight and 34 or (profile.compactHeight and 38 or 42)
     local cueWidth = profile.veryNarrow and 210 or 230
-    local topGap = profile.tinyHeight and 8 or 10
-
-    cue.Position = UDim2.new(0.5, 0, 0, profile.topHeight + topGap)
+    local cueTop = profile.topHeight + (profile.tinyHeight and 8 or 10)
+    if UserInputService.TouchEnabled then
+        local inset = GuiService:GetGuiInset()
+        mobileLayout = UIResponsive.mobileHazardCue(viewport, inset.Y)
+        cueHeight, cueWidth, cueTop = mobileLayout.height, mobileLayout.width, mobileLayout.top
+    end
+    actionOnly = mobileLayout ~= nil and mobileLayout.actionOnly
+    cue.Position = UDim2.new(0.5, 0, 0, cueTop)
     cue.Size = UDim2.fromOffset(cueWidth, cueHeight)
 
     local badgeSize = math.max(30, cueHeight - 8)
@@ -150,6 +154,9 @@ local warningStates = {}
 local pendingWarnings = {}
 local loopStarted = false
 local ensureRenderLoop
+local removingCharacter = nil
+local threatCandidates = {}
+local displayedWarning = nil
 
 local SUPPORTED = {
     Meteor = true,
@@ -197,7 +204,9 @@ end
 local function rootPart()
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    if root and root:IsA("BasePart") then
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if character ~= removingCharacter and humanoid and humanoid.Health > 0
+        and root and root:IsA("BasePart") and root:IsDescendantOf(workspace) then
         return root
     end
     return nil
@@ -331,6 +340,8 @@ local function createState(warning, snapshot)
 
     warningStates[warning] = {
         kind = kind,
+        candidate = {warning = warning,
+            key = kind .. ":" .. tostring(warning.Position)},
         startedAt = snapshot.StartedAt,
         duration = snapshot.Duration,
         endSize = snapshot.EndSize,
@@ -392,6 +403,19 @@ local function hideAllStates()
         hideState(state)
     end
     hideHarborArrows()
+end
+
+local function clearLocalGuidance()
+    displayedWarning = nil
+    showUrgentCue(false)
+    offscreenArrow.Visible = false
+    hideAllStates()
+end
+
+local function isParticipant()
+    return currentPhase == "round"
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
 end
 
 local function updateState(warning, state, root, tier, now, serverNow)
@@ -470,6 +494,9 @@ end
 workspace.ChildAdded:Connect(maybeBind)
 workspace.ChildRemoved:Connect(function(instance)
     destroyState(instance)
+    if instance == displayedWarning then
+        clearLocalGuidance()
+    end
 end)
 
 for _, child in ipairs(workspace:GetChildren()) do
@@ -494,31 +521,47 @@ stateEvent.OnClientEvent:Connect(function(state)
     if roundNumber then lastRoundNumber = roundNumber end
     local nextPhase = state.phase
     if nextPhase ~= currentPhase or newRound then
-        showUrgentCue(false)
-        offscreenArrow.Visible = false
-        hideAllStates()
+        clearLocalGuidance()
     end
     currentPhase = nextPhase
     finalRush = currentPhase == "round" and state.finalRush == true
 
-    if currentPhase == "round" and ensureRenderLoop then
+    if ensureRenderLoop then ensureRenderLoop() end
+end)
+
+local function syncParticipation()
+    if not isParticipant() then
+        clearLocalGuidance()
+    elseif ensureRenderLoop then
         ensureRenderLoop()
+    end
+end
+
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(syncParticipation)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(syncParticipation)
+player.CharacterRemoving:Connect(function(character)
+    if not player.Character or character == player.Character then
+        removingCharacter = character
+        clearLocalGuidance()
+    end
+end)
+player.CharacterAdded:Connect(function(character)
+    if character == player.Character then
+        removingCharacter = nil
+        syncParticipation()
     end
 end)
 
 ensureRenderLoop = function()
-    if loopStarted then
+    if loopStarted or not isParticipant() then
         return
     end
     loopStarted = true
 
     task.spawn(function()
-        while true do
-            if currentPhase ~= "round"
-                or (next(warningStates) == nil and not harborWaveActive()) then
-                showUrgentCue(false)
-                offscreenArrow.Visible = false
-                hideAllStates()
+        while isParticipant() do
+            if next(warningStates) == nil and not harborWaveActive() then
+                clearLocalGuidance()
                 task.wait(0.18)
                 continue
             end
@@ -530,38 +573,23 @@ ensureRenderLoop = function()
             -- A round may finish, the map may change or warnings may be
             -- removed during the wait. Never revive stale escape arrows
             -- over the result screen or the next arena's onboarding.
-            if currentPhase ~= "round"
-                or (next(warningStates) == nil and not harborWaveActive()) then
-                showUrgentCue(false)
-                offscreenArrow.Visible = false
-                hideAllStates()
-                continue
-            end
-
-            if player:GetAttribute("RoundParticipant") ~= true
-                or player:GetAttribute("RoundEliminated") == true
-            then
-                showUrgentCue(false)
-                offscreenArrow.Visible = false
-                hideAllStates()
+            if not isParticipant() then break end
+            if next(warningStates) == nil and not harborWaveActive() then
+                clearLocalGuidance()
                 continue
             end
 
             local root = rootPart()
             if not root then
-                showUrgentCue(false)
-                offscreenArrow.Visible = false
-                hideAllStates()
+                clearLocalGuidance()
                 continue
             end
 
             local now = os.clock()
             local serverNow = workspace:GetServerTimeNow()
-            local nearestWarning = nil
-            local nearestState = nil
-            local nearestClearance = math.huge
-            local nearestRemaining = math.huge
             local shockRemaining = math.huge
+            local shockWarning = nil
+            table.clear(threatCandidates)
             local sweepFolder, harborFloor = harborSweepFolder()
             local harborGuide = sweepFolder and harborFloor
                 and HarborSweepGuidance.select(
@@ -582,36 +610,31 @@ ensureRenderLoop = function()
                     )
                     if remaining and remaining > 0.02 then
                         if state.kind == "JumpShock" then
-                            shockRemaining = math.min(shockRemaining, remaining)
+                            if remaining < shockRemaining then
+                                shockRemaining = remaining
+                                shockWarning = warning
+                            end
                         else
                             local clearance = WarningRules.escapeClearance(
                                 root.Position, warning.Position + Vector3.new(0, 1, 0),
                                 state.endSize
                             )
-                            if WarningRules.preferThreat(
-                                clearance, remaining,
-                                nearestClearance, nearestRemaining
-                            ) then
-                                nearestClearance = clearance
-                                nearestRemaining = remaining
-                                nearestWarning = warning
-                                nearestState = state
+                            if clearance then
+                                local candidate = state.candidate
+                                candidate.clearance = clearance
+                                candidate.remaining = remaining
+                                table.insert(threatCandidates, candidate)
                             end
                         end
                     end
                 end
             end
 
-            local onlyNearest = WarningRules.nearestEscapeArrowsOnly(
-                UserInputService.TouchEnabled, tier.Name, finalRush
-            )
-            for warning, state in pairs(warningStates) do
-                if onlyNearest and warning ~= nearestWarning then
-                    hideState(state)
-                else
-                    updateState(warning, state, root, tier, now, serverNow)
-                end
-            end
+            local threat, earliest = WarningRules.selectEscapeThreat(threatCandidates)
+            local nearestWarning = threat and threat.warning
+            local nearestState = nearestWarning and warningStates[nearestWarning]
+            local nearestClearance = threat and threat.clearance or math.huge
+            local nearestRemaining = threat and math.min(threat.remaining, earliest) or math.huge
 
             -- The Android foreground must give one truthful action.
             -- When global Jump Shock hits first, "JUMP!" cannot be hidden
@@ -631,10 +654,20 @@ ensureRenderLoop = function()
             if cueMode == nil and harborGuide then
                 cueMode = "harbor"
             end
+            local touch = UserInputService.TouchEnabled
+            local onlyNearest = WarningRules.nearestEscapeArrowsOnly(touch, tier.Name, finalRush)
+            local escapeArrows = WarningRules.showEscapeArrows(touch, cueMode)
+            for warning, state in pairs(warningStates) do
+                if not escapeArrows or (onlyNearest and warning ~= nearestWarning) then
+                    hideState(state)
+                else
+                    updateState(warning, state, root, tier, now, serverNow)
+                end
+            end
+
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
             local showHarbor = cueMode == "harbor"
-            showUrgentCue(cueMode ~= nil)
             if showHarbor then
                 drawHarborExit(harborGuide, root, tier, now)
             else
@@ -679,6 +712,10 @@ ensureRenderLoop = function()
                 cueText.Text = (prompt or "") .. string.format("  %.1fs", shockRemaining)
             end
 
+            displayedWarning = showShock and shockWarning
+                or (showCue and nearestWarning or nil)
+            showUrgentCue(cueMode ~= nil)
+
             offscreenArrow.Visible = false
             local camera = workspace.CurrentCamera
             if camera
@@ -686,7 +723,8 @@ ensureRenderLoop = function()
                 and nearestState
                 and nearestClearance <= 14
                 and cueMode ~= "harbor"
-                and (not UserInputService.TouchEnabled or not showShock)
+                and escapeArrows
+                and (not touch or (mobileLayout and mobileLayout.arrowFits))
             then
                 local viewportPoint, onScreen =
                     camera:WorldToViewportPoint(nearestWarning.Position)
@@ -706,12 +744,15 @@ ensureRenderLoop = function()
                     end
 
                     local sideMargin = 54
-                    local topMargin = 78
-                    local bottomMargin = UserInputService.TouchEnabled and 138 or 62
                     local minX = sideMargin
-                    local minY = topMargin
+                    local minY = touch and mobileLayout.arrowTop or 78
                     local maxX = math.max(minX, viewport.X - sideMargin)
-                    local maxY = math.max(minY, viewport.Y - bottomMargin)
+                    local maxY = touch and mobileLayout.arrowBottom
+                        or math.max(minY, viewport.Y - 62)
+                    -- The viewport midpoint can sit above the safe strip
+                    -- on short phones; start the boundary ray inside it.
+                    center = Vector2.new(math.clamp(center.X, minX, maxX),
+                        math.clamp(center.Y, minY, maxY))
 
                     local tx = math.huge
                     if math.abs(direction.X) > 0.001 then
@@ -740,9 +781,12 @@ ensureRenderLoop = function()
                     offscreenArrow.TextColor3 = color
                     offscreenStroke.Color = color
                     offscreenArrow.Visible = true
+                    displayedWarning = displayedWarning or nearestWarning
                 end
             end
         end
+        clearLocalGuidance()
+        loopStarted = false
     end)
 end
 

@@ -225,6 +225,43 @@ function UIResponsive.mobileRoundBanner(viewport, topInset)
     }
 end
 
+-- Keep the optional edge arrow away from the top HUD and lower controls.
+-- The important action card gets the centered lane even on shallow screens.
+function UIResponsive.mobileHazardCue(viewport, topInset)
+    local c = UIResponsive.classify(viewport, true)
+    local header = UIResponsive.mobileRoundBanner(viewport, topInset)
+    local height = c.tinyHeight and 34 or (c.compactHeight and 38 or 42)
+    local top = math.min(header.topOffset, math.max(0, c.height - height - 8))
+    local bottom = c.height - (c.tinyHeight and 138 or 160)
+    local arrowTop = top + height + 24
+    return {
+        top = top,
+        width = math.min(c.veryNarrow and 210 or 230, math.max(1, c.width - 16)),
+        height = height,
+        actionOnly = c.veryNarrow or c.tinyHeight,
+        arrowTop = arrowTop,
+        arrowBottom = bottom,
+        arrowFits = c.width >= 150 and bottom - arrowTop >= 20,
+    }
+end
+
+-- Physically separate the two spectator actions on touch without
+-- reducing either target below 44 px when the viewport gets shorter.
+function UIResponsive.mobileSpectatorActions(viewport, twoActions)
+    local c = UIResponsive.classify(viewport, true)
+    local cardHeight = twoActions and (c.tinyHeight and 106 or 112)
+        or (c.tinyHeight and 64 or 72)
+    return {
+        cardHeight = cardHeight,
+        bottomScale = c.tinyHeight and 0.76 or 0.82,
+        widthScale = c.veryNarrow and 0.92 or 0.78,
+        actionWidth = c.tinyHeight and 88 or 98,
+        actionHeight = 44,
+        upperCenter = twoActions and 28 or cardHeight * 0.5,
+        lowerCenter = twoActions and cardHeight - 28 or cardHeight * 0.5,
+    }
+end
+
 -- The ready-phase strategy card must clear the alive counter, which
 -- hangs 5px below the header on Android. Wide phones get a narrower
 -- center card; narrower screens move it below the counter entirely.
