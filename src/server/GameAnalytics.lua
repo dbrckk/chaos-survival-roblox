@@ -179,12 +179,22 @@ local function markFirstUsefulAction(player, kind)
     if not session or session.firstActionAt then return end
     local reachedAt = os.clock()
     session.firstActionAt = reachedAt
+    local device = "Device:" .. tostring(player:GetAttribute("ClientDeviceClass") or "Unknown")
+    local arrival = "Arrival:" .. session.arrivalPhase
     GameAnalytics.custom(
         player, "TimeToFirstUsefulActionSeconds", math.max(0, reachedAt - session.startedAt),
-        "Action:" .. kind,
-        "Device:" .. tostring(player:GetAttribute("ClientDeviceClass") or "Unknown"),
-        "Arrival:" .. session.arrivalPhase
+        "Action:" .. kind, device, arrival
     )
+    -- Never subtract dashboard aggregates. Both timestamps come from this
+    -- visit's server clock. A pad used before the HUD handshake is valid,
+    -- but it is not a sample for the after-HUD measurement.
+    local hudReadyAt = session.clientReadyAt
+    if hudReadyAt and reachedAt >= hudReadyAt then
+        GameAnalytics.custom(
+            player, "TimeFromHUDToUsefulActionSeconds", reachedAt - hudReadyAt,
+            "Action:" .. kind, device, arrival
+        )
+    end
 end
 
 function GameAnalytics.practice(player)

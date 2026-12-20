@@ -39,3 +39,28 @@ existant, un clavier, un respawn, un profil temporaire et un joueur éliminé.
 Vérifier le compteur et la caméra sur un vrai client Roblox avant publication ;
 un package Rojo et une simulation de signaux locaux ne testent ni la
 réplication réelle ni le rendu Android.
+
+## Sortie de manche et preuve du délai
+
+Le récapitulatif du lobby dit désormais **« Vote pour un danger »** seulement
+quand le serveur propose de vraies options et que le profil est disponible.
+Il ne promet plus un choix d’arène, ni un vote pendant le début du compte à
+rebours. Quand le vote n’est pas encore ouvert, il annonce simplement la
+prochaine manche. Le conseil de revanche lié à la cause réelle est inchangé.
+
+`TimeFromHUDToUsefulActionSeconds` utilise dans la même visite les deux
+horodatages serveur : réception du signal du HUD, puis premier vote accepté
+ou boost activé. Si le boost a eu lieu avant le signal du HUD, l’événement
+d’arrivée reste présent mais la mesure depuis le HUD est absente, pas zéro.
+Ne pas soustraire les moyennes du tableau de bord. Le seuil de dix secondes
+est un objectif de test, pas un résultat observé.
+
+Pour une comparaison exploitable, noter la version chargée et FR/EN,
+utiliser un profil neuf lors d’une arrivée en manche et en intermission, et
+observer le compteur avant et après l’ouverture du vote. Au premier
+résultat, vérifier que le panneau affiche la cause réelle quand elle est
+connue, puis atteindre le véritable départ suivant. Ne pas compter READY,
+un vote ou un clic comme deuxième manche. Vérifier également l’accès aux
+commandes après une élimination, le retour après un changement de serveur,
+et l’absence de perte de progression. Toute mesure mobile réelle reste
+séparée du build et des simulations locales.

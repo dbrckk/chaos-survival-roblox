@@ -8,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
+local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -19,6 +20,7 @@ folder.Name = "LobbyRoundRecapLocal"
 folder.Parent = workspace
 
 local currentPhase = "waiting"
+local hasBallot = false
 local latestRecap = nil
 local anchor = nil
 local billboard = nil
@@ -294,12 +296,15 @@ local function refresh()
         )
         meta.TextColor3 = accent.BackgroundColor3
         if nextStep then
-            local french = string.sub(string.lower(tostring(localeId)), 1, 2) == "fr"
-            nextStep.Text = currentPhase == "intermission"
-                and (french and "PROCHAINE ÉTAPE : VOTE POUR L'ARÈNE"
-                    or "NEXT: VOTE FOR THE ARENA")
-                or (french and "PROCHAINE MANCHE : BIENTÔT"
-                    or "NEXT ROUND: COMING SOON")
+            -- The server selects the arena independently. Only offer a
+            -- vote when this snapshot includes an actionable disaster ballot.
+            local action = "RECAP_NEXT_UP"
+            if player:GetAttribute("DataLoaded") ~= true then
+                action = "RECAP_LOADING_PROFILE"
+            elseif hasBallot then
+                action = "RECAP_VOTE_DISASTER"
+            end
+            nextStep.Text = CoreLocalization.text(localeId, action)
         end
 
         renderGlyph(glyphCanvas, ids[1], accent.BackgroundColor3)
@@ -330,6 +335,7 @@ end
 stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
     currentPhase = tostring(state.phase or "waiting")
+    hasBallot = currentPhase == "intermission" and FirstTimeExperience.hasVoteOptions(state)
 
     if currentPhase == "result"
         and type(state.disasterIds) == "table"
