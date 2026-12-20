@@ -86,6 +86,7 @@ local currentMap
 local mapPlatforms
 local routeClearance
 local floorClearance
+local escapeClearance
 
 local function firstFloorEntry(pieces, floorPoint, base, lava, underLava, canApproach, isSafe)
     local function nearest(canUse)
@@ -435,6 +436,7 @@ local function update()
         -- Orbital has authored ramp entries and its own guide.
         floorClearance = variant ~= "Orbital" and JumpRouteClearance.forArena(arena) or nil
         routeClearance = variant == "Harbor" and floorClearance or nil
+        escapeClearance = nil
         hide()
         resetRecovery()
         resetSkyway()
@@ -538,7 +540,9 @@ local function update()
         recoverySince = now
     end
 
-    if skywayArrival == from then
+    local collapseEscape = from.Parent == platforms
+        and from:GetAttribute("CollapsePhase") == "Warning"
+    if skywayArrival == from and not collapseEscape then
         -- This is a completed, genuine harbor-to-harbor crossing. The
         -- destination's own cargo route has no forced continuation and
         -- should not immediately nag a newcomer to reverse direction.
@@ -580,17 +584,24 @@ local function update()
     local target = nil
     local french = player.LocaleId:sub(1, 2) == "fr"
     local hint = french and "SAUT SUIVANT  ↑" or "NEXT JUMP  ↑"
-    local collapseEscape = from.Parent == platforms
-        and from:GetAttribute("CollapsePhase") == "Warning"
     if collapseEscape then
-        -- A server-warning deck will lose collision in 1.35 seconds.
-        -- Prioritize an actual reachable, still-collidable successor
-        -- over mastery, cargo and ordinary climb advice for EVERY player.
-        -- If no physical exit exists, do not invent a safe arrow.
-        target = JumpRouteCueRules.nextPhysical(
-            from, pieces, base.Position, variant, skyRouteDirection(from), isClear
+        -- Use only checked live exits. Where a fall is imminent, moving
+        -- back along the actual route is better than refusing to guide a
+        -- player whose forward landing is gone or covered by a hazard.
+        escapeClearance = escapeClearance or floorClearance
+            or JumpRouteClearance.forArena(arena)
+        local function clearExit(source, destination)
+            if isClear then return isClear(source, destination) end
+            return isSafe(destination)
+                and escapeClearance(source, destination, nil, hit.Position)
+        end
+        local exitKind
+        target, exitKind = JumpRouteCueRules.collapseExit(
+            from, pieces, base.Position, variant, skyRouteDirection(from), clearExit
         )
-        if target then
+        if exitKind == "retreat" then
+            hint = french and "REVIENS SUR TES PAS" or "BACKTRACK NOW"
+        elseif target then
             hint = french and "QUITTE LA PLATEFORME  ↑"
                 or "LEAVE THE PLATFORM  ↑"
         end
@@ -783,8 +794,9 @@ local function update()
         and from == base and 108 or 46
     if not target or guideDistance > maxGuideDistance then
         hide()
-        -- Never burn an extra fast loop to search for optional hints.
-        return rookie
+        -- Retry only during a live collapse. A candidate can stream in
+        -- or become clear before this specific floor loses collision.
+        return rookie, collapseEscape
     end
 
     -- Only standard jump/recovery cues announce the late precision grade.

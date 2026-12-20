@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 — More forgiving tower jumps and emergency retreat routes (candidate)
+
+- Enlarge four Tower Run transfers and four Crossroads final landings without changing elevations, endpoints, spawn positions or platform IDs.
+- The player guide can propose a checked retreat from a collapsing deck when the forward landing is gone or dangerous. Reuse the same sign and leave progression rewards unchanged.
+- [French map changes and validation](docs/PARCOURS_ET_REPLI_ARENES_2026-12-21.md).
+
 ## 2026-12-21 — Legible landings and inlaid map navigation (candidate)
 
 - Fix spawn chevron direction, clarify real ascent approaches, and separate the painted Crossroads lanes from their hub.

@@ -884,4 +884,96 @@ function JumpRouteCueRules.nextPhysical(from, orderedPlatforms, arenaCenter, var
     return nil
 end
 
+-- Emergency-only reverse movement. Never used by ParkourFlow: escaping
+-- a failing slab is not a new progression edge or a source of mastery XP.
+-- Physical validation is required and bounded independently of map size.
+function JumpRouteCueRules.collapseExit(from, decks, center, variant, direction, isClear)
+    if not walkable(from) or not from.Parent
+        or from:GetAttribute("CollapsePhase") ~= "Warning"
+        or type(decks) ~= "table" or type(isClear) ~= "function" then
+        return nil
+    end
+
+    local checked, remaining = {}, 4
+    local function approve(source, target)
+        if checked[target] ~= nil then return checked[target] end
+        if remaining <= 0 then return false end
+        remaining -= 1
+        local clear = isClear(source, target) == true
+        checked[target] = clear
+        return clear
+    end
+    local forward = JumpRouteCueRules.nextPhysical(from, decks, center, variant,
+        direction, approve)
+    if forward then return forward, "forward" end
+
+    local lane = from:GetAttribute("PromenadeLane")
+    local promenade = from:GetAttribute("PromenadeStep")
+    local spine = from:GetAttribute("SkySpineStep")
+    local skyway = from:GetAttribute("HarborSkywayLane")
+    if lane or spine or skyway then
+        local preferred = direction
+        if preferred ~= 1 and preferred ~= -1 then
+            if lane and type(promenade) == "number" then
+                preferred = promenade <= 4 and 1 or -1
+            elseif type(spine) == "number" then
+                preferred = spine <= 5 and 1 or -1
+            elseif skyway then
+                preferred = from.Position.X < 0 and -1 or 1
+            end
+        end
+        if preferred ~= 1 and preferred ~= -1 then return nil end
+        local reverse = JumpRouteCueRules.nextPhysical(from, decks, center, variant,
+            -preferred, approve)
+        if reverse then return reverse, "retreat" end
+        return nil
+    end
+
+    local families = {
+        {"PerimeterRoute", "PerimeterStep"},
+        {"BranchRoute", "BranchStep"},
+        {"HarborRoute", "HarborStep"},
+        {"HarborSpokeRoute", "HarborSpokeStep"},
+    }
+    local family, route, step
+    for _, keys in ipairs(families) do
+        if from:GetAttribute(keys[1]) ~= nil then
+            family = keys
+            route = from:GetAttribute(keys[1])
+            step = from:GetAttribute(keys[2])
+            break
+        end
+    end
+    local crosslink = from:GetAttribute("CrosslinkRoute")
+    -- Do not search arbitrary lower islands. Descend an adjacent step on
+    -- the exact same route, or use one explicitly authored junction.
+    if not family and not crosslink then return nil end
+    if family and (type(route) ~= "number" or type(step) ~= "number") then
+        return nil
+    end
+    for _, target in ipairs(decks) do
+        if JumpRouteCueRules.safeLandingTarget(target)
+            and target.Parent == from.Parent and target ~= from then
+            local sameRoute = family and target:GetAttribute(family[1]) == route
+                and target:GetAttribute(family[2]) == step - 1
+            local branchReturn = family and family[1] == "BranchRoute" and step == 1
+                and target:GetAttribute("PerimeterRoute") == route
+                and target:GetAttribute("PerimeterStep") == 5
+            local crossingReturn = crosslink and target:GetAttribute("PerimeterRoute") == crosslink
+                and target:GetAttribute("PerimeterStep") == 6
+            if sameRoute or branchReturn or crossingReturn then
+                local drop = from.Position.Y + from.Size.Y * 0.5
+                    - target.Position.Y - target.Size.Y * 0.5
+                local gap = JumpRouteCueRules.gap(from, target)
+                if drop >= 0.4 and drop <= JumpRouteCueRules.MaxRise
+                    and gap and gap > 0.15 and gap <= JumpRouteCueRules.MaxGap
+                    and approve(from, target) then
+                    return target, "retreat"
+                end
+            end
+        end
+    end
+    return nil
+end
+
 return JumpRouteCueRules
