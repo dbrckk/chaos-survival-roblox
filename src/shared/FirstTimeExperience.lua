@@ -20,7 +20,7 @@ function FirstTimeExperience.shouldOfferIntro(dataLoaded, dataLoadFailed,
     if FirstTimeExperience.effectiveGames(savedGames, sessionRoundsPlayed) > 0 then
         return false
     end
-    if type(state) ~= "table" then return false end
+    if type(state) ~= "table" or state.preparingArena == true then return false end
     local phase = state.phase
     return (phase == "waiting" or phase == "intermission")
         and not FirstTimeExperience.hasVoteOptions(state)

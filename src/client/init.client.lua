@@ -292,6 +292,7 @@ levelToastText.Parent = levelToast
 local lastKnownLevel = player:GetAttribute("Level") or 1
 local currentHudPhase = "waiting"
 local currentHudVoteOptions = nil
+local currentHudPreparing = false
 local pendingLevelUp = nil
 local shouldDeferMetaNotification = nil
 local metaNotificationShownThisIntermission = false
@@ -3250,6 +3251,9 @@ local function localizedStateCopy(state)
         -- Keep state.seconds unchanged for hazards and round mechanics.
         displayTitle = CoreLocalization.text(localeId, "BOT_SHOWDOWN")
         displayHint = CoreLocalization.text(localeId, "BOT_SHOWDOWN_HINT")
+    elseif phase == "intermission" and state.preparingArena == true then
+        displayTitle = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA")
+        displayHint = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA_HINT")
     elseif phase == "intermission" and FirstTimeExperience.hasVoteOptions(state) then
         displayTitle = CoreLocalization.text(localeId, "VOTE_TITLE")
         displayHint = CoreLocalization.text(
@@ -3282,7 +3286,7 @@ local function refreshRookieCoach()
     local votingOpen = phase == "intermission"
         and FirstTimeExperience.validVoteOptions(currentHudVoteOptions)
     -- The touch HUD already presents voting and the live hazard guidance.
-    if not FirstTimeExperience.isGuidedPhase(games, phase)
+    if currentHudPreparing or not FirstTimeExperience.isGuidedPhase(games, phase)
         or (touchDevice and (votingOpen or phase == "round")) then
         rookieCoach.Visible = false
         return
@@ -3339,6 +3343,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         lastObservedRoundNumber = observedRound
     end
     currentHudVoteOptions = state.voteOptions
+    currentHudPreparing = currentHudPhase == "intermission" and state.preparingArena == true
     local gamesPlayed = FirstTimeExperience.effectiveGames(
         player:GetAttribute("Games"),
         player:GetAttribute("SessionRoundsPlayed")
@@ -3409,7 +3414,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         resultFlash.BackgroundTransparency = 1
     end
 
-    if state.phase == "intermission" then
+    if state.phase == "intermission" and not currentHudPreparing then
         task.defer(showOnePendingMetaNotification)
     end
 
@@ -3424,7 +3429,7 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     title.Text = displayTitle
     hint.Text = displayHint
-    timer.Text = tostring(
+    timer.Text = currentHudPreparing and "…" or tostring(
         state.phase == "round" and state.botShowdown == true
             and state.botShowdownSeconds or state.seconds or 0
     )

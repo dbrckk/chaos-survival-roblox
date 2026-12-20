@@ -659,11 +659,6 @@ local function progressQuest(player, eventName, amount)
     end
 end
 
-local function alive(player)
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    return hum ~= nil and hum.Health > 0
-end
-
 local function readyPlayerCount()
     local count = 0
     for _, player in ipairs(Players:GetPlayers()) do
@@ -747,6 +742,7 @@ local function teleportToArena(player, index)
     -- during a disaster merely for standing still or not touching controls.
     task.delay(0.35, function()
         if player.Parent ~= Players or player.Character ~= character
+            or player:GetAttribute("RoundParticipant") ~= true
             or root.Parent ~= character or humanoid.Health <= 0
             or not arena.Parent then return end
         local base = arena:FindFirstChild("Base")
@@ -808,25 +804,6 @@ local function returnSurvivorToLobby(player, returnPosition)
     if humanoid.Sit then humanoid.Sit = false end
     if humanoid.PlatformStand then humanoid.PlatformStand = false end
     return true
-end
-
-local function ensureContestantReady(player, timeoutSeconds)
-    local deadline = os.clock() + math.max(0.5, tonumber(timeoutSeconds) or 4)
-
-    while player.Parent == Players and os.clock() < deadline do
-        local character = player.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local dataReady = player:GetAttribute("DataLoaded") == true
-
-        if dataReady and humanoid and humanoid.Health > 0 and root then
-            return true
-        end
-
-        task.wait(0.05)
-    end
-
-    return false
 end
 
 local function shuffle(pool)
@@ -2261,7 +2238,12 @@ while true do
         -- window before the eight-second vote opens.
         remainingIntermission = math.max(remainingIntermission, 12)
     end
-    local previousSoloMode = intermissionSettings.Solo
+    -- Freeze the advertised vote window for this ballot. A second
+    -- player joining/leaving can change the eventual mode, not rewind
+    -- an already visible vote or steal part of its advertised duration.
+    local voteWindowSeconds = firstSessionVote
+        and math.max(intermissionSettings.VoteSeconds, 8)
+        or intermissionSettings.VoteSeconds
 
     while remainingIntermission >= 1 do
         local loadedCount = readyPlayerCount()
@@ -2277,20 +2259,8 @@ while true do
             break
         end
 
-        intermissionSettings = SoloRules.resolve(Config, loadedCount)
-        if intermissionSettings.Solo ~= previousSoloMode then
-            if intermissionSettings.Solo then
-                remainingIntermission = math.min(remainingIntermission, intermissionSettings.IntermissionSeconds)
-            else
-                remainingIntermission = math.max(remainingIntermission, intermissionSettings.IntermissionSeconds)
-            end
-            previousSoloMode = intermissionSettings.Solo
-        end
-
+        local soloMode = SoloRules.resolve(Config, loadedCount).Solo
         local options = nil
-        local voteWindowSeconds = firstSessionVote
-            and math.max(intermissionSettings.VoteSeconds, 8)
-            or intermissionSettings.VoteSeconds
         if remainingIntermission <= voteWindowSeconds then
             voteOpen = true
             if not botVoteStarted then
@@ -2317,13 +2287,13 @@ while true do
 
         broadcast({
             phase = "intermission",
-            title = options and "VOTE FOR THE NEXT CHAOS" or (intermissionSettings.Solo and "QUICK RUSH" or "NEXT ROUND"),
+            title = options and "VOTE FOR THE NEXT CHAOS" or (soloMode and "QUICK RUSH" or "NEXT ROUND"),
             hint = options
-                and (intermissionSettings.Solo and "YOUR VOTE DECIDES • TAP A CHAOS" or "TAP A CHAOS TO VOTE")
+                and (soloMode and "YOUR VOTE DECIDES • TAP A CHAOS" or "TAP A CHAOS TO VOTE")
                 or ("SURVIVE UNTIL 0 • SHARDS = BONUS • " .. (arenaDefinition and arenaDefinition.Name or "ARENA")),
             seconds = remainingIntermission,
             voteOptions = options,
-            soloMode = intermissionSettings.Solo,
+            soloMode = soloMode,
             arenaName = arenaDefinition and arenaDefinition.Name or currentArenaVariant,
         })
         task.wait(1)
@@ -2339,9 +2309,19 @@ while true do
 
     local selected = winningOption()
 
-    local contestants = Players:GetPlayers()
+    local contestants, readinessDeadline = PlayerReadiness.prepareRound(Players:GetPlayers(), 4)
     local roundSettings = SoloRules.resolve(Config, #contestants)
     roundSettings.ArenaName = arenaDefinition and arenaDefinition.Name or currentArenaVariant
+
+    broadcast({
+        phase = "intermission",
+        preparingArena = true,
+        title = "PREPARING THE ARENA",
+        hint = "The vote is closed. Get ready to move!",
+        seconds = 0,
+        soloMode = roundSettings.Solo,
+        arenaName = roundSettings.ArenaName,
+    })
 
     local arenaBuilt, arenaBuildError = pcall(
         MapBuilder.buildArena,
@@ -2376,32 +2356,26 @@ while true do
         end
     end
 
+    PlayerReadiness.waitForRoundRoster(contestants, readinessDeadline)
     local readyContestants = {}
+    local admittedCharacters = {}
     for i, p in ipairs(contestants) do
         if p.Parent == Players then
-            if not p.Character or not alive(p) then
-                pcall(p.LoadCharacter, p)
+            local ok, teleported, teleportError = true, false, "avatar not ready"
+            if PlayerReadiness.isRoundReady(p) then
+                ok, teleported, teleportError = pcall(teleportToArena, p, i)
             end
 
-            local contestantReady = ensureContestantReady(p, 4)
-            local teleported, teleportError = false, "contestant not ready"
-            if contestantReady then
-                teleported, teleportError = teleportToArena(p, i)
-            end
-
-            if teleported then
+            if ok and teleported then
                 table.insert(readyContestants, p)
-                -- Always advance first-time coaching during this visit, even
-                -- if the persistent DataStore is temporarily unavailable.
-                -- The session counter is deliberately not persisted.
-                p:SetAttribute(
-                    "SessionRoundsPlayed",
-                    (tonumber(p:GetAttribute("SessionRoundsPlayed")) or 0) + 1
-                )
-                PlayerData.add(p, "Games", 1)
-                progressQuest(p, "play_round", 1)
+                admittedCharacters[p] = p.Character
+                -- The real in-arena player is already a participant in
+                -- READY for camera, controls and guidance, not a spectator.
+                p:SetAttribute("RoundParticipant", true)
+                p:SetAttribute("RoundEliminated", false)
             else
-                warn("Skipping unready contestant:", p.Name, teleportError)
+                warn("Skipping unready contestant:", p.UserId,
+                    ok and teleportError or teleported)
                 p:SetAttribute("RoundParticipant", false)
                 p:SetAttribute("RoundEliminated", false)
             end
@@ -2430,7 +2404,9 @@ while true do
     local contestantGames = {}
     local firstRoundBriefing = false
     for _, player in ipairs(contestants) do
-        local games = roundExperience(player)
+        -- Forecast the round being entered without writing progress for
+        -- a READY that could still cancel.
+        local games = roundExperience(player) + 1
         table.insert(contestantGames, games)
         if FirstTimeExperience.isFirstRound(games) then
             firstRoundBriefing = true
@@ -2474,6 +2450,24 @@ while true do
         table.insert(readyDisasterIds, disaster.Id)
     end
 
+    local function stillAdmitted(p)
+        if p:GetAttribute("RoundParticipant") == true
+            and p:GetAttribute("ArenaSpawnClear") == true
+            and PlayerReadiness.isRoundReady(p, admittedCharacters[p]) then
+            return true
+        end
+        if p.Parent == Players and p:GetAttribute("RoundParticipant") == true then
+            p:SetAttribute("RoundParticipant", false)
+            p:SetAttribute("RoundEliminated", false)
+            -- Stay in the lobby after rejection. A native respawn that
+            -- already replaced the admitted avatar must not be repeated.
+            if p.Character == admittedCharacters[p] then
+                PlayerReadiness.requestRespawn(p)
+            end
+        end
+        return false
+    end
+
     local readyCancelled = false
     local readySeconds = roundSettings.ReadySeconds
     if firstRoundBriefing then
@@ -2483,12 +2477,7 @@ while true do
     for t = readySeconds, 1, -1 do
         local readyCount = 0
         for _, p in ipairs(contestants) do
-            if p.Parent == Players
-                and p:GetAttribute("DataLoaded") == true
-                and alive(p)
-            then
-                readyCount += 1
-            end
+            if stillAdmitted(p) then readyCount += 1 end
         end
 
         if readyCount == 0 then
@@ -2537,15 +2526,7 @@ while true do
 
     local startingContestants = {}
     for _, p in ipairs(contestants) do
-        if p.Parent == Players
-            and p:GetAttribute("DataLoaded") == true
-            and alive(p)
-        then
-            table.insert(startingContestants, p)
-        elseif p.Parent == Players then
-            p:SetAttribute("RoundParticipant", false)
-            p:SetAttribute("RoundEliminated", false)
-        end
+        if stillAdmitted(p) then table.insert(startingContestants, p) end
     end
     contestants = startingContestants
 
@@ -2580,6 +2561,12 @@ while true do
     end
 
     for _, p in ipairs(contestants) do
+        -- A READY cancellation doesn't consume a tutorial round, game
+        -- played or quest tick. Progress starts on the actual roster.
+        p:SetAttribute("SessionRoundsPlayed",
+            (tonumber(p:GetAttribute("SessionRoundsPlayed")) or 0) + 1)
+        PlayerData.add(p, "Games", 1)
+        progressQuest(p, "play_round", 1)
         GameAnalytics.roundStarted(p, roundNumber, roundSettings.Solo, selected.Id, #selectedSet > 1)
     end
 
@@ -3002,10 +2989,9 @@ while true do
                         returnedOk and "no safe character/slot" or tostring(returned)
                     )
                     if p.Parent == Players then
-                        local respawnOk, respawnError = pcall(p.LoadCharacter, p)
-                        if not respawnOk then
-                            warn("Survivor lobby respawn failed:", p.UserId, respawnError)
-                        end
+                        -- A native respawn may yield. Keep other
+                        -- survivors and the next ballot independent.
+                        PlayerReadiness.requestRespawn(p)
                     end
                 end
             end

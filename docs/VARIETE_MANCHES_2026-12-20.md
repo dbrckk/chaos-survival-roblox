@@ -86,3 +86,46 @@ bouclier. Pas de pièces, XP ou avantage durable ajoutés.
 - Retirer une station (lave ou terrain rétracté), puis passer en spectateur
   et à la manche suivante. Aucune invitation, protection ou statistique
   personnelle de la dernière manche ne doit subsister.
+
+## Rejouer sans se retrouver bloqué entre deux manches
+
+- La durée de vote est fixée quand l'intermission commence. Une arrivée ou
+  un départ peut encore changer le mode de la prochaine manche, mais ne
+  rallonge pas le vote, ne le rouvre pas et ne masque pas les cartes. Le
+  premier passage conserve ses 4 secondes d'orientation puis 8 secondes
+  de vote.
+- Dès la fermeture du vote, le HUD et le récap du lobby affichent
+  **« Préparation de l’arène »**, sans annoncer un temps inventé. Les
+  avatars sont préparés en parallèle pendant la construction de la carte.
+  Il y a au plus 4 secondes d'attente de préparation depuis le déclenchement
+  du lot, pas 4 secondes par joueur, et un chargement natif bloqué ne retient
+  pas les autres. Ce délai ne garantit pas la vitesse de construction de
+  la carte ni le temps de réplication sur mobile.
+- Dès qu'un joueur est réellement placé et accepté, le jeu le considère
+  comme participant de la phase READY. Il reçoit les consignes et les
+  repères de départ, pas l'indication de spectateur. Un avatar remplacé
+  avant le vrai départ n'est pas réadmis sur la seule foi de ses PV :
+  il attend la prochaine manche et sa nouvelle position de lobby est
+  respectée.
+- Une manche annulée pendant READY ne consomme plus une manche
+  d'apprentissage et n'ajoute ni partie jouée ni progression de quête.
+  La progression démarre avec la liste définitive, y compris si la
+  sauvegarde persistante est temporairement indisponible. Le retour des
+  autres joueurs au lobby ne dépend pas d'une réapparition native lente.
+
+### Recette de reprise
+
+1. Rejoindre à deux, partir et revenir pendant le vote : les secondes
+   descendent, les choix restent stables. Sur un profil neuf, vérifier
+   les 4 secondes d'orientation et 8 secondes de vote.
+2. En simulation serveur, retenir plusieurs chargements d'avatar plus de
+   4 secondes : un avatar déjà prêt doit entrer, sans chargements dupliqués.
+   En vraie session Roblox, mesurer aussi la durée de construction et
+   l'arrivée du décor près des joueurs, indépendantes du délai ci-dessus.
+3. Réinitialiser le seul avatar pendant READY : il reste au lobby sans
+   progression ni consommation d'une manche d'apprentissage. Rejouer sans
+   reset : un vrai départ compte une fois, les premiers repères sont
+   visibles et le joueur n'est pas présenté comme spectateur.
+4. Sortir de manche avec plusieurs survivants dont un retour doit
+   réapparaître. Les autres doivent pouvoir lancer et voter normalement
+   sans attendre ce retour.
