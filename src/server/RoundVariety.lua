@@ -1,5 +1,65 @@
 local RoundVariety = {}
 
+-- Three choices should offer three different ways to play whenever the
+-- pool allows it. Input is already shuffled; shuffle the result too so
+-- the first card is not systematically the least restricted draw.
+local playstyles = {
+    Meteors = "impact", Bombs = "impact", Tornado = "impact",
+    DisappearingPlatforms = "terrain", RisingLava = "terrain",
+    ShrinkingArena = "terrain",
+    Freeze = "timing", JumpShock = "timing", SpeedSurge = "timing",
+    LowGravity = "timing",
+    Darkness = "visibility",
+}
+
+function RoundVariety.playstyle(id)
+    return playstyles[id] or id
+end
+
+function RoundVariety.distinctBallot(pool, size)
+    local limit = math.min(#pool, math.max(0, math.floor(tonumber(size) or 3)))
+    if limit == 0 then return {} end
+
+    local choices, deferred, styles, seen = {}, {}, {}, {}
+    for _, disaster in ipairs(pool) do
+        if not seen[disaster.Id] then
+            seen[disaster.Id] = true
+            local style = RoundVariety.playstyle(disaster.Id)
+            if not styles[style] then
+                styles[style] = true
+                table.insert(choices, disaster)
+                if #choices == limit then return choices end
+            else
+                table.insert(deferred, disaster)
+            end
+        end
+    end
+    for _, disaster in ipairs(deferred) do
+        table.insert(choices, disaster)
+        if #choices == limit then break end
+    end
+    return choices
+end
+
+-- Prefer a different rhythm AND a fresh face over the last ROUND
+-- (including its secondary disaster). Pair history and compatibility
+-- have already been enforced by the caller and remain higher priority.
+function RoundVariety.variedPartners(primaryId, candidates, lastPlayed)
+    local prior = {}
+    for _, id in ipairs(lastPlayed) do prior[id] = true end
+    local bestRank, choices = -1, {}
+    local primaryStyle = RoundVariety.playstyle(primaryId)
+    for _, candidate in ipairs(candidates) do
+        local rank = (prior[candidate.Id] and 0 or 2)
+            + (RoundVariety.playstyle(candidate.Id) ~= primaryStyle and 1 or 0)
+        if rank > bestRank then
+            choices, bestRank = {}, rank
+        end
+        if rank == bestRank then table.insert(choices, candidate) end
+    end
+    return choices
+end
+
 function RoundVariety.excludeImmediateRepeat(pool, lastPrimaryId, minimumChoices)
     local required = math.max(1, tonumber(minimumChoices) or 3)
 

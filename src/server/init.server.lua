@@ -396,6 +396,8 @@ local recentArenaVariantIds = {currentArenaVariant}
 local studioE2EArenaIndex = 0
 local recentPrimaryDisasterIds = {}
 local recentFusionPairs = {}
+local lastPlayedDisasters = {}
+local nextStandardChallenge = 1
 local currentVotes = {}
 local currentOptions = {}
 local voteOpen = false
@@ -827,8 +829,7 @@ local function ensureContestantReady(player, timeoutSeconds)
     return false
 end
 
-local function shuffledPool()
-    local pool = table.clone(disasters)
+local function shuffle(pool)
     for i = #pool, 2, -1 do
         local j = math.random(1, i)
         pool[i], pool[j] = pool[j], pool[i]
@@ -838,11 +839,11 @@ end
 
 local function chooseVoteOptions()
     local pool = RoundVariety.excludeRecent(
-        shuffledPool(),
+        shuffle(table.clone(disasters)),
         recentPrimaryDisasterIds,
         3
     )
-    return {pool[1], pool[2], pool[3]}
+    return shuffle(RoundVariety.distinctBallot(pool, 3))
 end
 
 local function validOption(id)
@@ -1169,12 +1170,14 @@ local function runDisasterSet(selected, contestants, roundSettings)
     -- human is still learning in their first three rounds, offer the same
     -- achievable survival goal to everyone, instead of an advanced
     -- momentum/near-miss task during a protected onboarding round.
-    local roundChallenge = RoundChallenge.forContext(
+    local roundChallenge, followingStandardChallenge = RoundChallenge.forContext(
         roundNumber,
         not allowDynamicArenas,
         currentArenaVariant,
-        selected
+        selected,
+        nextStandardChallenge
     )
+    nextStandardChallenge = followingStandardChallenge or nextStandardChallenge
     local hazardContestants = AISurvivorService.hazardContestants(contestants)
     local cleanup = {}
     local onCleanup = {}
@@ -2437,6 +2440,11 @@ while true do
         local candidates = RoundVariety.freshFusionCandidates(
             selected.Id, compatible, recentFusionPairs
         )
+        -- Usually aim for contrast, but keep every fresh compatible
+        -- fusion possible instead of silently removing same-style pairs.
+        if math.random() < 0.75 then
+            candidates = RoundVariety.variedPartners(selected.Id, candidates, lastPlayedDisasters)
+        end
         if #candidates > 0 then
             table.insert(selectedSet, candidates[math.random(1, #candidates)])
         end
@@ -2554,6 +2562,7 @@ while true do
     roundNumber = upcomingRoundNumber
     recentArenaVariantIds = ArenaVariants.pushRecent(recentArenaVariantIds, currentArenaVariant, 2)
     recentPrimaryDisasterIds = RoundVariety.pushRecent(recentPrimaryDisasterIds, selected.Id, 2)
+    lastPlayedDisasters = readyDisasterIds
 
     -- Do not count a candidate fusion that never reached ROUND: players may
     -- leave during READY and cancel it. Recent pairs describe *played*

@@ -61,6 +61,7 @@ local function candidateParts(arena, ctx)
             end
         end
     end
+    local usePlatformFallback = #spawns == 0
     local platforms = arena and arena:FindFirstChild("Platforms")
     if platforms then
         for _, child in ipairs(platforms:GetChildren()) do
@@ -85,9 +86,10 @@ local function candidateParts(arena, ctx)
                     else
                         table.insert(outskirts, child)
                     end
-                elseif #spawns == 0 then
+                end
+                if usePlatformFallback then
                     -- A future map without spawn pads still supports the
-                    -- original shard mechanic on solid physical decks.
+                    -- original shard mechanic on all solid physical decks.
                     table.insert(spawns, child)
                 end
             end
@@ -217,6 +219,8 @@ function RoundCollectibles.start(ctx)
         return nil
     end
 
+    local floor = arena:FindFirstChild("Base")
+    local markers = arena:FindFirstChild("Spawns")
     local candidates, outskirts, cargoCandidates = candidateParts(arena, ctx)
     if #candidates == 0 then
         return nil
@@ -236,6 +240,37 @@ function RoundCollectibles.start(ctx)
     local spawnIndex = 0
     local goldenSpawned = false
     local lastCandidate = nil
+    local occupied = {} -- [support] = live shard; cleared when it is destroyed.
+
+    local function top(part)
+        return part.Position.Y + part.Size.Y * 0.5
+    end
+
+    local function isUsable(candidate)
+        if not candidate.Parent or candidate:GetAttribute("CollapsePhase") ~= nil then
+            return false
+        end
+        local surface = candidate
+        if markers and candidate.Parent == markers then
+            -- Markers are non-solid. Their artwork tells us nothing
+            -- about whether a shrinking arena still supports this point.
+            if not floor or not floor.Parent or not floor:IsA("BasePart")
+                or not floor.CanCollide then return false end
+            local localPosition = floor.CFrame:PointToObjectSpace(candidate.Position)
+            if math.abs(localPosition.X) > floor.Size.X * 0.5 - 2
+                or math.abs(localPosition.Z) > floor.Size.Z * 0.5 - 2 then
+                return false
+            end
+            surface = floor
+        elseif not candidate.CanCollide or candidate.Transparency >= 0.95 then
+            return false
+        end
+        local lava = workspace:FindFirstChild("RoundLava")
+        if lava and lava:IsA("BasePart") and top(surface) <= top(lava) + 1 then
+            return false
+        end
+        return true
+    end
 
     local function activeCount()
         local count = 0
@@ -247,42 +282,35 @@ function RoundCollectibles.start(ctx)
         return count
     end
 
-    local function chooseCandidate()
-        -- Floor, then a marked elevated cargo challenge, then an
-        -- entry-route reward. Dedicated pools prevent the interesting
-        -- prize being lost in a random draw among sixteen perimeter
-        -- decks; ordinary rounds never gain the cargo-only pool.
+    local function chooseCandidate(remaining)
+        -- Floor, elevated cargo, entry route. Late pickups fall back to
+        -- the floor instead of asking for a climb with no time to finish.
         local ordinal = spawnIndex + 1
         local pool = candidates
-        if #cargoCandidates > 0 and ordinal % 3 == 2 then
+        if #cargoCandidates > 0 and ordinal % 3 == 2 and remaining >= 14 then
             pool = cargoCandidates
-        elseif #outskirts > 0 and ordinal % 3 == 0 then
+        elseif #outskirts > 0 and ordinal % 3 == 0 and remaining >= 8 then
             pool = outskirts
         end
-        local available = {}
-        for _, candidate in ipairs(pool) do
-            if candidate.Parent and candidate.Transparency < 0.95
-                and candidate:GetAttribute("CollapsePhase") == nil
-                and (pool == candidates or candidate.CanCollide) then
-                available[#available + 1] = candidate
-            end
-        end
-        if #available == 0 and pool ~= candidates then
-            for _, candidate in ipairs(candidates) do
-                if candidate.Parent then
-                    available[#available + 1] = candidate
+        local function from(source)
+            local available, repeatCandidate = {}, nil
+            for _, candidate in ipairs(source) do
+                local previousShard = occupied[candidate]
+                if (not previousShard or not previousShard.Parent)
+                    and isUsable(candidate) then
+                    if candidate == lastCandidate then
+                        repeatCandidate = candidate
+                    else
+                        available[#available + 1] = candidate
+                    end
                 end
             end
+            if #available > 0 then
+                return available[math.random(1, #available)]
+            end
+            return repeatCandidate
         end
-        if #available == 0 then return nil end
-
-        local candidate = available[math.random(1, #available)]
-        for _ = 1, 4 do
-            if candidate ~= lastCandidate or #available == 1 then break end
-            candidate = available[math.random(1, #available)]
-        end
-        lastCandidate = candidate
-        return candidate
+        return from(pool) or (pool ~= candidates and from(candidates) or nil)
     end
 
     local function spawnOne()
@@ -290,11 +318,15 @@ function RoundCollectibles.start(ctx)
             return
         end
 
-        local support = chooseCandidate()
+        local deadline = tonumber(ctx.RoundEndsAt)
+        local remaining = deadline and deadline - os.clock() or math.huge
+        if remaining < 4 then return end
+        local support = chooseCandidate(remaining)
         if not support or not support.Parent then
             return
         end
 
+        lastCandidate = support
         spawnIndex += 1
         local golden = ctx.Overdrive and ctx.Overdrive() == true and not goldenSpawned
         local cargoStep = tonumber(support:GetAttribute("HarborStep"))
@@ -313,6 +345,37 @@ function RoundCollectibles.start(ctx)
         local shard = makeShard(
             container, support, spawnIndex, reward, golden, cargo)
         local claimed = false
+        occupied[support] = shard
+        local observers = {}
+        local function observe(signal)
+            observers[#observers + 1] = signal:Connect(function()
+                if shard.Parent and not isUsable(support) then shard:Destroy() end
+            end)
+        end
+        observe(support.AncestryChanged)
+        observe(support:GetAttributeChangedSignal("CollapsePhase"))
+        observe(support:GetPropertyChangedSignal("CanCollide"))
+        if markers and support.Parent == markers and floor then
+            observe(floor:GetPropertyChangedSignal("Size"))
+            observe(floor:GetPropertyChangedSignal("CanCollide"))
+            observe(floor.AncestryChanged)
+        elseif (ctx.ActiveDisasters or {}).ShrinkingArena == true then
+            -- Only a map with no spawn markers can take this fallback:
+            -- a shard on a translating fallback deck must travel with it.
+            observers[#observers + 1] = support:GetPropertyChangedSignal("CFrame"):Connect(function()
+                if shard.Parent and isUsable(support) then
+                    shard.Position = support.Position + Vector3.new(0, support.Size.Y * 0.5 + 2.2, 0)
+                end
+            end)
+        end
+        local lava = workspace:FindFirstChild("RoundLava")
+        if lava and lava:IsA("BasePart") then
+            observe(lava:GetPropertyChangedSignal("Position"))
+        end
+        shard.Destroying:Connect(function()
+            if occupied[support] == shard then occupied[support] = nil end
+            for _, connection in ipairs(observers) do connection:Disconnect() end
+        end)
 
         -- An uncollected shard must never occupy the final active slot
         -- for the entire round. Rotate inaccessible/ignored pickups after
@@ -325,7 +388,8 @@ function RoundCollectibles.start(ctx)
         end)
 
         shard.Touched:Connect(function(hit)
-            if claimed or not ctx.Active() or not shard.Parent then
+            if claimed or not ctx.Active() or not shard.Parent
+                or not isUsable(support) then
                 return
             end
 

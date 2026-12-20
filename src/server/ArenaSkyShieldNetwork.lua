@@ -181,7 +181,7 @@ local function makeLink(folder, from, to, variant)
     label.TextWrapped = true
     label.Font = Enum.Font.GothamBold
     label.TextColor3 = theme.Accent
-    label.Text = "TEAM LINK ACTIVE\nCROSS TO SURVIVE"
+    label.Text = "TEAM LINK ACTIVE\nLESS BLAST DAMAGE"
     label.Parent = banner
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
@@ -299,7 +299,7 @@ local function build(folder, ground, index, variant)
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "ActivateEmergencyShield"
     prompt.ActionText = "PROTECT TEAM"
-    prompt.ObjectText = "SKYLINE SHIELD"
+    prompt.ObjectText = "BLAST SHIELD"
     prompt.HoldDuration = Shield.HoldSeconds
     prompt.MaxActivationDistance = Shield.PromptDistance
     prompt.RequiresLineOfSight = false
@@ -331,7 +331,7 @@ local function build(folder, ground, index, variant)
     corner.Parent = label
     model.Parent = folder
     return {
-        model = model, core = core, dome = dome, ring = ring,
+        index = index, model = model, core = core, dome = dome, ring = ring,
         boundary = boundary, prompt = prompt, label = label, center = ground,
         activeUntil = 0, readyAt = 0, generation = 0,
         theme = theme, groundY = ground.Y,
@@ -526,8 +526,8 @@ function Shield.activate(entry, actor, fromBot)
     entry.model:SetAttribute("ShieldReadyAt",
         workspace:GetServerTimeNow() + Shield.Cooldown)
     entry.label.Text = fromBot
-        and "ALLY ACTIVATED\nSHIELD ACTIVE"
-        or "TEAM SHIELD\nPROTECTED"
+        and "ALLY ACTIVATED\nBLAST SHIELD"
+        or "BLAST SHIELD\nLESS BLAST DAMAGE"
     entry.label.TextColor3 = entry.theme.Secondary
     entry.dome.Transparency = 1
     entry.ring.Transparency = 1
@@ -546,7 +546,7 @@ function Shield.activate(entry, actor, fromBot)
 
     task.delay(Shield.Duration, function()
         if not round.active() or ticket ~= entry.generation
-            or not entry.model.Parent then return end
+            or not entry.model.Parent or not entry.floorValid then return end
         if entry.domeTween then entry.domeTween:Cancel() end
         if entry.crownTween then entry.crownTween:Cancel() end
         entry.dome.Transparency = 1
@@ -560,7 +560,7 @@ function Shield.activate(entry, actor, fromBot)
     end)
     task.delay(Shield.Cooldown, function()
         if not round.active() or ticket ~= entry.generation
-            or not entry.model.Parent then return end
+            or not entry.model.Parent or not entry.floorValid then return end
         entry.label.Text = "TEAM SHIELD\nHOLD TO ACTIVATE"
         entry.label.TextColor3 = entry.theme.Accent
         entry.refresh()
@@ -601,6 +601,7 @@ function Shield.start(ctx)
     local floorY = base.Position.Y + base.Size.Y * 0.5
     local variant = tostring(arena:GetAttribute("VariantId") or "Classic")
     local active = true
+    local flooded = false
     local round = {ctx = ctx, folder = folder, stations = stations,
         links = links, groundY = floorY,
         base = base, active = function() return active end}
@@ -608,6 +609,7 @@ function Shield.start(ctx)
     ctx.OnCleanup[#ctx.OnCleanup + 1] = function()
         if activeRound == round then activeRound = nil end
         active = false
+        ctx.OnLavaFloodedArenaFloor = nil
         for _, link in pairs(links) do
             link.generation += 1
             link.live = false
@@ -641,14 +643,18 @@ function Shield.start(ctx)
         local function refresh()
             if not active or not entry.model.Parent then return end
             local now = os.clock()
-            entry.floorValid = withinFloor()
+            entry.floorValid = not flooded and base.Parent ~= nil
+                and base.CanCollide and withinFloor()
             if not entry.floorValid then
                 -- Shrinking can retract the floor from a live generator.
                 -- Never leave a visible shield or residual damage benefit
                 -- floating above the void.
                 entry.activeUntil = 0
+                entry.claim, entry.claimUntil = nil, 0
                 entry.model:SetAttribute("ShieldActiveUntil", 0)
-                entry.label.Text = "SHIELD OFFLINE\nUNSAFE FLOOR"
+                entry.label.Text = flooded
+                    and "SHIELD OFFLINE\nLAVA: CLIMB"
+                    or "SHIELD OFFLINE\nUNSAFE FLOOR"
                 entry.label.TextColor3 = entry.theme.Detail
                 if entry.domeTween then entry.domeTween:Cancel() end
                 if entry.crownTween then entry.crownTween:Cancel() end
@@ -722,7 +728,7 @@ function Shield.start(ctx)
                             link.model:SetAttribute("ShieldAbsorbedDamage", 0)
                             link.model:SetAttribute("ShieldCorridorActive", true)
                             link.banner.Enabled = true
-                            link.label.Text = "TEAM LINK ACTIVE\nCROSS TO SURVIVE"
+                            link.label.Text = "TEAM LINK ACTIVE\nLESS BLAST DAMAGE"
                             for _, section in ipairs(link.sections) do
                                 section.Transparency = section.Name:find("Upper")
                                     and 0.52 or 0.18
@@ -760,10 +766,22 @@ function Shield.start(ctx)
     round.refreshLinks = refreshLinks
     refreshLinks()
 
+    if ctx.ActiveDisasters.RisingLava == true then
+        -- RisingLava reports a real surface threshold once. Refresh the
+        -- four physical endpoints and their corridors on that boundary,
+        -- without polling, and never advertise blast mitigation as lava
+        -- protection. Disable them before the player must climb.
+        ctx.OnLavaFloodedArenaFloor = function()
+            if flooded or not active then return end
+            flooded = true
+            for _, entry in ipairs(stations) do entry.refresh() end
+        end
+    end
+
     -- The exact damage pass in DisasterImpact is authoritative.  No
     -- client-reported world position or instant-dodge privilege exists.
     return function(position, kind, damage)
-        if not active or not ctx.Active() or not arena.Parent
+        if not active or flooded or not ctx.Active() or not arena.Parent
             or kind ~= "Meteor" and kind ~= "Bomb"
             or typeof(position) ~= "Vector3" then
             return damage

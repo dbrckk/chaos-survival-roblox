@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 — More varied rounds and fairer optional objectives (candidate)
+
+- Vote slates favor different playstyles, and fresh, compatible Chaos Fusions usually avoid repeating the last round.
+- Veteran objectives keep rotating around high-ground rounds; close-call and shard objectives avoid incompatible hazards.
+- Shards require live support and reasonable time to collect. Linking two blast shields now works; links go offline before their stations flood.
+- [Mechanics and playtest recipe](docs/VARIETE_MANCHES_2026-12-20.md). Not part of public v125.
+
 ## 2026-11-02 — Monumental climb architecture and intuitive escape towers (source only)
 
 - **Full-scale 3D art improvement**: 12 original massive engineered entry/transfer/summit towers per 320×320 arena, all five playable environments, four genuine physics-backed 8-step escape routes each. Twin outside-walkway pylons, structural buttresses, wedge fins, giant overpass crowns, under-deck girder details, level-coded restrained light ribbons and objective-direction arrows. A player can distinguish the foot of a route, a waypoint and its final visible safe-high-ground destination from the world itself without adding more HUD.
