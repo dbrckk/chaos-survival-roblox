@@ -142,3 +142,15 @@ Pour mesurer le gain en jeu, comparer la même arène et le même scénario
 d’arrivée sur mobile avant/après, notamment les images longues au
 chargement. Le contrôle Luau reproduit la suppression du travail du
 script, pas un gain de FPS sur appareil.
+
+## Alerte active : le chrono remplace aussi l’astuce d’arène
+
+Pendant les premières secondes de manche, le panneau inférieur peut
+encore recommander un pad ou une rampe pendant que le bandeau d’urgence
+demande d’esquiver. Sur tactile, quand une alerte imminente est affichée,
+le panneau inférieur garde le chrono de survie à la place de l’astuce.
+Il se met à jour au changement d’alerte, sans attendre le prochain tick
+serveur. L’astuce ne revient que si sa fenêtre serveur est toujours
+ouverte. Le PC, les alertes, la finale, la fusion et les commandes ne
+changent pas. Vérifier en partie une alerte juste avant et pendant
+l’astuce, puis sa disparition avant/après la fin de la fenêtre.

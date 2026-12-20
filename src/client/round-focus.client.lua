@@ -8,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -345,6 +346,10 @@ local function dangerStatusLabel(disasterId, value, seconds)
     return base, Color3.fromRGB(205, 220, 240)
 end
 
+local function imminentHazardOwnsNotice()
+    return touchDevice and MobileHudNotices.current() == "imminent-hazard"
+end
+
 local function refresh()
     local state = currentState
     local isParticipant = player:GetAttribute("RoundParticipant") == true
@@ -514,6 +519,13 @@ local function refresh()
     elseif not rookieRound and state.doubleCollapseUnlocked == true then
         text = CoreLocalization.text(localeId, "DOUBLE_COLLAPSE")
         color = UITheme.Colors.Orange
+    elseif not state.doubleChaos and introAction and imminentHazardOwnsNotice() then
+        -- The active warning already says what to do. Do not send the
+        -- player toward an optional arena mechanic at the same time.
+        text = CoreLocalization.text(
+            localeId, "SURVIVE_SECONDS",
+            math.max(0, math.floor(tonumber(state.seconds) or 0)))
+        color = UITheme.Colors.Text
     elseif not state.doubleChaos and introAction then
         -- First-time players also need one concrete, enabled map action:
         -- climb, move or activate a real arena mechanism. The server
@@ -617,6 +629,21 @@ local function refresh()
         stroke.Color = disasterAccent
         shard.TextColor3 = disasterAccent
     end
+end
+
+if touchDevice then
+    local lastImminentHazard = imminentHazardOwnsNotice()
+    MobileHudNotices.Changed:Connect(function()
+        -- With deferred signals, the argument might describe an old
+        -- owner. Read the current owner and refresh only on a real edge.
+        local imminentHazard = imminentHazardOwnsNotice()
+        if imminentHazard == lastImminentHazard then return end
+        lastImminentHazard = imminentHazard
+        if currentState and currentState.phase == "round"
+            and currentState.arenaMechanicIntro == true then
+            refresh()
+        end
+    end)
 end
 
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
