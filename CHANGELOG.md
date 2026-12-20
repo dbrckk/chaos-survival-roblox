@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20 — Five arena art directions during live rounds (source candidate)
+
+- Retain distinct arena skies and distance colors during the same disaster. Keep near surfaces more neutral and lower full-scene glare on small screens and during fusions.
+- Preserve the original Blackout grade, including secondary Darkness; do not replay opening banners for a mid-round title change.
+- [French art direction, roadmap and visual acceptance](docs/PLAN_GRAPHIQUE_CHAOS_SURVIVAL_2026-12-20.md). No new lighting instances or native render certification.
+
 ## 2026-12-20 — More varied rounds and fairer optional objectives (candidate)
 
 - Vote slates favor different playstyles, and fresh, compatible Chaos Fusions usually avoid repeating the last round.
