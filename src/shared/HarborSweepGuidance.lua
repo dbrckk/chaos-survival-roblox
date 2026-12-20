@@ -79,6 +79,12 @@ function HarborSweepGuidance.read(band, playerPosition, arenaCenter, serverNow)
         )
     end
 
+    local exitDistance
+    if localDirection.X ~= 0 then
+        exitDistance = halfX - localPoint.X * localDirection.X
+    else
+        exitDistance = halfZ - localPoint.Z * localDirection.Z
+    end
     local direction = band.CFrame:VectorToWorldSpace(localDirection)
     direction = Vector3.new(direction.X, 0, direction.Z)
     if direction.Magnitude < 0.2 then return nil end
@@ -89,6 +95,8 @@ function HarborSweepGuidance.read(band, playerPosition, arenaCenter, serverNow)
         remaining = remaining,
         direction = direction,
         position = band.Position,
+        band = band,
+        distance = math.max(4.5, exitDistance + 1.2),
     }
 end
 

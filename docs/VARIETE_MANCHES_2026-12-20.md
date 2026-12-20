@@ -168,3 +168,42 @@ bouclier. Pas de pièces, XP ou avantage durable ajoutés.
 4. Le comptage des instances et la simulation valident le budget ; seuls
    un vrai client Roblox et un appareil permettent de mesurer FPS, chauffe,
    confort audio et comportement des alertes.
+
+## Indications de fuite vérifiées quand les dangers se recouvrent
+
+Un cercle de météore ou de bombe n'est plus traité seul. Le chevron
+personnel propose une direction de marche qui n'entre pas dans un autre
+impact annoncé et qui laisse le temps de sortir des zones déjà occupées,
+d'après la vitesse actuelle du personnage et les vraies échéances serveur.
+La hauteur compte : un impact situé sous un pont ne condamne pas à tort
+le pont. Si la direction directe est obstruée, le guide peut proposer un
+écart latéral ; il ne promet pas d'échappatoire s'il n'en valide aucune.
+
+Avant de dessiner le chevron, le client vérifie un sol continu, la place
+pour le corps et les zones à éviter : vide entre deux paliers, plateforme
+en effondrement, lave ou balayage actif. Le guide de fret à Storm Harbor
+utilise la même vérification de marche sur la bande réelle, sans confondre
+une autre bande avec celle dont le joueur essaie de sortir. Les sauts
+restent libres ; ce guide ne suggère pas un saut qu'il ne peut pas vérifier.
+La consigne de danger reste visible sans chevron. Le repère hors écran est
+un **!**, pas une flèche qui semblerait indiquer où courir.
+
+Les impacts partagent une seule paire de chevrons, au lieu de créer une
+paire pour chaque avertissement. Deux ou trois directions au plus sont
+testées physiquement dans la boucle existante ; pas de réseau, de boucle
+supplémentaire ni de changement des dégâts ou délais d'alerte.
+
+### Recette de navigation
+
+1. Placer un joueur entre deux impacts dont la sortie radiale directe
+   mène dans le second cercle. Vérifier la déviation latérale ou l'absence
+   de flèche si les deux délais sont insuffisants.
+2. Rejouer au bord, devant un mur, sur des paliers séparés, au-dessus d'un
+   impact et avec la lave ou un balayage. Le marqueur reste au niveau du
+   support réel et ne recommande pas un passage qui n'a pas été vérifié.
+3. À Storm Harbor, quitter un vrai balayage orienté et bloquer la sortie
+   avec un autre danger. Le texte de prudence demeure. Avec une onde de
+   choc imminente, le signal « Saute ! » garde sa fenêtre existante.
+4. Comparer mobile Low et PC sous plusieurs avertissements. La simulation
+   vérifie la géométrie et les appels ; elle ne remplace ni une partie
+   Roblox ni la mesure des FPS sur téléphone.

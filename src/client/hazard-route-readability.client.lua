@@ -11,6 +11,9 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local WarningRules = require(ReplicatedStorage.Shared.HazardWarningSignatureRules)
 local HarborSweepGuidance = require(ReplicatedStorage.Shared.HarborSweepGuidance)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local EmergencyEscapeRules = require(ReplicatedStorage.Shared.EmergencyEscapeRules)
+local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
+local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -95,7 +98,7 @@ offscreenArrow.BackgroundColor3 = UITheme.Colors.Panel
 offscreenArrow.BackgroundTransparency = 0.14
 offscreenArrow.BorderSizePixel = 0
 offscreenArrow.Font = Enum.Font.GothamBlack
-offscreenArrow.Text = "▲"
+offscreenArrow.Text = "!"
 offscreenArrow.TextColor3 = UITheme.Colors.Red
 offscreenArrow.TextScaled = true
 offscreenArrow.Visible = false
@@ -157,6 +160,10 @@ local ensureRenderLoop
 local removingCharacter = nil
 local threatCandidates = {}
 local displayedWarning = nil
+local blastArrows = nil
+local sweepBands = {}
+local WALK_PROBE_FRACTIONS = {1, 0.5}
+local currentArenaId = nil
 
 local SUPPORTED = {
     Meteor = true,
@@ -223,16 +230,7 @@ end
 
 local function destroyState(warning)
     releasePending(warning)
-    local state = warningStates[warning]
-    if not state then
-        return
-    end
     warningStates[warning] = nil
-    for _, instance in ipairs(state.instances) do
-        if instance and instance.Parent then
-            instance:Destroy()
-        end
-    end
 end
 
 local function makeArrowPart(name, color)
@@ -262,7 +260,7 @@ local function hideHarborArrows()
     end
 end
 
-local function drawHarborExit(guide, characterRoot, tier, now)
+local function drawHarborExit(guide, characterRoot, tier, now, surfaceY)
     if not harborArrows or not harborArrows[1].Parent
         or not harborArrows[2].Parent then
         harborArrows = {
@@ -272,7 +270,8 @@ local function drawHarborExit(guide, characterRoot, tier, now)
     end
     local direction = guide.direction
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
-    local origin = characterRoot.Position + Vector3.new(0, -2.65, 0)
+    local rootPosition = characterRoot.Position
+    local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
         + direction * 3.0
     local yaw = math.atan2(-direction.X, -direction.Z)
     local color = guide.phase == "Pulse" and UITheme.Colors.Red
@@ -293,9 +292,17 @@ local function drawHarborExit(guide, characterRoot, tier, now)
     end
 end
 
-local function harborSweepFolder()
+local function currentArena()
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
+    if arena and (not currentArenaId or arena:GetAttribute("VariantId") == currentArenaId) then
+        return arena
+    end
+    return nil
+end
+
+local function harborSweepFolder()
+    local arena = currentArena()
     if not arena or arena:GetAttribute("VariantId") ~= "Harbor" then
         return nil, nil
     end
@@ -327,17 +334,6 @@ local function createState(warning, snapshot)
         return
     end
     local kind = snapshot.Kind
-    local color = KIND_COLORS[kind] or warning.Color
-    -- A global Jump Shock needs a timed jump, not a misleading floor
-    -- arrow suggesting that the player can outrun its arena-wide wave.
-    local left, right = nil, nil
-    local instances = {}
-    if kind ~= "JumpShock" then
-        left = makeArrowPart("HazardEscapeL_" .. kind, color)
-        right = makeArrowPart("HazardEscapeR_" .. kind, color)
-        instances = {left, right}
-    end
-
     warningStates[warning] = {
         kind = kind,
         candidate = {warning = warning,
@@ -345,9 +341,6 @@ local function createState(warning, snapshot)
         startedAt = snapshot.StartedAt,
         duration = snapshot.Duration,
         endSize = snapshot.EndSize,
-        instances = instances,
-        left = left,
-        right = right,
     }
 
     if ensureRenderLoop then
@@ -390,26 +383,19 @@ local function maybeBind(instance)
     maybeBind(instance)
 end
 
-local function hideState(state)
-    for _, part in ipairs(state.instances) do
-        if part and part.Parent then
-            part.Transparency = 1
-        end
+local function hideBlastArrows()
+    if not blastArrows then return end
+    for _, part in ipairs(blastArrows) do
+        if part and part.Parent then part.Transparency = 1 end
     end
-end
-
-local function hideAllStates()
-    for _, state in pairs(warningStates) do
-        hideState(state)
-    end
-    hideHarborArrows()
 end
 
 local function clearLocalGuidance()
     displayedWarning = nil
     showUrgentCue(false)
     offscreenArrow.Visible = false
-    hideAllStates()
+    hideBlastArrows()
+    hideHarborArrows()
 end
 
 local function isParticipant()
@@ -418,77 +404,84 @@ local function isParticipant()
         and player:GetAttribute("RoundEliminated") ~= true
 end
 
-local function updateState(warning, state, root, tier, now, serverNow)
-    if not warning.Parent or not root then
-        hideState(state)
-        return math.huge
+local function makeWalkProbe(root, humanoid, sourceSweep)
+    local arena = currentArena()
+    if not arena or humanoid.FloorMaterial == Enum.Material.Air then return nil end
+    local origin = root.Position
+    local lava = workspace:FindFirstChild("RoundLava")
+    if JumpRouteCueRules.lavaAtRoot(origin, lava) then return nil end
+    -- An incomplete nearby warning is not a clean bill of health.
+    for warning in pairs(pendingWarnings) do
+        if warning.Parent == workspace and warning.Name ~= "JumpShockWarning"
+            and (warning.Position - origin).Magnitude <= 32 then return nil end
     end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Include
+    params.FilterDescendantsInstances = {arena}
+    params.RespectCanCollide = true
+    params.IgnoreWater = true
+    params.CollisionGroup = root.CollisionGroup
 
-    if serverNow >= state.startedAt + state.duration then
-        hideState(state)
-        return math.huge
-    end
+    local down = Vector3.new(0, -math.clamp(
+        humanoid.HipHeight + root.Size.Y * 0.5 + 2, 4, 6), 0)
+    local foot = workspace:Raycast(origin, down, params)
+    if not foot or not foot.Instance:IsA("BasePart") or foot.Normal.Y < 0.6
+        or foot.Instance:GetAttribute("CollapsePhase") ~= nil then return nil end
+    table.clear(sweepBands)
+    JumpRouteHazards.readSweeps(arena, sweepBands)
+    return function(direction, distance)
+        local travel = direction * distance
+        local finish = origin + travel
+        if JumpRouteCueRules.lavaAtRoot(finish, lava) then return false end
+        for _, band in ipairs(sweepBands) do
+            if band ~= sourceSweep and JumpRouteCueRules.activeSweepOnPath(
+                origin, finish, band
+            ) then return false end
+        end
+        local bodySize = Vector3.new(
+            math.max(1.6, root.Size.X * 0.8), 2.8,
+            math.max(1.0, root.Size.Z * 0.8))
+        if workspace:Blockcast(CFrame.new(origin), bodySize, travel, params) then return false end
+        -- A walking suggestion stays on one continuous support, never
+        -- across a gap between individually reachable jump platforms.
+        for _, fraction in ipairs(WALK_PROBE_FRACTIONS) do
+            local hit = workspace:Raycast(origin + travel * fraction, down, params)
+            if not hit or hit.Instance ~= foot.Instance or hit.Normal.Y < 0.6
+                or math.abs(hit.Position.Y - foot.Position.Y) > 0.8 then return false end
+        end
+        return true
+    end, foot.Position.Y
+end
 
-    if state.kind == "JumpShock" then
-        return math.huge
-    end
-
-    -- The luminous disc expands for readability, but damage uses the final
-    -- server warning radius. Guide players away from the FULL danger footprint
-    -- from the start, including during Double Chaos.
-    local playerPosition = root.Position
-    -- Meteors and bombs both resolve server damage one stud above their
-    -- warning marker. Match that impact center for elevated arena routes.
-    local clearance = WarningRules.escapeClearance(
-        playerPosition, warning.Position + Vector3.new(0, 1, 0),
-        state.endSize
-    )
-    if clearance == nil then
-        hideState(state)
-        return math.huge
-    end
-    if clearance > (tier.Name == "High" and 7 or 5) then
-        hideState(state)
-        return clearance
-    end
-
-    local direction = WarningRules.escapeDirection(
-        playerPosition, warning.Position, root.CFrame.LookVector
-    )
-    if not direction then
-        hideState(state)
-        return clearance
+local function drawBlastExit(state, root, direction, tier, now, surfaceY)
+    local color = KIND_COLORS[state.kind] or UITheme.Colors.Red
+    if not blastArrows or not blastArrows[1].Parent or not blastArrows[2].Parent then
+        blastArrows = {
+            makeArrowPart("HazardEscapeLeft", color),
+            makeArrowPart("HazardEscapeRight", color),
+        }
     end
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
-    local origin = playerPosition + Vector3.new(0, -2.65, 0) + direction * 3.1
+    local rootPosition = root.Position
+    local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
+        + direction * 3.1
     local yaw = math.atan2(-direction.X, -direction.Z)
     local reduced = player:GetAttribute("ReduceMotion") == true
     local pulse = reduced and 0.5 or (math.sin(now * 7.5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.42 or 0.28) + pulse * 0.20
-    if finalRush then
-        transparency += 0.10
-    end
-
+        + (finalRush and 0.10 or 0)
     local isBomb = state.kind == "Bomb"
-    local spread = isBomb
-        and (tier.Name == "Low" and 0.52 or 0.70)
-        or (tier.Name == "Low" and 0.42 or 0.58)
+    local spread = isBomb and 0.60 or 0.48
     local arrowAngle = isBomb and 56 or 38
-    state.left.CFrame = CFrame.new(origin - lateral * spread)
-        * CFrame.Angles(0, yaw + math.rad(arrowAngle), 0)
-    state.right.CFrame = CFrame.new(origin + lateral * spread)
-        * CFrame.Angles(0, yaw - math.rad(arrowAngle), 0)
-    state.left.Transparency = math.clamp(transparency, 0, 0.9)
-    state.right.Transparency = math.clamp(transparency, 0, 0.9)
-
-    local length = isBomb
-        and (tier.Name == "High" and 1.75 or 1.45)
-        or (tier.Name == "High" and 2.1 or 1.7)
-    local width = isBomb and 0.28 or 0.18
-    state.left.Size = Vector3.new(length, 0.06, width)
-    state.right.Size = Vector3.new(length, 0.06, width)
-
-    return clearance
+    for index, part in ipairs(blastArrows) do
+        local side = index == 1 and -1 or 1
+        part.Color = color
+        part.Size = Vector3.new(tier.Name == "High" and 1.9 or 1.6,
+            0.06, isBomb and 0.26 or 0.18)
+        part.CFrame = CFrame.new(origin + lateral * side * spread)
+            * CFrame.Angles(0, yaw - side * math.rad(arrowAngle), 0)
+        part.Transparency = math.clamp(transparency, 0, 0.9)
+    end
 end
 
 workspace.ChildAdded:Connect(maybeBind)
@@ -525,6 +518,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
     currentPhase = nextPhase
     finalRush = currentPhase == "round" and state.finalRush == true
+    currentArenaId = type(state.arenaId) == "string" and state.arenaId or nil
 
     if ensureRenderLoop then ensureRenderLoop() end
 end)
@@ -615,14 +609,16 @@ ensureRenderLoop = function()
                                 shockWarning = warning
                             end
                         else
+                            local center = warning.Position + Vector3.new(0, 1, 0)
                             local clearance = WarningRules.escapeClearance(
-                                root.Position, warning.Position + Vector3.new(0, 1, 0),
-                                state.endSize
+                                root.Position, center, state.endSize
                             )
                             if clearance then
                                 local candidate = state.candidate
                                 candidate.clearance = clearance
                                 candidate.remaining = remaining
+                                candidate.center = center
+                                candidate.radius = math.max(1, state.endSize * 0.5)
                                 table.insert(threatCandidates, candidate)
                             end
                         end
@@ -655,21 +651,43 @@ ensureRenderLoop = function()
                 cueMode = "harbor"
             end
             local touch = UserInputService.TouchEnabled
-            local onlyNearest = WarningRules.nearestEscapeArrowsOnly(touch, tier.Name, finalRush)
-            local escapeArrows = WarningRules.showEscapeArrows(touch, cueMode)
-            for warning, state in pairs(warningStates) do
-                if not escapeArrows or (onlyNearest and warning ~= nearestWarning) then
-                    hideState(state)
-                else
-                    updateState(warning, state, root, tier, now, serverNow)
-                end
-            end
-
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
             local showHarbor = cueMode == "harbor"
-            if showHarbor then
-                drawHarborExit(harborGuide, root, tier, now)
+            local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+            local escapeDirection, escapeSurfaceY
+            if showCue and humanoid then
+                local direct = WarningRules.escapeDirection(
+                    root.Position, nearestWarning.Position, root.CFrame.LookVector
+                )
+                if direct then
+                    local probe, surfaceY = makeWalkProbe(root, humanoid)
+                    if probe then
+                        escapeDirection = EmergencyEscapeRules.choose(
+                            root.Position, direct, humanoid.WalkSpeed,
+                            threatCandidates, probe, finalRush and tier.Name == "Low" and 2 or 3
+                        )
+                        escapeSurfaceY = surfaceY
+                    end
+                end
+            end
+            if escapeDirection then
+                drawBlastExit(nearestState, root, escapeDirection, tier, now, escapeSurfaceY)
+            else
+                hideBlastArrows()
+            end
+
+            local harborPath, harborSurfaceY
+            if showHarbor and humanoid and (harborGuide.phase == "Pulse"
+                or harborGuide.distance <= humanoid.WalkSpeed * math.max(0, harborGuide.remaining - 0.08))
+                and EmergencyEscapeRules.canFollow(root.Position, harborGuide.direction,
+                    humanoid.WalkSpeed, threatCandidates, harborGuide.distance) then
+                local probe, surfaceY = makeWalkProbe(root, humanoid, harborGuide.band)
+                harborPath = probe and probe(harborGuide.direction, harborGuide.distance)
+                harborSurfaceY = surfaceY
+            end
+            if harborPath then
+                drawHarborExit(harborGuide, root, tier, now, harborSurfaceY)
             else
                 hideHarborArrows()
             end
@@ -722,8 +740,7 @@ ensureRenderLoop = function()
                 and nearestWarning
                 and nearestState
                 and nearestClearance <= 14
-                and cueMode ~= "harbor"
-                and escapeArrows
+                and (cueMode == "escape" or cueMode == nil)
                 and (not touch or (mobileLayout and mobileLayout.arrowFits))
             then
                 local viewportPoint, onScreen =
@@ -776,8 +793,9 @@ ensureRenderLoop = function()
                     local kind = nearestState.kind
                     local color = KIND_COLORS[kind] or UITheme.Colors.Red
                     offscreenArrow.Position = UDim2.fromOffset(x, y)
-                    offscreenArrow.Rotation =
-                        math.deg(math.atan2(direction.Y, direction.X)) + 90
+                    -- This is the location of danger, NOT a direction
+                    -- to follow. Use an exclamation rather than an arrow.
+                    offscreenArrow.Rotation = 0
                     offscreenArrow.TextColor3 = color
                     offscreenStroke.Color = color
                     offscreenArrow.Visible = true
