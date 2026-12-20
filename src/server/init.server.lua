@@ -1215,6 +1215,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         -- Only successful NPC-to-human relay deliveries count as bot help.
         -- This is a per-round server-only statistic, never a cash grant.
         player:SetAttribute("RoundBotDashReceived", 0)
+        player:SetAttribute("RoundBlastHPSaved", 0)
         player:SetAttribute("RoundParticipant", true)
         player:SetAttribute("RoundEliminationHint", nil)
         player:SetAttribute("RoundEliminated", false)
@@ -1530,6 +1531,12 @@ local function runDisasterSet(selected, contestants, roundSettings)
                     })
                 end
             end
+        end,
+        OnBlastProtection = function(player, saved)
+            if AISurvivorService.isBotSubject(player) or player.Parent ~= Players
+                or eliminated[player.UserId] then return end
+            player:SetAttribute("RoundBlastHPSaved",
+                (tonumber(player:GetAttribute("RoundBlastHPSaved")) or 0) + saved)
         end,
         OnHazardNearMiss = function(player, kind, distance, radius)
             if player.Parent ~= Players or not allowHazardNearMiss(player.UserId) then
@@ -2872,6 +2879,8 @@ while true do
                 -- not add Coins or XP beyond the existing payouts.
                 teamDashShared = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundTeamDashShared")) or 0)),
+                blastHPSaved = math.max(0, math.floor(tonumber(
+                    p:GetAttribute("RoundBlastHPSaved")) or 0)),
                 botDashReceived = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBotDashReceived")) or 0)),
                 parkourBest = roundParkourBest,

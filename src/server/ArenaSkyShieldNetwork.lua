@@ -4,6 +4,7 @@
 -- protective volume and actual blast damage reduction for humans + bots.
 -- No new RemoteEvents, monetization, client hit checks or render loops.
 local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 -- Published Roblox places use the actual shared ModuleScript. Engine source
 -- specs may load this repo before the published place contains new modules.
@@ -27,6 +28,20 @@ Shield.DamageMultiplier = 0.42
 Shield.BotApproachRadius = 74
 Shield.BotReach = 7.5
 local activeRound = nil
+local COPY_TAG = "ChaosBlastShieldCopy"
+
+function Shield.linkOpportunity(stations, entry, now)
+    if entry.floorValid ~= true or entry.readyAt > now or entry.activeUntil > now then
+        return false
+    end
+    for _, other in ipairs(stations) do
+        if other ~= entry and other.floorValid == true and other.model.Parent
+            and other.activeUntil > now + Shield.HoldSeconds + 0.15 then
+            return true
+        end
+    end
+    return false
+end
 Shield.Offsets = {
     -- Visible from the initial eight spawn pads: every first-minute
     -- participant is within 24 studs of at least one real defense zone.
@@ -183,6 +198,7 @@ local function makeLink(folder, from, to, variant)
     label.TextColor3 = theme.Accent
     label.Text = "TEAM LINK ACTIVE\nLESS BLAST DAMAGE"
     label.Parent = banner
+    CollectionService:AddTag(label, COPY_TAG)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = label
@@ -305,6 +321,7 @@ local function build(folder, ground, index, variant)
     prompt.RequiresLineOfSight = false
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.Parent = core
+    CollectionService:AddTag(prompt, COPY_TAG)
 
     local tag = Instance.new("BillboardGui")
     tag.Name = "EmergencyShieldLabel"
@@ -326,6 +343,7 @@ local function build(folder, ground, index, variant)
     label.TextColor3 = theme.Accent
     label.Text = "TEAM SHIELD\nHOLD TO ACTIVATE"
     label.Parent = tag
+    CollectionService:AddTag(label, COPY_TAG)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = label
@@ -544,6 +562,13 @@ function Shield.activate(entry, actor, fromBot)
     entry.crownTween:Play()
     entry.refresh()
 
+    -- A single wake hides the invitation once the remaining overlap is
+    -- too short to hold the second prompt, before the first field expires.
+    task.delay(Shield.Duration - Shield.HoldSeconds - 0.14, function()
+        if round.active() and entry.generation == ticket and round.refreshLinks then
+            round.refreshLinks()
+        end
+    end)
     task.delay(Shield.Duration, function()
         if not round.active() or ticket ~= entry.generation
             or not entry.model.Parent or not entry.floorValid then return end
@@ -705,6 +730,14 @@ function Shield.start(ctx)
             end
         end
         folder:SetAttribute("ActiveShieldGenerators", activeCount)
+        for _, entry in ipairs(stations) do
+            if entry.model.Parent == folder and entry.prompt.Enabled then
+                local canLink = Shield.linkOpportunity(stations, entry, now)
+                entry.prompt.ActionText = canLink and "LINK SHIELDS" or "PROTECT TEAM"
+                entry.label.Text = canLink and "LINK AVAILABLE\nHOLD TO CONNECT"
+                    or "TEAM SHIELD\nHOLD TO ACTIVATE"
+            end
+        end
         local linkedCount = 0
         for i = 1, math.min(#stations, Shield.MaxLinkedStations) do
             for j = i + 1, math.min(#stations, Shield.MaxLinkedStations) do
@@ -791,9 +824,8 @@ function Shield.start(ctx)
             if entry.model.Parent and entry.floorValid
                 and now < entry.activeUntil
                 and Shield.contains(entry.center, position, entry.groundY) then
-                local reduced = Shield.damageAfterProtection(damage)
-                local saved = math.max(0, damage - reduced)
-                if saved > 0 then
+                return Shield.damageAfterProtection(damage), function(saved)
+                    if saved <= 0 or not active or not entry.model.Parent then return end
                     entry.absorbed += saved
                     entry.protections += 1
                     entry.model:SetAttribute("ShieldAbsorbedDamage",
@@ -820,7 +852,6 @@ function Shield.start(ctx)
                         entry.crownTween:Play()
                     end
                 end
-                return reduced
             end
         end
         -- The SAME server-owned mitigation applies to everybody walking
@@ -832,16 +863,14 @@ function Shield.start(ctx)
                 and Shield.linkContains(
                     link.from.center, link.to.center, position, floorY)
             then
-                local reduced = Shield.damageAfterProtection(damage)
-                local saved = math.max(0, damage - reduced)
-                if saved > 0 then
+                return Shield.damageAfterProtection(damage), function(saved)
+                    if saved <= 0 or not active or not link.model.Parent then return end
                     link.absorbed += saved
                     link.model:SetAttribute("ShieldAbsorbedDamage",
                         math.floor(link.absorbed))
                     link.label.Text = "TEAM LINK ACTIVE\n"
                         .. tostring(math.floor(link.absorbed)) .. " HP SAVED"
                 end
-                return reduced
             end
         end
         return damage

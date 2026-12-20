@@ -55,3 +55,34 @@ ne sont pas modifiés.
 - Feu vert public uniquement après les vérifications exactes du candidat
   et publication autorisée. Un build Rojo ou une simulation Luau ne
   remplacent ni un vrai serveur Roblox ni un Android physique.
+
+## Coopération : un lien qu'on comprend et dont on voit l'effet
+
+Après la mise en route d'un premier générateur, un autre générateur prêt
+affiche **« Liaison disponible / Maintiens pour relier »** tant que le premier
+peut encore rester actif après le maintien du bouton. L'invitation se retire
+avant l'expiration : aucun nouveau bouton à l'écran, aucun faisceau qui
+prétend signaler un trajet sûr. Tous les états (offre, recharge, coupure,
+bilan de PV) du bouclier et du corridor sont disponibles en français et
+en anglais. Rien ne se déclenche sur la simple présence à côté d'un bot.
+
+Le résultat indique les PV réellement préservés pour le joueur quand ils
+sont significatifs. Exemple, un impact de 50 devient 21 sous le bouclier :
+un joueur à 100 PV en garde 79 et préserve 29 PV ; à 35 PV il en garde 14
+et préserve 14 PV. À 8 PV le même impact est encore fatal : le jeu ne réduit
+plus la faible santé restante à la place du vrai montant. Une protection
+Roblox qui annule déjà toute la perte de PV ne donne aucun crédit au
+bouclier. Pas de pièces, XP ou avantage durable ajoutés.
+
+### Vérification spécifique
+
+- Activer un premier générateur, approcher le second puis le relier. Lire
+  la consigne sur une interface FR et EN ; laisser expirer et vérifier le
+  retour à la consigne d'activation simple si le second n'a pas été utilisé.
+- Comparer un impact identique dans un champ, au milieu du corridor, et
+  hors protection. Répéter à 100, 35 et 8 PV avec un impact brut de 50,
+  puis sous protection d'apparition. Vérifier les PV affichés et l'absence
+  de double comptage à l'intersection d'un champ et du corridor.
+- Retirer une station (lave ou terrain rétracté), puis passer en spectateur
+  et à la manche suivante. Aucune invitation, protection ou statistique
+  personnelle de la dernière manche ne doit subsister.

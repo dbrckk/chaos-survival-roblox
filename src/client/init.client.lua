@@ -2365,6 +2365,10 @@ local function showRoundFeedback(feedback)
     -- including NPC deliveries; never infer assistance from bot proximity.
     local teamDashShared = math.max(0, math.floor(tonumber(feedback.teamDashShared) or 0))
     local botDashReceived = math.max(0, math.floor(tonumber(feedback.botDashReceived) or 0))
+    local blastHPSaved = math.max(0, math.floor(tonumber(feedback.blastHPSaved) or 0))
+    local shieldTag = blastHPSaved > 0
+        and CoreLocalization.text(localeId, "RESULT_BLAST_SHIELD_TAG", blastHPSaved) or nil
+    if shieldTag then table.insert(tags, shieldTag) end
     if botDashReceived > 0 then
         table.insert(tags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))
     end
@@ -2444,6 +2448,8 @@ local function showRoundFeedback(feedback)
             table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CHALLENGE_TAG"))
         elseif feedback.criticalSurvival then
             table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CLUTCH_TAG"))
+        elseif shieldTag then
+            table.insert(compactTags, shieldTag)
         elseif botDashReceived > 0 then
             table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))
         elseif teamDashShared > 0 then

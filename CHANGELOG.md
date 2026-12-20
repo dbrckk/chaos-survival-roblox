@@ -5,6 +5,7 @@
 - Vote slates favor different playstyles, and fresh, compatible Chaos Fusions usually avoid repeating the last round.
 - Veteran objectives keep rotating around high-ground rounds; close-call and shard objectives avoid incompatible hazards.
 - Shards require live support and reasonable time to collect. Linking two blast shields now works; links go offline before their stations flood.
+- Cooperative generators advertise the second link opportunity in English and French; the result shows honestly saved HP, and lethal hits remain lethal.
 - [Mechanics and playtest recipe](docs/VARIETE_MANCHES_2026-12-20.md). Not part of public v125.
 
 ## 2026-11-02 — Monumental climb architecture and intuitive escape towers (source only)
