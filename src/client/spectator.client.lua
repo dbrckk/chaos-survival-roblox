@@ -84,11 +84,25 @@ label.BackgroundTransparency = 1
 label.Font = Enum.Font.GothamBold
 label.TextColor3 = UITheme.Colors.Text
 label.TextScaled = true
-label.TextWrapped = true
+label.TextTruncate = Enum.TextTruncate.AtEnd
 label.TextXAlignment = Enum.TextXAlignment.Left
 label.Text = "SPECTATING"
 label.ZIndex = 2
 label.Parent = card
+UITheme.addTextConstraint(label, 12, 19)
+
+local details = Instance.new("TextLabel")
+details.Name = "SpectatorDetails"
+details.BackgroundTransparency = 1
+details.Font = Enum.Font.GothamMedium
+details.TextColor3 = UITheme.Colors.Muted
+details.TextScaled = true
+details.TextTruncate = Enum.TextTruncate.AtEnd
+details.TextXAlignment = Enum.TextXAlignment.Left
+details.Text = ""
+details.ZIndex = 2
+details.Parent = card
+UITheme.addTextConstraint(details, 10, 14)
 
 local nextButton = Instance.new("TextButton")
 nextButton.Name = "NextSpectator"
@@ -106,6 +120,8 @@ UITheme.addCorner(nextButton, UITheme.Corners.Medium)
 UITheme.addStroke(nextButton, UITheme.Colors.Cyan, 1.1, 0.35)
 UITheme.addGradient(nextButton, UITheme.Colors.Blue, UITheme.Colors.Violet, 25)
 UITheme.addPressFeedback(nextButton, 0.94)
+nextButton.TextWrapped = true
+UITheme.addTextConstraint(nextButton, 10, 16)
 
 -- A late joiner can actively try the lobby's existing boost pads while
 -- the round plays out. This toggles only their camera; it never changes
@@ -149,6 +165,22 @@ healthFill.ZIndex = 2
 healthFill.Parent = healthTrack
 UITheme.addCorner(healthFill, UITheme.Corners.Pill)
 
+local healthValue = Instance.new("TextLabel")
+healthValue.Name = "TargetHealthPercent"
+healthValue.BackgroundTransparency = 1
+healthValue.Font = Enum.Font.GothamBold
+healthValue.TextScaled = true
+healthValue.TextColor3 = UITheme.Colors.Text
+healthValue.Text = ""
+healthValue.ZIndex = 2
+healthValue.Parent = card
+UITheme.addTextConstraint(healthValue, 9, 12)
+
+local function showHealth(visible)
+    healthTrack.Visible = visible
+    healthValue.Visible = visible
+end
+
 local roundActive = false
 local lastRoundNumber = nil
 local practiceMode = false
@@ -164,16 +196,18 @@ local latestState = nil
 local targets = {}
 local targetIndex = 0
 local selectedCharacter = nil
-local targetHealthConnection = nil
+local selectedTarget = nil
+local targetConnections = {}
+local recoveryPendingFor = nil
 local observedHumanoid = nil
 local shownPrimaryId = nil
 local shownSecondaryId = nil
-local targetDiedConnection = nil
 local targetHealthTween = nil
 local refreshTargetHealth = nil
 local cardEntranceTween = nil
 local spectateIndex
 local viewportConnection = nil
+local cameraModeConnection = nil
 local applyResponsive
 
 local function renderSpectatorGlyph(container, hazardId, color, transparency)
@@ -247,9 +281,14 @@ applyResponsive = function()
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
 
+    local showGlyph = not UserInputService.TouchEnabled or viewport.X >= 320
+    hazardGlyph.Visible = showGlyph and shownPrimaryId ~= nil
+        and HazardGlyphs.get(shownPrimaryId) ~= nil
+    cardConstraint.MinSize = Vector2.new(math.clamp(viewport.X - 16, 1, 280), 62)
+
     if UserInputService.TouchEnabled then
         local profile = UIResponsive.mobileProfile(viewport)
-        local twoActions = practiceButton.Visible and not practiceMode
+        local twoActions = practiceButton.Visible and nextButton.Visible and not practiceMode
         local layout = UIResponsive.mobileSpectatorActions(viewport, twoActions)
         card.Position = UDim2.fromScale(0.5, layout.bottomScale)
         card.Size = UDim2.new(layout.widthScale, 0, 0, layout.cardHeight)
@@ -286,42 +325,45 @@ applyResponsive = function()
             leftInset = 18 + glyphSize
         end
 
-        local rightReserve = profile.tinyHeight and 112 or 122
-        label.Position = UDim2.new(0, leftInset, 0, 7)
-        label.Size = UDim2.new(1, -(leftInset + rightReserve), 0.64, -4)
-        healthTrack.Size = UDim2.new(1, -(profile.tinyHeight and 124 or 136), 0.10, 0)
+        local rightReserve = (practiceButton.Visible or nextButton.Visible)
+            and layout.actionWidth + 18 or 12
+        label.Position = UDim2.fromOffset(leftInset, 9)
+        label.Size = UDim2.new(1, -(leftInset + rightReserve), 0, 20)
+        details.Position = UDim2.fromOffset(leftInset, 30)
+        details.Size = UDim2.new(1, -(leftInset + rightReserve), 0, 16)
+        healthTrack.Position = UDim2.fromOffset(leftInset, 52)
+        healthTrack.Size = UDim2.new(1, -(leftInset + rightReserve + 44), 0, 5)
+        healthValue.Position = UDim2.new(1, -(rightReserve + 39), 0, 46)
+        healthValue.Size = UDim2.fromOffset(35, 16)
     else
         hazardGlyphSecondary.Visible = shownSecondaryId ~= nil
             and HazardGlyphs.get(shownSecondaryId) ~= nil
-        local twoActions = practiceButton.Visible
+        local twoActions = practiceButton.Visible and nextButton.Visible
         card.Position = UDim2.fromScale(0.5, 0.88)
         card.Size = UDim2.fromScale(0.58, twoActions and 0.14 or 0.105)
         nextButton.Size = UDim2.new(0.28, 0, twoActions and 0.36 or 0.72, 0)
         nextButton.Position = UDim2.new(1, -8, twoActions and 0.74 or 0.5, 0)
-        practiceButton.Size = UDim2.new(0.28, 0, 0.36, 0)
-        practiceButton.Position = UDim2.new(1, -8, 0.29, 0)
+        practiceButton.Size = UDim2.new(0.28, 0, twoActions and 0.36 or 0.72, 0)
+        practiceButton.Position = UDim2.new(1, -8, twoActions and 0.29 or 0.5, 0)
 
         hazardGlyph.Size = UDim2.fromScale(0.15, 0.58)
         hazardGlyph.Position = UDim2.fromScale(
-            hazardGlyphSecondary.Visible and 0.10 or 0.13,
-            0.48
-        )
+            hazardGlyphSecondary.Visible and 0.10 or 0.13, 0.48)
         hazardGlyphSecondary.Size = UDim2.fromScale(0.13, 0.50)
         hazardGlyphSecondary.Position = UDim2.fromScale(0.23, 0.48)
 
-        local leftScale = hazardGlyphSecondary.Visible
-            and 0.31
+        local leftScale = hazardGlyphSecondary.Visible and 0.31
             or (hazardGlyph.Visible and 0.20 or 0)
-        label.Position = leftScale > 0
-            and UDim2.new(leftScale, 0, 0, 7)
-            or UDim2.fromOffset(12, 7)
-        label.Size = UDim2.new(
-            0.68 - leftScale,
-            leftScale > 0 and -6 or -14,
-            0.64,
-            -4
-        )
-        healthTrack.Size = UDim2.fromScale(0.62, 0.10)
+        local leftGap = leftScale > 0 and 4 or 12
+        local rightScale = (practiceButton.Visible or nextButton.Visible) and 0.68 or 1
+        label.Position = UDim2.new(leftScale, leftGap, 0, 8)
+        label.Size = UDim2.new(rightScale - leftScale, -(leftGap + 12), 0.32, 0)
+        details.Position = UDim2.new(leftScale, leftGap, 0.43, 0)
+        details.Size = UDim2.new(rightScale - leftScale, -(leftGap + 12), 0.26, 0)
+        healthTrack.Position = UDim2.new(leftScale, leftGap, 0.78, 0)
+        healthTrack.Size = UDim2.new(rightScale - leftScale, -(leftGap + 55), 0, 5)
+        healthValue.Position = UDim2.new(rightScale, -48, 0.78, -5)
+        healthValue.Size = UDim2.fromOffset(35, 16)
     end
 end
 
@@ -331,9 +373,21 @@ local function bindCamera()
         viewportConnection = nil
     end
 
+    if cameraModeConnection then
+        cameraModeConnection:Disconnect()
+        cameraModeConnection = nil
+    end
     local camera = workspace.CurrentCamera
     if camera then
         viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
+        cameraModeConnection = camera:GetPropertyChangedSignal("CameraType"):Connect(function()
+            -- A temporary cutscene can release the same CurrentCamera
+            -- without replacing it. Resume only once it becomes native.
+            if workspace.CurrentCamera == camera and roundActive and card.Visible
+                and not practiceMode and spectateIndex then
+                spectateIndex(false)
+            end
+        end)
     end
     applyResponsive()
     -- Roblox may replace CurrentCamera during streaming or a respawn.
@@ -357,16 +411,13 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 bindCamera()
 
 local function clearTargetHealth()
-    if targetHealthConnection then
-        targetHealthConnection:Disconnect()
-        targetHealthConnection = nil
-    end
-    if targetDiedConnection then
-        targetDiedConnection:Disconnect()
-        targetDiedConnection = nil
-    end
+    for _, connection in ipairs(targetConnections) do connection:Disconnect() end
+    table.clear(targetConnections)
+    recoveryPendingFor = nil
     observedHumanoid = nil
     refreshTargetHealth = nil
+    healthValue.Text = ""
+    showHealth(false)
     if targetHealthTween then
         targetHealthTween:Cancel()
         targetHealthTween = nil
@@ -374,7 +425,7 @@ local function clearTargetHealth()
     healthFill.Size = UDim2.fromScale(0, 1)
 end
 
-local function bindTargetHealth(humanoid)
+local function bindTargetHealth(humanoid, target)
     if observedHumanoid == humanoid then
         return
     end
@@ -383,12 +434,15 @@ local function bindTargetHealth(humanoid)
         return
     end
     observedHumanoid = humanoid
+    showHealth(true)
 
     local function update()
         if observedHumanoid ~= humanoid then return end
         local ratio = humanoid.MaxHealth > 0
             and math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
             or 0
+        local percent = ratio > 0 and math.max(1, math.floor(ratio * 100 + 0.5)) or 0
+        healthValue.Text = tostring(percent) .. "%"
         healthFill.BackgroundColor3 = ratio > 0.55
             and UITheme.Colors.Green
             or (ratio > 0.25 and UITheme.Colors.Gold or UITheme.Colors.Red)
@@ -411,20 +465,38 @@ local function bindTargetHealth(humanoid)
 
     refreshTargetHealth = update
     update()
-    targetHealthConnection = humanoid.HealthChanged:Connect(update)
-    targetDiedConnection = humanoid.Died:Connect(function()
-        task.delay(0.08, function()
-            -- An intervening RoundState may already have selected the successor.
-            -- Never advance twice because a stale death callback ran afterward.
-            if roundActive
-                and card.Visible
-                and observedHumanoid == humanoid
-                and spectateIndex
-            then
-                spectateIndex(true)
+    local function recover()
+        if recoveryPendingFor == humanoid or observedHumanoid ~= humanoid then return end
+        recoveryPendingFor = humanoid
+        task.defer(function()
+            if recoveryPendingFor ~= humanoid then return end
+            recoveryPendingFor = nil
+            if roundActive and card.Visible and not practiceMode
+                and observedHumanoid == humanoid and spectateIndex then
+                -- Reconcile the current survivor list rather than advance.
+                -- Death and streamed rig removal often fire together.
+                spectateIndex(false)
             end
         end)
+    end
+    local function watch(signal, callback)
+        table.insert(targetConnections, signal:Connect(callback))
+    end
+    watch(humanoid.HealthChanged, update)
+    watch(humanoid:GetPropertyChangedSignal("MaxHealth"), update)
+    watch(humanoid.Died, recover)
+    watch(target.Character.AncestryChanged, recover)
+    watch(target.Character.ChildRemoved, function(child)
+        if child == humanoid or child.Name == "HumanoidRootPart" then recover() end
     end)
+    if target.Player then
+        watch(target.Player:GetAttributeChangedSignal("RoundEliminated"), recover)
+        watch(target.Player:GetAttributeChangedSignal("RoundParticipant"), recover)
+        watch(target.Player.CharacterRemoving, recover)
+        watch(target.Player.AncestryChanged, recover)
+    else
+        watch(target.Character:GetAttributeChangedSignal("AISurvivorInRound"), recover)
+    end
 end
 
 local function localHumanoid()
@@ -432,64 +504,49 @@ local function localHumanoid()
     return character and character:FindFirstChildOfClass("Humanoid")
 end
 
-local function validPlayerTarget(other)
-    if other == player then return false end
-    if other:GetAttribute("RoundParticipant") ~= true then return false end
-    if other:GetAttribute("RoundEliminated") == true then return false end
-
-    local character = other.Character
-    local hum = character and character:FindFirstChildOfClass("Humanoid")
-    return hum ~= nil and hum.Health > 0
-end
-
-local function addBotTargets()
-    local folder = workspace:FindFirstChild("AISurvivors")
-    if not folder then
-        return
-    end
-
-    for _, model in ipairs(folder:GetChildren()) do
-        if model:IsA("Model") and model:GetAttribute("AISurvivor") == true then
-            local hum = model:FindFirstChildOfClass("Humanoid")
-            if hum and SpectatorTargetRules.isEligibleBot(
-                model:GetAttribute("AISurvivorInRound"),
-                hum.Health
-            ) then
-                table.insert(targets, {
-                    Character = model,
-                    DisplayName = hum.DisplayName ~= "" and hum.DisplayName or model.Name,
-                    IsBot = true,
-                    SortKey = math.max(
-                        0,
-                        math.floor(tonumber(model:GetAttribute("AISurvivorSlot")) or 0)
-                    ),
-                })
-            end
-        end
-    end
+local function loadedHumanoid(character)
+    if not character or not character:IsDescendantOf(workspace) then return nil end
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if hum and hum.Health > 0 and root and root:IsA("BasePart") then return hum end
+    return nil
 end
 
 local function rebuildTargets()
-    targets = {}
+    table.clear(targets)
     for _, other in ipairs(Players:GetPlayers()) do
-        if validPlayerTarget(other) then
-            table.insert(targets, {
-                Character = other.Character,
-                DisplayName = other.DisplayName,
-                IsBot = false,
-                SortKey = other.UserId,
-            })
+        if other ~= player and other.Parent == Players
+            and other:GetAttribute("RoundParticipant") == true
+            and other:GetAttribute("RoundEliminated") ~= true then
+            local character = other.Character
+            local hum = loadedHumanoid(character)
+            if hum then
+                targets[#targets + 1] = {
+                    Character = character, Humanoid = hum, Player = other,
+                    DisplayName = other.DisplayName, IsBot = false, SortKey = other.UserId,
+                }
+            end
         end
     end
 
-    addBotTargets()
-
-    table.sort(targets, function(a, b)
-        if a.IsBot ~= b.IsBot then
-            return a.IsBot ~= true
+    local folder = workspace:FindFirstChild("AISurvivors")
+    if folder then
+        for _, model in ipairs(folder:GetChildren()) do
+            if model:IsA("Model") and model:GetAttribute("AISurvivor") == true then
+                local hum = loadedHumanoid(model)
+                if hum and SpectatorTargetRules.isEligibleBot(
+                    model:GetAttribute("AISurvivorInRound"), hum.Health) then
+                    targets[#targets + 1] = {
+                        Character = model, Humanoid = hum,
+                        DisplayName = hum.DisplayName ~= "" and hum.DisplayName or model.Name,
+                        IsBot = true,
+                        SortKey = math.max(0, math.floor(tonumber(model:GetAttribute("AISurvivorSlot")) or 0)),
+                    }
+                end
+            end
         end
-        return (a.SortKey or 0) < (b.SortKey or 0)
-    end)
+    end
+    table.sort(targets, SpectatorTargetRules.orderedBefore)
 end
 
 restoreCamera = function()
@@ -572,68 +629,58 @@ local function roundSummary()
     return summary
 end
 
+local function showLines(title, summary)
+    label.Text = title
+    details.Text = summary
+end
+
+local function updateNextControl(visible)
+    if visible then
+        nextButton.Text = CoreLocalization.text(localeId, "SPECTATOR_NEXT_INDEX", targetIndex, #targets)
+    end
+    if nextButton.Visible ~= visible then
+        nextButton.Visible = visible
+        applyResponsive()
+    end
+end
+
 spectateIndex = function(advance)
     rebuildTargets()
 
     if #targets == 0 then
         targetIndex = 0
-        selectedCharacter = nil
-        local summary = roundSummary()
-        if player:GetAttribute("RoundParticipant") == true then
-            label.Text = CoreLocalization.text(localeId, "ELIMINATED_WAITING")
-        else
-            label.Text = CoreLocalization.text(localeId, "JOINING_WAITING")
-        end
-        if summary ~= "" then
-            label.Text ..= "\n" .. summary
-        end
-        nextButton.Visible = false
+        -- Keep the previous seat in memory if a rig is briefly unloaded.
+        showLines(CoreLocalization.text(localeId,
+            player:GetAttribute("RoundParticipant") == true and "ELIMINATED_WAITING" or "JOINING_WAITING"),
+            roundSummary())
+        updateNextControl(false)
         clearTargetHealth()
         restoreCamera()
         return
     end
 
-    -- Preserve the observed human/bot across list reordering and timer ticks.
     targetIndex = SpectatorTargetRules.resolveIndex(
-        targets,
-        selectedCharacter,
-        targetIndex,
-        advance == true
-    )
+        targets, selectedCharacter, targetIndex, advance == true, selectedTarget)
     local target = targets[targetIndex]
-    local character = target.Character
-    local hum = character and character:FindFirstChildOfClass("Humanoid")
-    if not hum then
-        return
-    end
-    selectedCharacter = character
+    local hum = target.Humanoid
+    selectedCharacter, selectedTarget = target.Character, target
 
     local camera = workspace.CurrentCamera
-    -- Scriptable belongs to cutscenes/replays. Do not steal it once per
-    -- RoundState packet, even if the spectator card remains visible.
-    if camera and camera.CameraType ~= Enum.CameraType.Scriptable then
-        if camera.CameraType ~= Enum.CameraType.Custom
-            or camera.CameraSubject ~= hum then
-            camera.CameraType = Enum.CameraType.Custom
+    -- The cutscene or any non-native camera owns its own subject. Also
+    -- leave a foreign Custom subject alone instead of fighting it at 1 Hz.
+    if camera and camera.CameraType == Enum.CameraType.Custom then
+        local subject = camera.CameraSubject
+        if subject ~= hum and SpectatorTargetRules.mayAssignSubject(subject, hum, localHumanoid(),
+            camera == ownedCamera and ownedSubject or nil) then
             camera.CameraSubject = hum
+            ownedCamera, ownedSubject = camera, hum
         end
-        ownedCamera, ownedSubject = camera, hum
     end
 
-    local summary = roundSummary()
-    local displayName = tostring(
-        target.DisplayName or CoreLocalization.text(localeId, "SURVIVOR_LABEL")
-    )
-    if player:GetAttribute("RoundParticipant") == true then
-        label.Text = CoreLocalization.text(localeId, "SPECTATING", displayName)
-    else
-        label.Text = CoreLocalization.text(localeId, "JOINING_NEXT", displayName)
-    end
-    if summary ~= "" then
-        label.Text ..= "\n" .. summary
-    end
-    nextButton.Visible = #targets > 1
-    bindTargetHealth(hum)
+    local displayName = tostring(target.DisplayName or CoreLocalization.text(localeId, "SURVIVOR_LABEL"))
+    showLines(displayName, roundSummary())
+    updateNextControl(#targets > 1)
+    bindTargetHealth(hum, target)
 end
 
 local function refresh()
@@ -685,19 +732,13 @@ local function refresh()
             end
         end
         if practiceMode then
-            nextButton.Visible = false
-            healthTrack.Visible = false
+            updateNextControl(false)
             clearTargetHealth()
             restoreCamera()
             local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
-            label.Text = CoreLocalization.text(localeId,
-                uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING")
-            local summary = roundSummary()
-            if summary ~= "" then
-                label.Text ..= "\n" .. summary
-            end
+            showLines(CoreLocalization.text(localeId,
+                uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING"), roundSummary())
         else
-            healthTrack.Visible = true
             spectateIndex(false)
         end
     else
@@ -705,7 +746,8 @@ local function refresh()
         practiceButton.Visible = false
         card.Visible = false
         targetIndex = 0
-        selectedCharacter = nil
+        selectedCharacter, selectedTarget = nil, nil
+        updateNextControl(false)
         clearTargetHealth()
         restoreCamera()
     end
@@ -731,7 +773,7 @@ practiceButton.Activated:Connect(function()
 end)
 
 nextButton.Activated:Connect(function()
-    if practiceMode then return end
+    if practiceMode or not roundActive or not card.Visible or not nextButton.Visible then return end
     spectateIndex(true)
 end)
 
