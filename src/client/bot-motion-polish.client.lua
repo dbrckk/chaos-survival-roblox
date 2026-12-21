@@ -2,6 +2,7 @@
 -- Cosmetic floor traces are rate-limited and disabled on Low/ReduceMotion.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local BotRules = require(ReplicatedStorage.Shared.BotMotionPresentationRules)
@@ -20,7 +21,8 @@ local lastGlobalCueAt = -math.huge
 local lastSampleAt = os.clock()
 
 local function tier()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    return VfxQuality.deviceTier(
+        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
 end
 
 local function disposeBot(model)
@@ -85,6 +87,7 @@ local function watch(model)
         index = index,
         lastSpeed = 0,
         lastVelocity = root.AssemblyLinearVelocity,
+        sampledGround = false,
         lastCueAt = -math.huge,
         cueKind = nil,
         cueUntil = 0,
@@ -154,8 +157,9 @@ end)
 
 task.spawn(function()
     while true do
+        local scheduled = tier()
+        task.wait(scheduled.DecorUpdateInterval or math.max(1 / 30, scheduled.UpdateInterval))
         local q = tier()
-        task.wait(q.DecorUpdateInterval or math.max(1 / 30, q.UpdateInterval))
         local now = os.clock()
         local sampleGap = now - lastSampleAt
         local dt = math.clamp(sampleGap, 1 / 120, 0.25)
@@ -192,6 +196,7 @@ task.spawn(function()
                 -- false launch/skid if this Humanoid is reused after reset.
                 state.lastVelocity = state.root.AssemblyLinearVelocity
                 state.lastSpeed = 0
+                state.sampledGround = false
                 state.cueKind = nil
                 state.cueUntil = 0
                 continue
@@ -201,6 +206,9 @@ task.spawn(function()
             local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
             local previousVelocity = state.lastVelocity
             state.lastVelocity = velocity
+            local grounded = state.humanoid.FloorMaterial ~= Enum.Material.Air
+            local settled = grounded and state.sampledGround and continuousSample
+            state.sampledGround = grounded and continuousSample
             if not continuousSample then
                 -- Reset cached motion immediately. Keep the existing
                 -- server-owned bot Trail and its original native animation.
@@ -276,8 +284,7 @@ task.spawn(function()
                 )
                 local visible = onScreen and BotRules.trailVisible(
                     q.Name, reduceMotion, phase,
-                    state.humanoid.FloorMaterial ~= Enum.Material.Air,
-                    ratio, distance, trail.Enabled
+                    grounded, ratio, distance, trail.Enabled
                 )
                 if trail.Enabled ~= visible then trail.Enabled = visible end
                 local lifetime = (0.09 + (state.index % 3) * 0.024)
@@ -291,15 +298,14 @@ task.spawn(function()
                 end
             end
 
-            if continuousSample and emissions < botProfile.MaxPerScan
+            if settled and emissions < botProfile.MaxPerScan
                 and now - lastGlobalCueAt >= 0.55
                 and now - state.lastCueAt >= botProfile.Cooldown
                 and viewerPosition ~= nil and onScreen
             then
                 local cue, strength = BotRules.cue(
                     velocity, previousVelocity, dt,
-                    state.humanoid.FloorMaterial ~= Enum.Material.Air,
-                    q.Name, reduceMotion, phase, distance
+                    settled, q.Name, reduceMotion, phase, distance
                 )
                 if cue then
                     local effect = GroundFx.emit(state.root, cue, strength, q.Name)

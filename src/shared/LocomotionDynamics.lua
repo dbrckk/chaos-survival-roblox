@@ -119,25 +119,39 @@ function LocomotionDynamics.verifiedLandingSpeed(
     return math.clamp(speed, 0, 180)
 end
 
--- A very short, damped landing-response silhouette. This is an
--- additive joint pose only: no camera offset, Humanoid force or Animator
--- track. The second value counterbalances the first, avoiding a hard snap
--- from an instant squat to the standing pose. Values remain normalized.
+-- Three authored stages, not a continuous wobble: settle into the
+-- contact, unload once, then return to the native running pose.
+local function smooth(t)
+    local x = math.clamp(t, 0, 1)
+    return x * x * (3 - 2 * x)
+end
+
 function LocomotionDynamics.landingRecovery(strength, elapsed)
     local intensity = tonumber(strength)
     local t = tonumber(elapsed)
     if type(intensity) ~= "number" or intensity ~= intensity
         or math.abs(intensity) == math.huge
         or type(t) ~= "number" or t ~= t
-        or math.abs(t) == math.huge then
+        or math.abs(t) == math.huge or t < 0 or t >= 0.36 then
         return 0, 0
     end
     intensity = math.clamp(intensity, 0, 1)
-    t = math.clamp(t, 0, 1)
-    local oscillation = math.sin(t * 15 + 0.45)
-    local damping = math.exp(-7.8 * t) * intensity
-    return math.max(0, oscillation) * damping,
-        math.max(0, -oscillation) * damping
+    if t < 0.075 then
+        return (0.32 + 0.68 * smooth(t / 0.075)) * intensity, 0
+    elseif t < 0.21 then
+        return (1 - smooth((t - 0.075) / 0.135)) * intensity, 0
+    end
+    local rise = smooth((t - 0.21) / 0.05)
+    local settle = 1 - smooth((t - 0.26) / 0.10)
+    return 0, 0.31 * intensity * rise * settle
+end
+
+-- Release the sprint overlay from the current input before the native
+-- animation stops. Grounded side speed is not a request to run or turn.
+function LocomotionDynamics.driveWeight(alignment, speed, input, grounded)
+    if not grounded or input ~= true then return 0 end
+    local pull = math.clamp((alignment - 0.10) / 0.70, 0, 1)
+    return pull * math.clamp((speed - 2.5) / 14.5, 0, 1)
 end
 
 -- Match server-owned participation: spectators, late joiners and eliminated

@@ -13,11 +13,19 @@ function BodyMotionRules.joints(character, rigType)
     if rigType == Enum.HumanoidRigType.R15 then
         local lower = character:FindFirstChild("LowerTorso")
         local upper = character:FindFirstChild("UpperTorso")
+        local leftLowerLeg = character:FindFirstChild("LeftLowerLeg")
+        local rightLowerLeg = character:FindFirstChild("RightLowerLeg")
+        local leftUpperLeg = character:FindFirstChild("LeftUpperLeg")
+        local rightUpperLeg = character:FindFirstChild("RightUpperLeg")
         return {
             waist = existingMotor(upper, "Waist"),
             rootJoint = existingMotor(lower, "Root"),
             leftHip = existingMotor(lower, "LeftHip"),
             rightHip = existingMotor(lower, "RightHip"),
+            leftKnee = existingMotor(leftLowerLeg, "LeftKnee")
+                or existingMotor(leftUpperLeg, "LeftKnee"),
+            rightKnee = existingMotor(rightLowerLeg, "RightKnee")
+                or existingMotor(rightUpperLeg, "RightKnee"),
             leftShoulder = existingMotor(upper, "LeftShoulder"),
             rightShoulder = existingMotor(upper, "RightShoulder"),
         }
@@ -42,7 +50,7 @@ end
 -- returns a compact, deterministic ordered list for C0 snapshots/restores.
 local JOINT_ORDER = {
     "waist", "rootJoint", "leftHip", "rightHip",
-    "leftShoulder", "rightShoulder",
+    "leftShoulder", "rightShoulder", "leftKnee", "rightKnee",
 }
 
 function BodyMotionRules.activeJoints(joints)
@@ -154,6 +162,15 @@ end
 
 function BodyMotionRules.motionScale(reduceMotion)
     return reduceMotion == true and 0.18 or 1
+end
+
+-- Offsets are authored in the parent body axes, not the axes of C0.
+-- In particular, the rotated native R6 RootJoint must compress vertically
+-- rather than shifting the whole mesh sideways/forward on a hard landing.
+function BodyMotionRules.motorTarget(original, offset)
+    if offset == CFrame.identity then return original end
+    return CFrame.new(original.Position + offset.Position)
+        * offset.Rotation * original.Rotation
 end
 
 return BodyMotionRules

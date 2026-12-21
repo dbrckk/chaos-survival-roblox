@@ -1225,19 +1225,24 @@ function AISurvivorRules.platformAvailable(
     return shutterPhase == nil or shutterPhase == "Idle"
 end
 
-function AISurvivorRules.locomotionAnimation(speed, airborne, gaitScale)
-    local safeSpeed = math.max(0, tonumber(speed) or 0)
-    local gait = math.clamp(tonumber(gaitScale) or 1, 0.80, 1.20)
+function AISurvivorRules.locomotionAnimation(speed, airborne, gaitScale, previous)
+    local safeSpeed = tonumber(speed) or 0
+    if safeSpeed ~= safeSpeed or math.abs(safeSpeed) == math.huge then safeSpeed = 0 end
+    safeSpeed = math.clamp(safeSpeed, 0, 90)
+    local gait = tonumber(gaitScale) or 1
+    if gait ~= gait or math.abs(gait) == math.huge then gait = 1 end
+    gait = 1 + (math.clamp(gait, 0.80, 1.20) - 1) * 0.55
 
     if airborne == true then
         return "fall", 1
-    elseif safeSpeed <= 0.75 then
+    elseif safeSpeed <= 0.72 or (previous == "idle" and safeSpeed < 1.15) then
         return "idle", 1
-    elseif safeSpeed < 12.5 then
-        return "walk", math.clamp((safeSpeed / 10) * gait, 0.70, 1.25)
+    elseif (previous == "run" and safeSpeed >= 11.6) or safeSpeed >= 13.2 then
+        return "run", math.clamp(safeSpeed / 16 * gait, 0.23, 1.8)
     end
-
-    return "run", math.clamp((safeSpeed / 16) * gait, 0.78, 1.32)
+    -- A bot barely moving takes a slow step, and an accelerated one
+    -- does not keep jogging in place at a fixed walk-cycle rate.
+    return "walk", math.clamp(safeSpeed / 10 * gait, 0.23, 1.8)
 end
 
 function AISurvivorRules.animationPlaybackScale(kind, locomotionSpeed, gaitScale)
