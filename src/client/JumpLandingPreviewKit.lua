@@ -36,6 +36,7 @@ function JumpLandingPreviewKit.new(player)
     local nextSampleAt = 0
     local targetPart = nil
     local showing = false
+    local lastSurfaceStatus = nil
 
     -- Reuse one collision query rather than allocating RaycastParams and
     -- filter arrays ten times per second while the player is descending.
@@ -75,14 +76,20 @@ function JumpLandingPreviewKit.new(player)
         if not showing and not targetPart then return end
         showing = false
         targetPart = nil
+        lastSurfaceStatus = nil
         for _, part in ipairs(pieces) do
             part.Transparency = 1
         end
     end
 
     local function validSurface(hit)
-        return hit ~= nil and hit.Normal.Y >= 0.84
-            and Rules.surfaceStatus(hit.Instance) ~= "Unavailable"
+        if not hit or hit.Normal.Y < 0.84
+            or Rules.surfaceStatus(hit.Instance) == "Unavailable" then return false end
+        local part = hit.Instance
+        -- Rays see the whole arena, including solid scenery that would
+        -- otherwise mask a lower platform. Do not mark the scenery itself.
+        return part == observedBase or part:IsDescendantOf(observedPlatforms)
+            or (observedHelix ~= nil and part:IsDescendantOf(observedHelix))
     end
 
     -- Inspect only currently tracked authoritative impact warnings and
@@ -125,7 +132,7 @@ function JumpLandingPreviewKit.new(player)
         return hazards
     end
 
-    local function update(phase, root, humanoid)
+    local function update(phase, root, humanoid, lunarActive, expectedArena)
         if not root or not root.Parent or not humanoid
             or not Rules.eligible(
                 phase,
@@ -144,7 +151,7 @@ function JumpLandingPreviewKit.new(player)
         -- Collision and collapse can change between samples. Never leave a
         -- visible marker on a deck that has disappeared in the meantime.
         if targetPart and (not targetPart.Parent
-            or Rules.surfaceStatus(targetPart) == "Unavailable") then
+            or Rules.surfaceStatus(targetPart) ~= lastSurfaceStatus) then
             hide()
         end
 
@@ -157,7 +164,8 @@ function JumpLandingPreviewKit.new(player)
         local base = arena and arena:FindFirstChild("Base")
         local platforms = arena and arena:FindFirstChild("Platforms")
         local helix = arena and arena:FindFirstChild("HelixCircuit")
-        if not base or not platforms then
+        if not base or not platforms or expectedArena == nil
+            or arena:GetAttribute("VariantId") ~= expectedArena then
             hide()
             return
         end
@@ -168,9 +176,18 @@ function JumpLandingPreviewKit.new(player)
             observedBase = base
             observedPlatforms = platforms
             observedHelix = helix
-            rayParams.FilterDescendantsInstances = helix
-                and {base, platforms, helix} or {base, platforms}
+            rayParams.FilterDescendantsInstances = {arena}
         end
+
+        local worldGravity = workspace.Gravity
+        local force = root:FindFirstChild("MoonGravityForce")
+        local applied = force and force:IsA("VectorForce") and force.Enabled
+            and force.RelativeTo == Enum.ActuatorRelativeTo.World
+            and force.Attachment0 ~= nil and force.Attachment0.Parent == root
+        local gravity = Rules.effectiveGravity(worldGravity, lunarActive or applied == true, root.AssemblyMass,
+            applied and force.Force.Y or nil)
+        if not gravity then hide() return end
+        local goal = applied and force:GetAttribute("MoonGravityTideGoal") or nil
 
         local origin = root.Position + Vector3.new(0, 0.25, 0)
         local velocity = root.AssemblyLinearVelocity
@@ -196,7 +213,7 @@ function JumpLandingPreviewKit.new(player)
             )
             if validSurface(candidate) then
                 local contactTime = Rules.timeToSurface(
-                    velocity.Y, workspace.Gravity, footY - candidate.Position.Y
+                    velocity.Y, gravity, footY - candidate.Position.Y
                 )
                 if Rules.probeMatches(probeTime, contactTime) then
                     local errorSeconds = math.abs(probeTime - contactTime)
@@ -232,8 +249,14 @@ function JumpLandingPreviewKit.new(player)
             return
         end
 
-        local margin = Rules.edgeMargin(hit.Instance, hit.Position)
-        if not margin or margin < 0 then
+        local drop = footY - hit.Position.Y
+        local confirmedTime = Rules.timeToSurface(velocity.Y, gravity, drop)
+        local tideTime = type(goal) == "number"
+            and Rules.timeToSurface(velocity.Y, math.min(goal, worldGravity), drop) or nil
+        local margin = Rules.confirmContact(bestTime, confirmedTime, tideTime,
+            horizontalVelocity.Magnitude, Rules.edgeMargin(hit.Instance, hit.Position),
+            goal ~= nil)
+        if not margin then
             hide()
             return
         end
@@ -242,8 +265,8 @@ function JumpLandingPreviewKit.new(player)
         showing = true
         local caution = margin < 1.75
         local projectedRoot = hit.Position + Vector3.new(0, footOffset, 0)
-        local warning = Rules.surfaceStatus(hit.Instance) == "Warning"
-            or Rules.hazardAt(
+        lastSurfaceStatus = Rules.surfaceStatus(hit.Instance)
+        local warning = lastSurfaceStatus == "Warning" or Rules.hazardAt(
                 projectedRoot, hit.Instance, landingHazards(arena)
             )
         -- Danger is communicated in both colour and silhouette. The

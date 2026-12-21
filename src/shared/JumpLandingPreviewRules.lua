@@ -134,6 +134,17 @@ function JumpLandingPreviewRules.eligible(
         and finite(verticalSpeed) and verticalSpeed < -3
 end
 
+-- A server-owned upward VectorForce offsets world gravity only for the
+-- active avatar. Missing or incomplete lunar physics means no reticle,
+-- rather than a confident prediction with the default world gravity.
+function JumpLandingPreviewRules.effectiveGravity(worldGravity, lunarActive, mass, upwardForce)
+    if not finite(worldGravity) or worldGravity <= 0 then return nil end
+    if not lunarActive then return worldGravity end
+    if not finite(mass) or mass <= 0 or not finite(upwardForce) or upwardForce < 0 then return nil end
+    local actual = worldGravity - upwardForce / mass
+    return actual > 0 and actual or nil
+end
+
 function JumpLandingPreviewRules.timeToSurface(verticalSpeed, gravity, drop)
     if not finite(verticalSpeed) or not finite(gravity)
         or not finite(drop) or gravity <= 0 or drop < 0
@@ -146,11 +157,36 @@ function JumpLandingPreviewRules.timeToSurface(verticalSpeed, gravity, drop)
     -- Horizontal velocity is sampled locally; a distant airborne player
     -- does not get an unreliable or misleading long-horizon path.
     local discriminant = verticalSpeed * verticalSpeed + 2 * gravity * drop
-    local t = (verticalSpeed + math.sqrt(discriminant)) / gravity
+    -- Rationalized positive root avoids cancellation between the two
+    -- near-identical terms on very shallow contacts or lighter gravity.
+    local t = (2 * drop) / (math.sqrt(discriminant) - verticalSpeed)
     if t < 0 or t > JumpLandingPreviewRules.MaxPredictionSeconds then
         return nil
     end
     return t
+end
+
+-- Confirm the final collision ray is close to the same contact time,
+-- then bound horizontal drift between current and announced target gravity.
+-- At a moving tide, hide if that interval can cross the edge; no extra rays.
+function JumpLandingPreviewRules.confirmContact(
+    projectedTime, finalTime, tideTime, horizontalSpeed, margin, tideActive
+)
+    if not finite(projectedTime) or not finite(finalTime)
+        or not finite(horizontalSpeed) or horizontalSpeed < 0
+        or not finite(margin) or margin < 0 then
+        return nil
+    end
+    local correction = math.abs(finalTime - projectedTime)
+    if correction > 0.06 or correction * horizontalSpeed > 0.65 then return nil end
+
+    local drift = correction * horizontalSpeed
+    if tideActive then
+        if not finite(tideTime) then return nil end
+        drift += math.abs(tideTime - finalTime) * horizontalSpeed
+        if drift > 1.15 or margin <= drift + 0.15 then return nil end
+    end
+    return margin - drift
 end
 
 -- Select the first imminent collision surface, not the later base

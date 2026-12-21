@@ -329,6 +329,16 @@ describe("Movement assist rules", function()
         expect(Rules.timeToSurface(-20, 196.2, -1)).toBe(nil)
         expect(Rules.timeToSurface(0 / 0, 196.2, 3)).toBe(nil)
 
+        local moon = Rules.effectiveGravity(196.2, true, 80, 80 * (196.2 - 55))
+        expect(moon ~= nil and math.abs(moon - 55) < 0.001).toBe(true)
+        expect(Rules.effectiveGravity(196.2, false, nil, nil)).toBe(196.2)
+        expect(Rules.effectiveGravity(196.2, true, 80, nil)).toBe(nil)
+        expect(Rules.effectiveGravity(196.2, true, 0, 100)).toBe(nil)
+        expect(Rules.timeToSurface(-20, moon, 3) > time).toBe(true)
+        expect(Rules.confirmContact(0.20, 0.26, nil, 22, 2, false)).toBe(nil)
+        expect(Rules.confirmContact(0.20, 0.20, 0.23, 18, 0.4, true)).toBe(nil)
+        expect(Rules.confirmContact(0.20, 0.20, 0.23, 18, 2, true) > 1).toBe(true)
+
         -- The old straight-down-only ray could not preview a valid higher
         -- destination whenever the avatar passed over empty lower ground.
         -- Near/mid/late projections accept a physically timed target but

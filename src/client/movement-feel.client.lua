@@ -43,6 +43,7 @@ local accelerationKick = 0
 local speedFovOffset = 0
 local speedSurgeActive = false
 local lowGravityActive = false
+local currentArenaId = nil
 local tornadoModel = nil
 local presentationKick = 0
 local presentationKickTarget = 0
@@ -423,6 +424,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
     speedSurgeActive = surge
     lowGravityActive = lowGravity
+    currentArenaId = type(state.arenaId) == "string" and state.arenaId or nil
     previousPhase = phase
     lastFinalRush = finalRush
     lastOverdrive = overdrive
@@ -473,7 +475,7 @@ RunService:BindToRenderStep(
 
         -- One existing render owner performs a bounded 10Hz collision
         -- sample while descending. All other frames only check state.
-        landingPreview.update(previousPhase, root, humanoid)
+        landingPreview.update(previousPhase, root, humanoid, lowGravityActive, currentArenaId)
         local nowSample = os.clock()
         local verticalSpeed = root.AssemblyLinearVelocity.Y
         local inFreefall = humanoid:GetState() == Enum.HumanoidStateType.Freefall
@@ -559,9 +561,8 @@ RunService:BindToRenderStep(
         shakeClock += dt * (18 + impactKick * 10)
 
         local surgeWave = speedSurgeActive and math.sin(shakeClock * 0.92) * 0.006 * math.clamp(speed / 24, 0, 1) or 0
-        local lowGravityDrift = lowGravityActive and not grounded
-            and math.sin(shakeClock * 0.28) * 0.010 * precisionFactor
-            or 0
+        -- Lunar suspension already comes from the actual jump. Keep the
+        -- contact bracket readable without adding an artificial camera bob.
         local tornadoRoll = 0
         local tornadoLift = 0
         if tornadoModel and tornadoModel.Parent then
@@ -580,7 +581,7 @@ RunService:BindToRenderStep(
         end
 
         local walkWave = math.sin(shakeClock * 0.62) * 0.010 * bob + surgeWave
-        local walkLift = math.abs(math.cos(shakeClock * 0.62)) * 0.015 * bob + lowGravityDrift + tornadoLift
+        local walkLift = math.abs(math.cos(shakeClock * 0.62)) * 0.015 * bob + tornadoLift
 
         local pitch =
             (landingKick * 0.026)
