@@ -1,3 +1,7 @@
+## Priorité des alertes en manche
+
+Sur PC comme sur mobile, le bandeau privilégie une action possible maintenant. Une onde de choc en préparation ne masque plus la sortie de la zone de vent ou la montée face à la lave. Le bandeau « Monte » laisse visible le repère du palier vérifié, mais un danger incompatible le masque toujours. La flèche de saut n’apparaît que dans la vraie fenêtre ; un joueur gelé ne reçoit pas l’ordre de sauter. Les dangers chronométrés affichent une jauge discrète calée sur l’horloge serveur, masquée en mouvement réduit. Aucun changement de dégâts, de délai ou de trajectoire.
+
 ## Dash : réception et recharge
 
 Un appui pendant la descente peut être retenu pendant 150 ms. Le bouton affiche « Armé » ; le dash ne part qu’à la réception et uniquement si le serveur confirme l’action. Aucun dash aérien ni recharge contournée. La jauge se remplit sur la durée réelle, y compris les 0,85 s après une charge de relais. Le violet identifie cette réserve ; en mouvement réduit, les facettes restent fixes et s’effacent sans expansion.

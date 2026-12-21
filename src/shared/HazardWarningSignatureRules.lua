@@ -161,13 +161,18 @@ end
 -- not on warning creation, or an early jump would be mistimed.
 HazardWarningSignatureRules.JumpNowWindow = 0.42
 
+function HazardWarningSignatureRules.jumpActionWindow(remaining)
+    return type(remaining) == "number" and remaining > 0
+        and remaining <= HazardWarningSignatureRules.JumpNowWindow
+end
+
 function HazardWarningSignatureRules.jumpPrompt(secondsRemaining, localeId, localization)
     local remaining = tonumber(secondsRemaining)
     if not remaining or remaining ~= remaining
         or math.abs(remaining) == math.huge or remaining <= 0 then
         return nil
     end
-    local key = remaining <= HazardWarningSignatureRules.JumpNowWindow
+    local key = HazardWarningSignatureRules.jumpActionWindow(remaining)
         and "JUMP_SHOCK_NOW" or "JUMP_SHOCK_READY"
     if localization and type(localization.text) == "function" then
         return localization.text(localeId, key)
@@ -191,7 +196,7 @@ function HazardWarningSignatureRules.mobileActionCue(
     local escape = finite(escapeClearance) and escapeClearance <= 5
         and finite(escapeRemaining) and escapeRemaining > 0
     local shock = finite(shockRemaining) and shockRemaining > 0
-    if shock and shockRemaining <= HazardWarningSignatureRules.JumpNowWindow
+    if HazardWarningSignatureRules.jumpActionWindow(shockRemaining)
         and (not escape or escapeRemaining > shockRemaining + 0.06) then
         return "shock"
     end
@@ -213,6 +218,16 @@ function HazardWarningSignatureRules.displayTenths(remaining)
     return math.ceil(remaining * 10)
 end
 
+-- Derive the visual rail from the same authoritative countdown, not
+-- from the time when the local player first noticed the danger.
+function HazardWarningSignatureRules.clockProgress(tenths, duration)
+    if type(tenths) ~= "number" or type(duration) ~= "number"
+        or not (tenths > 0 and tenths < math.huge and duration > 0 and duration < math.huge) then
+        return nil
+    end
+    return math.clamp((tenths / 10) / duration, 0, 1)
+end
+
 -- An arena-wide pulse affects the entire active roster, not just
 -- avatars under the low decorative cylinder. Keep it as a faint wash:
 -- a growing opaque floor falsely reads as a spatial danger boundary.
@@ -229,6 +244,27 @@ function HazardWarningSignatureRules.pulseCue(cueMode, freezeRemaining, frozen)
     if frozen == true then return "frozen" end
     if finitePositive(freezeRemaining, 0.021) then return "freeze" end
     return nil
+end
+
+-- Anticipation gives way to movement that can help the player now.
+-- "Jump!" still takes precedence once it is truly actionable; a frozen
+-- player never receives that command. No artificial deadline for lava.
+function HazardWarningSignatureRules.foregroundCue(
+    clearance, strikeRemaining, shockRemaining, localSweep,
+    freezeRemaining, frozen, lavaMode, windExposed
+)
+    local mode = HazardWarningSignatureRules.mobileActionCue(
+        clearance, strikeRemaining, not frozen and shockRemaining or nil, localSweep)
+    if mode == "escape" then return mode end
+    if mode == "shock" and HazardWarningSignatureRules.jumpActionWindow(shockRemaining) then
+        return mode
+    end
+    if lavaMode == "urgent" then return "lava" end
+    if mode == "harbor" then return mode end
+    if frozen == true then return "frozen" end
+    if windExposed == true then return "tornado" end
+    if lavaMode == "climb" then return "lava" end
+    return HazardWarningSignatureRules.pulseCue(mode, freezeRemaining, false)
 end
 
 -- On touch, many translucent escape chevrons obscure moving hazards and
