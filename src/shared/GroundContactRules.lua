@@ -64,6 +64,16 @@ local function finite(value)
         and value > -math.huge and value < math.huge
 end
 
+-- Local contacts use the existing verified downward speed, not the
+-- time spent floating. Remote rigs still use the conservative airtime path.
+function GroundContactRules.localImpact(fallSpeed, tier)
+    local threshold = tier == "Low" and 34 or 24
+    if not finite(fallSpeed) or fallSpeed < threshold or fallSpeed > 180 then
+        return nil
+    end
+    return math.clamp((fallSpeed - 24) / 58, 0.22, 1), fallSpeed >= 55
+end
+
 -- A quiet, short, deliberately non-repeating takeoff signature. The
 -- default Roblox avatar already has a Jump sound, so this is a
 -- material-independent accent, NOT a second full-volume jump track.

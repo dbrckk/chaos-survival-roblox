@@ -7,6 +7,8 @@ local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local LandingImprintKit = require(script.Parent.LandingImprintKit)
 local LandingSurfaceResolver = require(script.Parent.LandingSurfaceResolver)
 local RigRegistry = require(script.Parent.CharacterReactionRigRegistry)
+local LandingContactSignal = require(script.Parent.LandingContactSignal)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local localPlayer = Players.LocalPlayer
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
@@ -87,7 +89,7 @@ local function sampleSurface(root, humanoid)
     return hit, arena
 end
 
-local function emitLanding(model, root, airtime)
+local function emitLanding(model, root, airtime, fallSpeed)
     if not root or not root:IsA("BasePart") or root.Parent ~= model
         or model:FindFirstChild("HumanoidRootPart") ~= root then
         return
@@ -111,8 +113,14 @@ local function emitLanding(model, root, airtime)
     local localCharacter = model == localPlayer.Character
     local count = GroundContactRules.pieceBudget(
         quality.Name, reduced, finalRush, localCharacter)
-    if count == 0 or airtime < GroundContactRules.minAirtime(quality.Name) then
-        return
+    if count == 0 then return end
+    local strength, heavy
+    if localCharacter then
+        strength, heavy = GroundContactRules.localImpact(fallSpeed, quality.Name)
+        if not strength or humanoid.FloorMaterial == Enum.Material.Air then return end
+    else
+        if not airtime or airtime < GroundContactRules.minAirtime(quality.Name) then return end
+        strength = math.clamp((airtime - 0.28) / 1.15, 0.18, 1)
     end
     local observer = observerPosition()
     if not observer or (observer - root.Position).Magnitude
@@ -124,9 +132,12 @@ local function emitLanding(model, root, airtime)
     if not GroundContactRules.cooldownReady(now, lastContact[model]) then
         return
     end
-    if countActive() + count > GroundContactRules.concurrentLimit(quality.Name) then
-        return
-    end
+    -- Keep the local player's feedback available even if all seven
+    -- other entrants land together. Never raise the scene-wide cap.
+    local limit = GroundContactRules.concurrentLimit(quality.Name)
+    local reserve = localCharacter and 0
+        or GroundContactRules.pieceBudget(quality.Name, reduced, finalRush, true)
+    if countActive() + count > limit - reserve then return end
 
     local hit, arena = sampleSurface(root, humanoid)
     if not hit then return end
@@ -137,28 +148,38 @@ local function emitLanding(model, root, airtime)
     local style = material == Enum.Material.CeramicTiles and "Ceramic"
         or GroundContactRules.materialStyle(material)
 
-    local strength = math.clamp((airtime - 0.28) / 1.15, 0.18, 1)
     if reduced then strength *= 0.45 end
 
     local lift = (style == "Timber" or style == "Mechanical") and 0.17 or 0.12
-    local tint = color:Lerp(Color3.new(1, 1, 1), lift)
+    local tint = color:Lerp(Color3.new(1, 1, 1),
+        (heavy and not reduced) and lift + 0.14 or lift)
     local contactFrame = surfaceFrame(hit.Position + hit.Normal * offset,
         hit.Normal, style == "Timber" and grain or nil)
     local pieces = LandingImprintKit.build(
         folder, contactFrame, tint, style, material,
-        count, strength, reduced, fit
+        count, strength, reduced, fit, heavy
     )
     for _, piece in ipairs(pieces) do
         registerPart(piece)
     end
 end
 
+LandingContactSignal.event:Connect(function(model, root, fallSpeed, roundNumber, timestamp)
+    local age = os.clock() - timestamp
+    if model ~= localPlayer.Character or roundNumber ~= lastRoundNumber
+        or age < 0 or age > 0.12 then return end
+    local camera = workspace.CurrentCamera
+    local subject = camera and camera.CameraSubject
+    if not subject or camera.CameraType == Enum.CameraType.Scriptable
+        or not subject:IsDescendantOf(model) then return end
+    emitLanding(model, root, nil, fallSpeed)
+end)
+
 local registry = RigRegistry.new(function(model, root, state, entry)
+    if model == localPlayer.Character then return end
     if state == Enum.HumanoidStateType.Freefall then
         entry.airborneAt = currentPhase == "round"
             and (entry.airborneAt or os.clock()) or nil
-    elseif state == Enum.HumanoidStateType.Dead then
-        entry.airborneAt = nil
     elseif state == Enum.HumanoidStateType.Landed
         or state == Enum.HumanoidStateType.Running
         or state == Enum.HumanoidStateType.RunningNoPhysics then
@@ -166,15 +187,17 @@ local registry = RigRegistry.new(function(model, root, state, entry)
         entry.airborneAt = nil
         if started and currentPhase == "round" then
             local airtime = os.clock() - started
-            if airtime >= 0.34 then emitLanding(model, root, airtime) end
+            if airtime >= 0.34 and airtime <= 8 then emitLanding(model, root, airtime) end
         end
+    else
+        entry.airborneAt = nil
     end
 end)
 local function watchModel(model)
     registry.watch(model)
 end
 local function watchPlayer(player)
-    if playerConnections[player] then return end
+    if player == localPlayer or playerConnections[player] then return end
     local connections = {}
     playerConnections[player] = connections
     connections[#connections + 1] = player.CharacterAdded:Connect(function(model)
@@ -232,7 +255,7 @@ workspace.ChildRemoved:Connect(function(child)
     if child == botFolder then watchBots(nil) end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local nextPhase = tostring(state.phase or "waiting")
     local candidate = tonumber(state.roundNumber)
@@ -255,9 +278,10 @@ stateEvent.OnClientEvent:Connect(function(state)
         -- heartbeats. Clear only across a phase or numbered-round boundary;
         -- this also discards airborne timestamps from previous matches.
         registry.clearAirborne()
+        table.clear(lastContact)
         folder:ClearAllChildren()
     end
-end)
+end))
 
 localPlayer:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     if localPlayer:GetAttribute("ReduceMotion") == true then
@@ -265,9 +289,5 @@ localPlayer:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     end
 end)
 localPlayer:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
-    if VfxQuality.deviceTier(
-        localPlayer:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled
-    ).Name == "Low" then
-        folder:ClearAllChildren()
-    end
+    folder:ClearAllChildren()
 end)

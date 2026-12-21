@@ -86,7 +86,7 @@ function LandingImprintKit.signature(style, index, total, strength)
 end
 
 function LandingImprintKit.build(parent, surfaceFrame, color,
-        style, material, count, strength, reduced, clearanceScale)
+        style, material, count, strength, reduced, clearanceScale, heavy)
     local pieces = {}
     if not parent or typeof(surfaceFrame) ~= "CFrame"
         or typeof(color) ~= "Color3" or typeof(material) ~= "EnumItem"
@@ -100,6 +100,19 @@ function LandingImprintKit.build(parent, surfaceFrame, color,
     local durationScale = reduced and 0.67 or 1
     for i = 1, count do
         local design = LandingImprintKit.signature(style, i, count, strength)
+        -- A hard impact compresses wider at the point of contact and
+        -- lifts the existing outer chips. Never push fragments farther
+        -- horizontally on narrow platforms or add extra pieces.
+        if heavy == true and not reduced then
+            local impact = math.clamp(strength, 0, 1)
+            if i == 1 then
+                design.Size = Vector3.new(design.Size.X * (1.45 + 0.35 * impact),
+                    design.Size.Y, design.Size.Z)
+            else
+                design.Travel += Vector3.new(0, 0.08 + 0.13 * impact, 0)
+            end
+            design.Transparency = math.max(0.13, design.Transparency - 0.09)
+        end
         local part = Instance.new(design.Wedge and "WedgePart" or "Part")
         part.Name = "CharacterLanding" .. tostring(style or "Neutral")
             .. (i == 1 and "Contact" or "Shard") .. i

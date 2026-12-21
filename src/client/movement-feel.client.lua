@@ -11,6 +11,8 @@ local LocomotionDynamics = require(ReplicatedStorage.Shared.LocomotionDynamics)
 local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local CharacterReactionRules = require(ReplicatedStorage.Shared.CharacterReactionRules)
 local JumpLandingPreviewKit = require(script.Parent.JumpLandingPreviewKit)
+local LandingContactSignal = require(script.Parent.LandingContactSignal)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 
@@ -38,7 +40,6 @@ local wasAirborne = false
 local airborneStartedAt = -math.huge
 local lastAirSampleAt = -math.huge
 local peakFallSpeed = 0
-local lastLandingBurstAt = 0
 local lastHorizontalSpeed = 0
 local accelerationKick = 0
 local speedFovOffset = 0
@@ -103,65 +104,6 @@ local function qualityScale()
     return scale
 end
 
-local function emitLandingBurst(strength)
-    if previousPhase ~= "round"
-        or player:GetAttribute("RoundParticipant") ~= true
-        or player:GetAttribute("RoundEliminated") == true
-        or not root or root.Parent ~= character then
-        return
-    end
-
-    local now = os.clock()
-    if now - lastLandingBurstAt < 0.28 then
-        return
-    end
-    lastLandingBurstAt = now
-
-    local profile = VfxQuality.deviceTier(
-        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
-    local tierName = profile.Name
-    if profile.Name == "Low" and strength < 0.34 then
-        return
-    end
-
-    local attachment = Instance.new("Attachment")
-    attachment.Name = "LandingBurstLocal"
-    attachment.Position = Vector3.new(0, -2.35, 0)
-    attachment.Parent = root
-
-    local emitter = Instance.new("ParticleEmitter")
-    emitter.Name = "LandingDust"
-    emitter.Rate = 0
-    emitter.Lifetime = NumberRange.new(0.16, 0.28)
-    emitter.Speed = NumberRange.new(2.4, 5.6)
-    emitter.SpreadAngle = Vector2.new(145, 12)
-    emitter.Acceleration = Vector3.new(0, 1.2, 0)
-    emitter.LightInfluence = 0.35
-    emitter.Color = ColorSequence.new(
-        Color3.fromRGB(130, 155, 190),
-        Color3.fromRGB(205, 220, 240)
-    )
-    emitter.Size = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.18 + strength * 0.18),
-        NumberSequenceKeypoint.new(0.55, 0.12),
-        NumberSequenceKeypoint.new(1, 0),
-    })
-    emitter.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.28),
-        NumberSequenceKeypoint.new(1, 1),
-    })
-    emitter.Parent = attachment
-    local reducedMotion = player:GetAttribute("ReduceMotion") == true
-    local fullCount = math.floor(10 + strength * 10)
-    emitter:Emit(VfxQuality.particleCount(tierName, reducedMotion and math.max(4, math.floor(fullCount * 0.45)) or fullCount, 4))
-
-    task.delay(0.4, function()
-        if attachment.Parent then
-            attachment:Destroy()
-        end
-    end)
-end
-
 local function bindCharacter(nextCharacter)
     -- Initial task.spawn and CharacterAdded may arrive out of order.
     if player.Character ~= nextCharacter then return end
@@ -183,7 +125,6 @@ local function bindCharacter(nextCharacter)
     lastHorizontalSpeed = 0
     accelerationKick = 0
     speedFovOffset = 0
-    lastLandingBurstAt = -math.huge
     presentationKick = 0
     presentationKickTarget = 0
     CameraFeelBus.reset()
@@ -267,8 +208,19 @@ local function bindCharacter(nextCharacter)
                 if fallSpeed > 22 then
                     local strength = math.clamp((fallSpeed - 22) / 58, 0.08, 0.72)
                     landingKick = math.max(landingKick, strength)
-                    emitLandingBurst(strength)
+                    if previousPhase == "round" and nextHumanoid.Health > 0
+                        and player:GetAttribute("RoundParticipant") == true
+                        and player:GetAttribute("RoundEliminated") ~= true then
+                        LandingContactSignal.emit(nextCharacter, nextRoot,
+                            fallSpeed, lastRoundNumber, now)
+                    end
                 end
+            elseif wasAirborne then
+                -- A non-landing exit (swim, climb, seated, dead) cannot
+                -- donate an old freefall impulse to the next ground step.
+                wasAirborne = false
+                peakFallSpeed = 0
+                airborneStartedAt, lastAirSampleAt = -math.huge, -math.huge
             end
         end)
     end
@@ -380,7 +332,7 @@ mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
     mechanicKick = math.max(mechanicKick, boost and 0.55 or 0.34)
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local candidate = tonumber(state.roundNumber)
     local roundNumber = candidate and candidate == candidate
@@ -431,7 +383,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     previousPhase = phase
     lastFinalRush = finalRush
     lastOverdrive = overdrive
-end)
+end))
 
 local function exponential(current, target, speed, dt)
     local alpha = 1 - math.exp(-math.max(0, speed) * math.max(0, dt))
