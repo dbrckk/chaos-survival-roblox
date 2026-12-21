@@ -11,6 +11,7 @@ local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local AttentionBudgetRules = require(ReplicatedStorage.Shared.AttentionBudgetRules)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
+local BallotReceipt = require(ReplicatedStorage.Shared.BallotReceipt)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -368,7 +369,8 @@ layout.VerticalAlignment = Enum.VerticalAlignment.Center
 layout.Padding = UDim.new(0.018, 0)
 layout.Parent = votes
 
-local selectedVote = nil
+local ballot = BallotReceipt.new()
+local showVotes
 local compactRoundTop = false
 
 local rookieCoach = Instance.new("TextLabel")
@@ -478,7 +480,6 @@ UITheme.addTextConstraint(countdownSub, 11, 17)
 
 local countdownToken = 0
 local previousRoundPhase = nil
-local revealedPlayerChoice = nil
 
 local function cleanReadyTitle(value)
     local text = tostring(value or "CHAOS")
@@ -537,14 +538,12 @@ local function presentCountdown(state)
     end
 
     if phase == "ready" then
-        if previousRoundPhase ~= "ready" then
-            revealedPlayerChoice = selectedVote
-        end
-
+        local alreadyVisible = previousRoundPhase == "ready" and countdownCard.Visible
         countdownToken += 1
         countdownCard.Visible = true
         countdownCard.BackgroundTransparency = 0.04
-        countdownScale.Scale = 0.90
+        local animate = not alreadyVisible and player:GetAttribute("ReduceMotion") ~= true
+        countdownScale.Scale = animate and 0.94 or 1
 
         local accent = UITheme.disasterAccent(
             state.disasterIds and state.disasterIds[1],
@@ -588,8 +587,8 @@ local function presentCountdown(state)
 
         if seconds > 3 then
             local primaryDisasterId = state.disasterIds and state.disasterIds[1]
-            local playerChoiceWon = revealedPlayerChoice ~= nil
-                and tostring(revealedPlayerChoice) == tostring(primaryDisasterId)
+            local playerChoiceWon = ballot.confirmed ~= nil
+                and ballot.confirmed == primaryDisasterId
             countdownKicker.Text = playerChoiceWon
                 and CoreLocalization.text(localeId, "YOUR_CHOICE_WON")
                 or CoreLocalization.text(localeId, "CHAOS_SELECTED")
@@ -611,15 +610,22 @@ local function presentCountdown(state)
                     or CoreLocalization.text(localeId, "SURVIVE_ZERO"))
         end
 
-        TweenService:Create(
-            countdownScale,
-            TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-            {Scale = 1}
-        ):Play()
+        if animate then
+            TweenService:Create(
+                countdownScale,
+                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                {Scale = 1}
+            ):Play()
+        end
         return
     end
 
     if previousRoundPhase == "ready" and phase == "round" then
+        if player:GetAttribute("ReduceMotion") == true then
+            countdownToken += 1
+            countdownCard.Visible = false
+            return
+        end
         countdownToken += 1
         local token = countdownToken
         countdownCard.Visible = true
@@ -2026,9 +2032,13 @@ local function bindResponsiveCamera()
     if responsiveCamera then
         responsiveViewportConnection = responsiveCamera
             :GetPropertyChangedSignal("ViewportSize")
-            :Connect(applyResponsiveLayout)
+            :Connect(function()
+                applyResponsiveLayout()
+                if showVotes and ballot.isOpen then showVotes(currentHudVoteOptions) end
+            end)
     end
     applyResponsiveLayout()
+    if showVotes and ballot.isOpen then showVotes(currentHudVoteOptions) end
 end
 
 bindResponsiveCamera()
@@ -2656,9 +2666,10 @@ local function clearVotes()
     end
 end
 
-local lastRenderedVoteKey = nil
+local voteCards = {}
+local lastStructureKey = nil
 
-local function showVotes(options)
+showVotes = function(options)
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
     local voteClass = UIResponsive.classify(viewport, touchDevice)
@@ -2669,244 +2680,242 @@ local function showVotes(options)
         player:GetAttribute("Games"), player:GetAttribute("SessionRoundsPlayed")
     )
     local beginnerVote = FirstTimeExperience.isRookie(gamesPlayed)
-    local nextKey = FirstTimeExperience.voteRenderKey(
-        options, selectedVote, compactVote
-    )
-    if nextKey then
-        -- Invalidate cached card visuals when the rookie threshold changes.
-        nextKey ..= beginnerVote and "|beginner" or "|normal"
+    local structureKey = nil
+    if ballot.isOpen and FirstTimeExperience.validVoteOptions(options) then
+        -- Structure ignores live tallies and receipt state. Keep the same
+        -- buttons/glyphs and preserve gamepad focus during all vote changes.
+        local structure = table.create(#options)
+        for i, option in ipairs(options) do
+            structure[i] = {id = option.id, name = option.name, hint = option.hint}
+        end
+        structureKey = FirstTimeExperience.voteRenderKey(structure, ballot.serial, compactVote)
+            .. (beginnerVote and "|beginner" or "|normal")
     end
-    local actionable = nextKey ~= nil
-
-    -- The countdown changes every second, but recreating every Frame,
-    -- glyph, constraint and button listener when cards are unchanged is
-    -- unnecessary work (especially on lower-end Android devices).
-    if nextKey == lastRenderedVoteKey and votes.Visible == actionable then
-        return
+    if structureKey ~= lastStructureKey then
+        lastStructureKey = structureKey
+        table.clear(voteCards)
+        clearVotes()
     end
-
-    lastRenderedVoteKey = nextKey
-    clearVotes()
-    votes.Visible = actionable
-    if not actionable then return end
+    votes.Visible = structureKey ~= nil
+    if not structureKey then return end
 
     local maxVotes = 0
+    local leaders = 0
     for _, option in ipairs(options) do
         maxVotes = math.max(maxVotes, tonumber(option.votes) or 0)
     end
+    if maxVotes > 0 then
+        for _, option in ipairs(options) do
+            if (tonumber(option.votes) or 0) == maxVotes then leaders += 1 end
+        end
+    end
 
     for index, option in ipairs(options) do
-        local optionVotes = tonumber(option.votes) or 0
-        local selected = selectedVote == option.id
-        local leading = maxVotes > 0 and optionVotes == maxVotes
-        local accentColor = UITheme.disasterAccent(option.id, UITheme.Colors.Cyan)
+        if not voteCards[option.id] then
+            local accentColor = UITheme.disasterAccent(option.id, UITheme.Colors.Cyan)
 
-        local button = Instance.new("TextButton")
-        button.Name = "VoteCard_" .. tostring(option.id)
-        button.Size = UDim2.new(0.31, 0, 0.94, 0)
-        button.BackgroundColor3 = UITheme.Colors.PanelRaised
-        button.BackgroundTransparency = selected and 0.01 or 0.035
-        button.BorderSizePixel = 0
-        button.AutoButtonColor = false
-        button.Text = ""
-        button.ClipsDescendants = false
-        button.Parent = votes
-        UITheme.addCorner(button, UITheme.Corners.Large)
-        local cardScale = UITheme.addPressFeedback(button, 0.955)
+            local button = Instance.new("TextButton")
+            button.Name = "VoteCard_" .. tostring(option.id)
+            button.Size = UDim2.new(0.31, 0, 0.94, 0)
+            button.BackgroundColor3 = UITheme.Colors.PanelRaised
+            button.BackgroundTransparency = 0.035
+            button.BorderSizePixel = 0
+            button.AutoButtonColor = false
+            button.Text = ""
+            button.ClipsDescendants = false
+            button.Parent = votes
+            UITheme.addCorner(button, UITheme.Corners.Large)
+            UITheme.addPressFeedback(button, 0.955)
 
-        local stroke = UITheme.addStroke(
-            button,
-            leading and UITheme.Colors.Gold or accentColor,
-            leading and 2.4 or (selected and 2.0 or 1.2),
-            leading and 0.10 or (selected and 0.14 or 0.38)
-        )
-
-        local backgroundGradient = UITheme.addGradient(
-            button,
-            selected and accentColor:Lerp(UITheme.Colors.PanelRaised, 0.62) or UITheme.Colors.PanelRaised,
-            UITheme.Colors.Panel,
-            90
-        )
-
-        local accent = Instance.new("Frame")
-        accent.Name = "AccentRail"
-        accent.Size = UDim2.new(1, 0, 0, selected and 8 or 5)
-        accent.BackgroundColor3 = accentColor
-        accent.BorderSizePixel = 0
-        accent.Parent = button
-        UITheme.addCorner(accent, UITheme.Corners.Pill)
-
-        local indexBadge = Instance.new("TextLabel")
-        indexBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
-        indexBadge.Size = UDim2.fromScale(
-            compactVote and 0.18 or 0.22,
-            compactVote and 0.17 or 0.20
-        )
-        indexBadge.BackgroundColor3 = accentColor
-        indexBadge.BackgroundTransparency = 0.12
-        indexBadge.BorderSizePixel = 0
-        indexBadge.Font = Enum.Font.GothamBlack
-        indexBadge.Text = string.format("%02d", index)
-        indexBadge.TextColor3 = UITheme.Colors.Text
-        indexBadge.TextScaled = true
-        indexBadge.Parent = button
-        indexBadge.Visible = not beginnerVote
-        UITheme.addTextConstraint(indexBadge, 12, 20)
-        UITheme.addCorner(indexBadge, UITheme.Corners.Pill)
-
-        local statusBadge = Instance.new("TextLabel")
-        statusBadge.AnchorPoint = Vector2.new(1, 0)
-        statusBadge.Position = UDim2.fromScale(0.94, compactVote and 0.08 or 0.10)
-        statusBadge.Size = UDim2.fromScale(
-            compactVote and 0.34 or 0.42,
-            compactVote and 0.17 or 0.20
-        )
-        statusBadge.BackgroundColor3 = selected
-            and UITheme.Colors.Green
-            or (leading and UITheme.Colors.Gold or UITheme.Colors.PanelSoft)
-        statusBadge.BackgroundTransparency = selected and 0.04 or 0.12
-        statusBadge.BorderSizePixel = 0
-        statusBadge.Font = Enum.Font.GothamBold
-        statusBadge.Text = compactVote
-            and (
-                selected and CoreLocalization.text(localeId, "VOTED")
-                or (
-                    leading and CoreLocalization.text(localeId, "TOP")
-                    or CoreLocalization.text(localeId, "TAP")
-                )
+            local stroke = UITheme.addStroke(button, accentColor, 1.2, 0.38)
+            local backgroundGradient = UITheme.addGradient(
+                button, UITheme.Colors.PanelRaised, UITheme.Colors.Panel, 90
             )
-            or (
-                selected and CoreLocalization.text(localeId, "YOUR_VOTE")
-                or (
-                    leading and CoreLocalization.text(localeId, "LEADING")
-                    or CoreLocalization.text(localeId, "CHOOSE")
-                )
+
+            local accent = Instance.new("Frame")
+            accent.Name = "AccentRail"
+            accent.Size = UDim2.new(1, 0, 0, 5)
+            accent.BackgroundColor3 = accentColor
+            accent.BorderSizePixel = 0
+            accent.Parent = button
+            UITheme.addCorner(accent, UITheme.Corners.Pill)
+
+            local indexBadge = Instance.new("TextLabel")
+            indexBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
+            indexBadge.Size = UDim2.fromScale(
+                compactVote and 0.18 or 0.22,
+                compactVote and 0.17 or 0.20
             )
-        statusBadge.TextColor3 = selected and UITheme.Colors.Panel or UITheme.Colors.Text
-        statusBadge.TextScaled = true
-        statusBadge.Parent = button
-        statusBadge.Visible = not beginnerVote or selected
-        UITheme.addTextConstraint(statusBadge, compactVote and 10 or 11, 18)
-        UITheme.addCorner(statusBadge, UITheme.Corners.Pill)
+            indexBadge.BackgroundColor3 = accentColor
+            indexBadge.BackgroundTransparency = 0.12
+            indexBadge.BorderSizePixel = 0
+            indexBadge.Font = Enum.Font.GothamBlack
+            indexBadge.Text = string.format("%02d", index)
+            indexBadge.TextColor3 = UITheme.Colors.Text
+            indexBadge.TextScaled = true
+            indexBadge.Parent = button
+            indexBadge.Visible = not beginnerVote
+            UITheme.addTextConstraint(indexBadge, 12, 20)
+            UITheme.addCorner(indexBadge, UITheme.Corners.Pill)
 
-        local glyph = Instance.new("Frame")
-        glyph.Name = "VoteHazardGlyph"
-        glyph.Position = UDim2.fromScale(0.07, compactVote and 0.29 or 0.33)
-        glyph.Size = UDim2.fromScale(0.16, compactVote and 0.23 or 0.22)
-        glyph.BackgroundColor3 = accentColor:Lerp(UITheme.Colors.Panel, 0.72)
-        glyph.BackgroundTransparency = 0.16
-        glyph.BorderSizePixel = 0
-        glyph.Parent = button
-        UITheme.addCorner(glyph, UITheme.Corners.Medium)
-        UITheme.addStroke(glyph, accentColor, 1, selected and 0.18 or 0.42)
-
-        local glyphCanvas = Instance.new("Frame")
-        glyphCanvas.AnchorPoint = Vector2.new(0.5, 0.5)
-        glyphCanvas.Position = UDim2.fromScale(0.5, 0.5)
-        glyphCanvas.Size = UDim2.fromScale(0.72, 0.72)
-        glyphCanvas.BackgroundTransparency = 1
-        glyphCanvas.Parent = glyph
-        renderHazardGlyph(glyphCanvas, option.id, accentColor, selected and 0.02 or 0.10)
-
-        local name = Instance.new("TextLabel")
-        name.Name = "VoteHazardName"
-        name.Position = UDim2.fromScale(0.26, compactVote and 0.27 or 0.34)
-        name.Size = UDim2.fromScale(0.67, compactVote and 0.25 or 0.23)
-        name.BackgroundTransparency = 1
-        name.Font = Enum.Font.GothamBlack
-        name.Text = CoreLocalization.hazardName(localeId, option.id)
-            or string.upper(tostring(option.name or "CHAOS"))
-        name.TextColor3 = UITheme.Colors.Text
-        name.TextScaled = true
-        name.TextWrapped = true
-        name.Parent = button
-        UITheme.addTextConstraint(name, compactVote and 12 or 13, 24)
-
-        local hintLabel = Instance.new("TextLabel")
-        hintLabel.Name = "VoteHazardHint"
-        hintLabel.Position = UDim2.fromScale(0.08, compactVote and 0.52 or 0.58)
-        hintLabel.Size = UDim2.fromScale(0.84, compactVote and 0.20 or 0.17)
-        hintLabel.BackgroundTransparency = 1
-        hintLabel.Font = Enum.Font.GothamMedium
-        local action = CoreLocalization.hazardAction(localeId, option.id)
-        local localizedHint = CoreLocalization.hazardHint(localeId, option.id)
-            or tostring(option.hint or "")
-        if (compactVote or beginnerVote) and action then
-            hintLabel.Text = action
-        else
-            hintLabel.Text = action and (action .. "  •  " .. localizedHint) or localizedHint
-        end
-        hintLabel.TextColor3 = UITheme.Colors.Muted
-        hintLabel.TextScaled = true
-        hintLabel.TextWrapped = true
-        hintLabel.Visible = true
-        hintLabel.Parent = button
-        UITheme.addTextConstraint(hintLabel, compactVote and 9 or 11, compactVote and 13 or 17)
-
-        local votePill = Instance.new("TextLabel")
-        votePill.AnchorPoint = Vector2.new(0.5, 1)
-        votePill.Position = UDim2.fromScale(0.5, compactVote and 0.92 or 0.94)
-        votePill.Size = UDim2.fromScale(
-            compactVote and 0.62 or 0.70,
-            compactVote and 0.16 or 0.15
-        )
-        votePill.BackgroundColor3 = selected and accentColor or UITheme.Colors.PanelSoft
-        votePill.BackgroundTransparency = selected and 0.02 or 0.08
-        votePill.BorderSizePixel = 0
-        votePill.Font = Enum.Font.GothamBold
-        votePill.Text = selected
-            and CoreLocalization.text(localeId, "VOTE_SAVED")
-            or (beginnerVote and CoreLocalization.text(localeId, "FIRST_TAP_TO_VOTE"))
-            or CoreLocalization.text(
-                localeId,
-                optionVotes == 1 and "VOTE_ONE" or "VOTE_MANY",
-                optionVotes
+            local statusBadge = Instance.new("TextLabel")
+            statusBadge.AnchorPoint = Vector2.new(1, 0)
+            statusBadge.Position = UDim2.fromScale(0.94, compactVote and 0.08 or 0.10)
+            statusBadge.Size = UDim2.fromScale(
+                compactVote and 0.34 or 0.42,
+                compactVote and 0.17 or 0.20
             )
-        votePill.TextColor3 = UITheme.Colors.Text
-        votePill.TextScaled = true
-        votePill.Parent = button
-        UITheme.addTextConstraint(votePill, 11, 18)
-        UITheme.addCorner(votePill, UITheme.Corners.Pill)
+            statusBadge.BorderSizePixel = 0
+            statusBadge.Font = Enum.Font.GothamBold
+            statusBadge.TextScaled = true
+            statusBadge.Parent = button
+            UITheme.addTextConstraint(statusBadge, compactVote and 10 or 11, 18)
+            UITheme.addCorner(statusBadge, UITheme.Corners.Pill)
 
-        button.Activated:Connect(function()
-            -- A queued tap from a removed card must not submit a vote after
-            -- the window closed or the server replaced the ballot.
-            if currentHudPhase ~= "intermission"
-                or not FirstTimeExperience.validVoteOptions(currentHudVoteOptions)
-            then
-                return
-            end
-            local available = false
-            for _, current in ipairs(currentHudVoteOptions) do
-                if current.id == option.id then
-                    available = true
-                    break
-                end
-            end
-            if not available then return end
+            local glyph = Instance.new("Frame")
+            glyph.Name = "VoteHazardGlyph"
+            glyph.Position = UDim2.fromScale(0.07, compactVote and 0.29 or 0.33)
+            glyph.Size = UDim2.fromScale(0.16, compactVote and 0.23 or 0.22)
+            glyph.BackgroundColor3 = accentColor:Lerp(UITheme.Colors.Panel, 0.72)
+            glyph.BackgroundTransparency = 0.16
+            glyph.BorderSizePixel = 0
+            glyph.Parent = button
+            UITheme.addCorner(glyph, UITheme.Corners.Medium)
+            UITheme.addStroke(glyph, accentColor, 1, 0.35)
 
-            -- Do not use spring-like feedback in reduced-motion mode.
-            if player:GetAttribute("ReduceMotion") == true then
-                cardScale.Scale = 1
+            local glyphCanvas = Instance.new("Frame")
+            glyphCanvas.AnchorPoint = Vector2.new(0.5, 0.5)
+            glyphCanvas.Position = UDim2.fromScale(0.5, 0.5)
+            glyphCanvas.Size = UDim2.fromScale(0.72, 0.72)
+            glyphCanvas.BackgroundTransparency = 1
+            glyphCanvas.Parent = glyph
+            renderHazardGlyph(glyphCanvas, option.id, accentColor, 0.08)
+
+            local name = Instance.new("TextLabel")
+            name.Name = "VoteHazardName"
+            name.Position = UDim2.fromScale(0.26, compactVote and 0.27 or 0.34)
+            name.Size = UDim2.fromScale(0.67, compactVote and 0.25 or 0.23)
+            name.BackgroundTransparency = 1
+            name.Font = Enum.Font.GothamBlack
+            name.Text = CoreLocalization.hazardName(localeId, option.id)
+                or string.upper(tostring(option.name or "CHAOS"))
+            name.TextColor3 = UITheme.Colors.Text
+            name.TextScaled = true
+            name.TextWrapped = true
+            name.Parent = button
+            UITheme.addTextConstraint(name, compactVote and 12 or 13, 24)
+
+            local hintLabel = Instance.new("TextLabel")
+            hintLabel.Name = "VoteHazardHint"
+            hintLabel.Position = UDim2.fromScale(0.08, compactVote and 0.52 or 0.58)
+            hintLabel.Size = UDim2.fromScale(0.84, compactVote and 0.20 or 0.17)
+            hintLabel.BackgroundTransparency = 1
+            hintLabel.Font = Enum.Font.GothamMedium
+            local action = CoreLocalization.hazardAction(localeId, option.id)
+            local localizedHint = CoreLocalization.hazardHint(localeId, option.id)
+                or tostring(option.hint or "")
+            if (compactVote or beginnerVote) and action then
+                hintLabel.Text = action
             else
-                cardScale.Scale = 0.94
-                TweenService:Create(
-                    cardScale,
-                    TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                    {Scale = 1}
-                ):Play()
+                hintLabel.Text = action and (action .. "  •  " .. localizedHint) or localizedHint
             end
+            hintLabel.TextColor3 = UITheme.Colors.Muted
+            hintLabel.TextScaled = true
+            hintLabel.TextWrapped = true
+            hintLabel.Visible = true
+            hintLabel.Parent = button
+            UITheme.addTextConstraint(hintLabel, compactVote and 9 or 11, compactVote and 13 or 17)
 
-            selectedVote = option.id
-            voteEvent:FireServer(option.id)
-            showVotes(currentHudVoteOptions)
-        end)
+            local votePill = Instance.new("TextLabel")
+            votePill.AnchorPoint = Vector2.new(0.5, 1)
+            votePill.Position = UDim2.fromScale(0.5, compactVote and 0.92 or 0.94)
+            votePill.Size = UDim2.fromScale(
+                compactVote and 0.76 or 0.78,
+                compactVote and 0.16 or 0.15
+            )
+            votePill.BorderSizePixel = 0
+            votePill.Font = Enum.Font.GothamBold
+            votePill.TextScaled = true
+            votePill.Parent = button
+            UITheme.addTextConstraint(votePill, 11, 18)
+            UITheme.addCorner(votePill, UITheme.Corners.Pill)
+
+            local cardBallot = ballot.serial
+            local optionId = option.id
+            button.Activated:Connect(function()
+                -- A deferred Activate can run after removal, even when the
+                -- next ballot happens to contain the same disaster ID.
+                if not ballot.isOpen or ballot.serial ~= cardBallot
+                    or button.Parent ~= votes or not votes.Visible then return end
+                local intent = BallotReceipt.request(ballot, optionId, os.clock())
+                if not intent then return end
+
+                voteEvent:FireServer(optionId, intent.serial, intent.id)
+                showVotes(currentHudVoteOptions)
+                task.delay(intent.expiresAt - os.clock() + 0.01, function()
+                    if BallotReceipt.expire(ballot, intent, os.clock()) then
+                        showVotes(currentHudVoteOptions)
+                    end
+                end)
+            end)
+
+            voteCards[optionId] = {update = function(count, status, leading)
+                local selected = status == "confirmed"
+                local pending = status == "pending"
+                local accentPick = selected and UITheme.Colors.Green
+                    or (leading and UITheme.Colors.Gold or accentColor)
+                button.BackgroundTransparency = status and 0.01 or 0.035
+                stroke.Color = accentPick
+                stroke.Thickness = (status or leading) and 2 or 1.2
+                stroke.Transparency = selected and 0.12 or (leading and 0.16 or 0.38)
+                backgroundGradient.Color = ColorSequence.new(
+                    status and accentPick:Lerp(UITheme.Colors.PanelRaised, 0.80)
+                        or UITheme.Colors.PanelRaised, UITheme.Colors.Panel)
+                accent.BackgroundColor3 = accentPick
+                accent.Size = UDim2.new(1, 0, 0, status and 7 or 5)
+
+                statusBadge.Visible = not beginnerVote and leading and not status
+                statusBadge.Text = CoreLocalization.text(localeId, compactVote and "TOP" or "LEADING")
+                statusBadge.TextColor3 = UITheme.Colors.Panel
+                statusBadge.BackgroundColor3 = UITheme.Colors.Gold
+                statusBadge.BackgroundTransparency = 0.05
+
+                votePill.BackgroundColor3 = selected and UITheme.Colors.Green or UITheme.Colors.PanelSoft
+                votePill.BackgroundTransparency = selected and 0.04 or 0.08
+                votePill.TextColor3 = selected and UITheme.Colors.Panel or UITheme.Colors.Text
+                if pending then
+                    votePill.Text = CoreLocalization.text(localeId, "VOTE_PENDING")
+                elseif selected then
+                    votePill.Text = CoreLocalization.text(localeId, "VOTE_REGISTERED")
+                elseif status == "retry" then
+                    votePill.Text = CoreLocalization.text(localeId, "VOTE_RETRY")
+                elseif beginnerVote then
+                    votePill.Text = CoreLocalization.text(localeId, "FIRST_TAP_TO_VOTE")
+                else
+                    votePill.Text = CoreLocalization.text(
+                        localeId, count == 1 and "VOTE_ONE" or "VOTE_MANY", count)
+                end
+            end}
+        end
+        local count = tonumber(option.votes) or 0
+        local pending = ballot.pending and ballot.pending.option == option.id
+        local status = pending and "pending"
+            or (ballot.confirmed == option.id and "confirmed")
+            or (ballot.retry and ballot.retry.option == option.id and "retry") or nil
+        local card = voteCards[option.id]
+        local leading = leaders == 1 and count == maxVotes
+        if card.count ~= count or card.status ~= status or card.leading ~= leading then
+            card.update(count, status, leading)
+            card.count, card.status, card.leading = count, status, leading
+        end
     end
 end
 
-
-
-
+voteEvent.OnClientEvent:Connect(function(serial, requestId, optionId)
+    if BallotReceipt.confirm(ballot, serial, requestId, optionId) and ballot.isOpen then
+        showVotes(currentHudVoteOptions)
+    end
+end)
 
 local pendingQuestCompletions = {}
 local pendingAchievements = {}
@@ -3253,7 +3262,10 @@ local function localizedStateCopy(state)
         displayHint = CoreLocalization.text(localeId, "BOT_SHOWDOWN_HINT")
     elseif phase == "intermission" and state.preparingArena == true then
         displayTitle = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA")
-        displayHint = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA_HINT")
+        local chosen = type(state.selectedDisasterId) == "string"
+            and CoreLocalization.hazardName(localeId, state.selectedDisasterId)
+        displayHint = chosen and CoreLocalization.text(localeId, "VOTE_PREPARING_HAZARD", chosen)
+            or CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA_HINT")
     elseif phase == "intermission" and FirstTimeExperience.hasVoteOptions(state) then
         displayTitle = CoreLocalization.text(localeId, "VOTE_TITLE")
         displayHint = CoreLocalization.text(
@@ -3332,6 +3344,8 @@ end
 stateEvent.OnClientEvent:Connect(function(state)
     -- A malformed RoundState must not crash or replace a valid HUD.
     if type(state) ~= "table" then return end
+    BallotReceipt.sync(ballot, state.ballotSerial, state.phase == "intermission"
+        and FirstTimeExperience.hasVoteOptions(state) and state.preparingArena ~= true)
     presentCountdown(state)
 
     local previousHudPhase = currentHudPhase
@@ -3509,12 +3523,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
 
     -- Remove stale touch targets when an intermission vote closes.
-    if votingOpen then
-        showVotes(state.voteOptions)
-    else
-        selectedVote = nil
-        showVotes(nil)
-    end
+    showVotes(votingOpen and currentHudVoteOptions or nil)
 
     previousRoundPhase = tostring(state.phase or "")
 end)

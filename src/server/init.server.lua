@@ -401,6 +401,7 @@ local nextStandardChallenge = 1
 local currentVotes = {}
 local currentOptions = {}
 local voteOpen = false
+local ballotSerial = 0
 local botVoteStarted = false
 local allowVote = RateLimiter.new(0.2)
 local allowHazardNearMiss = RateLimiter.new(0.9)
@@ -1043,13 +1044,16 @@ for _, player in ipairs(Players:GetPlayers()) do
     processInviteJoinData(player)
 end
 
-voteEvent.OnServerEvent:Connect(function(player, disasterId)
-    if not voteOpen then return end
+voteEvent.OnServerEvent:Connect(function(player, disasterId, serial, requestId)
+    if not voteOpen or serial ~= ballotSerial then return end
     if player.Parent ~= Players or player:GetAttribute("DataLoaded") ~= true then return end
-    if type(disasterId) ~= "string" then return end
+    if type(disasterId) ~= "string" or type(requestId) ~= "number"
+        or not (requestId >= 1 and requestId <= 2147483647)
+        or requestId ~= math.floor(requestId) then return end
     if not allowVote(player.UserId) then return end
     if not validOption(disasterId) then return end
     currentVotes[player.UserId] = disasterId
+    voteEvent:FireClient(player, serial, requestId, disasterId)
 
     local currentRules = SoloRules.resolve(Config, readyPlayerCount())
     GameAnalytics.vote(player, disasterId, currentRules.Solo)
@@ -2204,6 +2208,7 @@ while true do
     end
 
     currentVotes = {}
+    ballotSerial += 1
     currentOptions = chooseVoteOptions()
     voteOpen = false
     botVoteStarted = false
@@ -2295,6 +2300,7 @@ while true do
                 or ("SURVIVE UNTIL 0 • SHARDS = BONUS • " .. (arenaDefinition and arenaDefinition.Name or "ARENA")),
             seconds = remainingIntermission,
             voteOptions = options,
+            ballotSerial = ballotSerial,
             soloMode = soloMode,
             arenaName = arenaDefinition and arenaDefinition.Name or currentArenaVariant,
         })
@@ -2318,6 +2324,8 @@ while true do
     broadcast({
         phase = "intermission",
         preparingArena = true,
+        ballotSerial = ballotSerial,
+        selectedDisasterId = selected.Id,
         title = "PREPARING THE ARENA",
         hint = "The vote is closed. Get ready to move!",
         seconds = 0,
@@ -2502,6 +2510,7 @@ while true do
         -- the actual alive/admitted roster, even on READY's first tick.
         broadcast({
             phase = "ready",
+            ballotSerial = ballotSerial,
             roundNumber = upcomingRoundNumber,
             title = "READY: " .. displayTitle,
             hint = firstRoundBriefing
