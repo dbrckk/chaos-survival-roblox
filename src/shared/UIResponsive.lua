@@ -230,15 +230,17 @@ end
 function UIResponsive.mobileHazardCue(viewport, topInset)
     local c = UIResponsive.classify(viewport, true)
     local header = UIResponsive.mobileRoundBanner(viewport, topInset)
-    local height = c.tinyHeight and 34 or (c.compactHeight and 38 or 42)
+    local compact = c.tinyHeight or not header.fits
+    local height = compact and 36 or 46
     local top = math.min(header.topOffset, math.max(0, c.height - height - 8))
     local bottom = c.height - (c.tinyHeight and 138 or 160)
     local arrowTop = top + height + 24
     return {
         top = top,
-        width = math.min(c.veryNarrow and 210 or 230, math.max(1, c.width - 16)),
+        width = math.min(compact and 228 or 252, math.max(1, c.width - 16)),
         height = height,
-        actionOnly = c.veryNarrow or c.tinyHeight,
+        actionOnly = compact,
+        showClock = c.width >= 240,
         arrowTop = arrowTop,
         arrowBottom = bottom,
         arrowFits = c.width >= 150 and bottom - arrowTop >= 20,

@@ -396,6 +396,7 @@ local function refresh()
         transition(scale, 0.22, {Scale = 1}, Enum.EasingStyle.Back)
     end
 
+    local localAlert = imminentHazardOwnsNotice()
     -- A bounded skill badge, never a permanent fourth objective.
     -- Hide it in final rush so the urgent survival counter stays dominant.
     local parkour = math.clamp(
@@ -403,6 +404,7 @@ local function refresh()
         0, 7
     )
     parkourChip.Visible = parkour >= 2
+        and not localAlert
         and state.finalRush ~= true
         and state.challengeMetric ~= "highGround"
         and (not touchDevice or player:GetAttribute("VfxQualityTier") ~= "Low")
@@ -507,6 +509,13 @@ local function refresh()
             math.max(1, math.floor(tonumber(state.overdriveSeconds) or 1))
         )
         color = UITheme.Colors.Gold
+    elseif localAlert then
+        -- Only the upper card gives the local action. The lower bar
+        -- keeps the round clock instead of a competing tactical verb.
+        text = CoreLocalization.text(
+            localeId, "SURVIVE_SECONDS",
+            math.max(0, math.floor(tonumber(state.seconds) or 0)))
+        color = UITheme.Colors.Text
     elseif not rookieRound and state.impactWaveMode == "Sweep" then
         -- During a moving front, the tactical cue is more useful than
         -- repeating INTENSE/FASTER. Keep the actual hazard and timer in
@@ -519,13 +528,6 @@ local function refresh()
     elseif not rookieRound and state.doubleCollapseUnlocked == true then
         text = CoreLocalization.text(localeId, "DOUBLE_COLLAPSE")
         color = UITheme.Colors.Orange
-    elseif not state.doubleChaos and introAction and imminentHazardOwnsNotice() then
-        -- The active warning already says what to do. Do not send the
-        -- player toward an optional arena mechanic at the same time.
-        text = CoreLocalization.text(
-            localeId, "SURVIVE_SECONDS",
-            math.max(0, math.floor(tonumber(state.seconds) or 0)))
-        color = UITheme.Colors.Text
     elseif not state.doubleChaos and introAction then
         -- First-time players also need one concrete, enabled map action:
         -- climb, move or activate a real arena mechanism. The server
@@ -639,8 +641,7 @@ if touchDevice then
         local imminentHazard = imminentHazardOwnsNotice()
         if imminentHazard == lastImminentHazard then return end
         lastImminentHazard = imminentHazard
-        if currentState and currentState.phase == "round"
-            and currentState.arenaMechanicIntro == true then
+        if currentState and currentState.phase == "round" then
             refresh()
         end
     end)
