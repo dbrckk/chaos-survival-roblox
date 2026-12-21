@@ -631,6 +631,7 @@ The existing public place is running **v125**, published on 20 December 2026 at 
 **Landing preview:** [Local gravity, transition uncertainty and Studio checks](docs/PREVISUALISATION_ATTERRISSAGE_CHAOS_SURVIVAL_2026-12-21.md).
 
 **Speed Surge:** [Real-velocity feedback, veteran tempo and grounded braking](docs/RESSENTI_ACCELERATION_CHAOS_SURVIVAL_2026-12-21.md).
+**Boucliers et bilan :** [Lisibilité de la coopération](docs/COOPERATION_BOUCLIERS_CHAOS_SURVIVAL_2026-12-21.md) · [Évaluation du jeu](docs/EVALUATION_JEU_CHAOS_SURVIVAL_2026-12-21.md).
 
 **Visual audit in progress (source only):** the [existing 15-frame Studio bot-view pipeline](docs/AI_VISUAL_QA_15_FRAMES.md) now supports **all five real arena variants**, rejecting lobby, wrong-arena or forged PNG manifest identity. The [Android/temporary Windows workflow](docs/AI_VISUAL_QA_REMOTE_ANDROID.md) can capture **75 real PNGs / five 15-frame reports using one authenticated Studio session** (`arena=All`), while the persistent Studio runner selects any one arena. This functionality is prepared in code **but has not produced certified screenshots**. Official signed, interactively rendered and authenticated Roblox Studio is still required; it does **not** constitute actual Android FPS certification or automatically publish the public game.
 
