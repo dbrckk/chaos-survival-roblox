@@ -81,6 +81,7 @@ end
 local marker
 local caption
 local currentTarget
+local showingLavaAscent = false
 local targetConnections = {}
 local currentMap
 local mapPlatforms
@@ -121,6 +122,7 @@ local function hide()
         marker.Adornee = nil
     end
     currentTarget = nil
+    showingLavaAscent = false
 end
 
 JumpRouteHazards.WarningsChanged:Connect(function()
@@ -179,8 +181,9 @@ player.CharacterRemoving:Connect(clearPlayerCue)
 -- The real danger event can arrive between two 0.4-second guidance polls.
 -- Hide the existing world sign in that SAME frame, without another loop.
 -- Recovery is handled by the already-running coach when the alert releases.
-MobileHudNotices.Changed:Connect(function(owner)
-    if UserInputService.TouchEnabled and owner == HAZARD_OWNER then
+MobileHudNotices.Changed:Connect(function(owner, intent)
+    if UserInputService.TouchEnabled and owner == HAZARD_OWNER
+        and not (intent == "lava" and showingLavaAscent) then
         hide()
     end
 end)
@@ -814,12 +817,12 @@ local function update()
         end
     end
 
-    -- Physical wayfinding is always subordinate to the authoritative
-    -- imminent-disaster instruction. The hazard UI owns the SAME mobile
-    -- notification lane, and it can preempt this marker immediately.
-    -- On desktop the world-space depth-tested sign remains unchanged.
-    if UserInputService.TouchEnabled
-        and MobileHudNotices.current() == HAZARD_OWNER then
+    -- A verified ascent is the world-space continuation of "MONTE",
+    -- not a second instruction. An incompatible danger still preempts
+    -- the marker, as does a collapsing deck that needs a different exit.
+    local lavaAscent = lavaClimbActive and not collapseEscape
+    if UserInputService.TouchEnabled and MobileHudNotices.current() == HAZARD_OWNER
+        and not (lavaAscent and MobileHudNotices.intent(HAZARD_OWNER) == "lava") then
         hide()
         return true
     end
@@ -846,6 +849,7 @@ local function update()
         watchTarget(target, targetParent == platforms
             or (targetParent ~= nil and targetParent == arena:FindFirstChild("HelixCircuit")))
     end
+    showingLavaAscent = lavaAscent
     sign.Enabled = true
     return true, collapseEscape
 end

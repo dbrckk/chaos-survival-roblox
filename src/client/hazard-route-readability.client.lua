@@ -52,18 +52,20 @@ UITheme.addGradient(cue, UITheme.Colors.PanelRaised, UITheme.Colors.Panel, 90)
 -- one-notification lane; the phase timer and touch controls are separate.
 -- A real nearby hazard now owns the lane even during the optional intro.
 local hazardNoticeClaimed = false
+local hazardNoticeMode
 local clockFits = true
 local renderedTenths = nil
-local function showUrgentCue(visible)
-    cue.Visible = visible
+local function showUrgentCue(mode)
+    cue.Visible = mode ~= nil
     if not UserInputService.TouchEnabled then return end
-    if visible and not hazardNoticeClaimed then
+    if mode and (not hazardNoticeClaimed or hazardNoticeMode ~= mode) then
+        hazardNoticeMode = mode
         hazardNoticeClaimed = MobileHudNotices.claim(
-            "imminent-hazard", MobileHudNotices.ImminentHazardPriority
+            "imminent-hazard", MobileHudNotices.ImminentHazardPriority, mode
         )
-    elseif not visible and hazardNoticeClaimed then
+    elseif not mode and hazardNoticeClaimed then
         MobileHudNotices.release("imminent-hazard")
-        hazardNoticeClaimed = false
+        hazardNoticeClaimed, hazardNoticeMode = false, nil
     end
 end
 
@@ -122,6 +124,24 @@ cueClock.Text = ""
 cueClock.Visible = false
 cueClock.Parent = cue
 UITheme.addCorner(cueClock, UITheme.Corners.Small)
+
+local clockRail = Instance.new("Frame")
+clockRail.Name = "ImpactTimeRail"
+clockRail.Size = UDim2.new(1, -8, 0, 2)
+clockRail.Position = UDim2.new(0, 4, 1, -3)
+clockRail.BackgroundColor3 = UITheme.Colors.PanelSoft
+clockRail.BorderSizePixel = 0
+clockRail.Visible = false
+clockRail.Parent = cueClock
+UITheme.addCorner(clockRail, UITheme.Corners.Pill)
+
+local clockFill = Instance.new("Frame")
+clockFill.Name = "Remaining"
+clockFill.BorderSizePixel = 0
+clockFill.BackgroundColor3 = UITheme.Colors.Red
+clockFill.Parent = clockRail
+UITheme.addCorner(clockFill, UITheme.Corners.Pill)
+local renderedClockProgress = nil
 
 local offscreenArrow = Instance.new("TextLabel")
 offscreenArrow.Name = "OffscreenHazardArrow"
@@ -271,15 +291,18 @@ local KIND_BADGES = {
     Lava = "▲",
 }
 
-local function renderAction(kind, color, action, remaining)
+local function renderAction(kind, color, action, remaining, duration)
     local source = CoreLocalization.text(localeId, SOURCE_KEYS[kind])
     if cueSource.Text ~= source then cueSource.Text = source end
     if cueText.Text ~= action then cueText.Text = action end
     if cueStroke.Color ~= color then
         cueStroke.Color = color
         cueBadge.BackgroundColor3 = color
+        clockFill.BackgroundColor3 = color
     end
-    local badge = KIND_BADGES[kind]
+    -- Do not show the actual upward arrow until it is time to jump.
+    local badge = kind == "JumpShock" and not WarningRules.jumpActionWindow(remaining)
+        and "···" or KIND_BADGES[kind]
     if cueBadge.Text ~= badge then cueBadge.Text = badge end
 
     local tenths = WarningRules.displayTenths(remaining)
@@ -289,6 +312,12 @@ local function renderAction(kind, color, action, remaining)
             localeId, "ALERT_SECONDS", tenths / 10) or ""
         cueClock.Visible = clockFits and tenths ~= nil
     end
+    local progress = WarningRules.clockProgress(tenths, duration)
+    if progress ~= renderedClockProgress then
+        renderedClockProgress = progress
+        if progress then clockFill.Size = UDim2.fromScale(progress, 1) end
+    end
+    clockRail.Visible = progress ~= nil and player:GetAttribute("ReduceMotion") ~= true
 end
 
 local function quality()
@@ -482,7 +511,7 @@ local function clearLocalGuidance()
     trackedTornado, tornadoExposed = nil, false
     trackedLava, lavaMode = nil, nil
     displayedWarning = nil
-    showUrgentCue(false)
+    showUrgentCue(nil)
     offscreenArrow.Visible = false
     hideBlastArrows()
     hideHarborArrows()
@@ -740,27 +769,7 @@ ensureRenderLoop = function()
             local nearestClearance = threat and threat.clearance or math.huge
             local nearestRemaining = threat and math.min(threat.remaining, earliest) or math.huge
 
-            -- The Android foreground must give one truthful action.
-            -- When global Jump Shock hits first, "JUMP!" cannot be hidden
-            -- by a still-distant bomb/meteor warning from Double Chaos.
-            -- On desktop, keep the previous impact-first presentation.
-            local cueMode
-            if UserInputService.TouchEnabled then
-                cueMode = WarningRules.mobileActionCue(
-                    nearestClearance, nearestRemaining, shockRemaining, harborGuide ~= nil
-                )
-            elseif nearestState ~= nil and nearestClearance <= 5 then
-                cueMode = "escape"
-            elseif shockRemaining < math.huge then
-                cueMode = "shock"
-            end
-            -- Deadly impacts/shock outrank the nonlethal cargo sweep.
-            if cueMode == nil and harborGuide then
-                cueMode = "harbor"
-            end
             local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
-            cueMode = WarningRules.pulseCue(cueMode, freezeRemaining,
-                humanoid and humanoid:GetAttribute("ChaosFrozen") == true)
             local windStrength = windZone and TornadoWindRules.zoneStrength(root.Position, windZone.Position) or 0
             tornadoExposed = TornadoWindRules.showExitCue(windStrength,
                 windZone ~= nil and windZone == trackedTornado and tornadoExposed)
@@ -768,8 +777,13 @@ ensureRenderLoop = function()
             lavaMode = flood and LavaGuidanceRules.climbMode(flood, root.Position,
                 flood == trackedLava and lavaMode or nil) or nil
             trackedLava = flood
-            if cueMode == nil and lavaMode then cueMode = "lava" end
-            if cueMode == nil and tornadoExposed then cueMode = "tornado" end
+            -- Same emergency precedence on PC and mobile; the world-arrow
+            -- and viewport budgets below remain device specific.
+            local cueMode = WarningRules.foregroundCue(
+                nearestClearance, nearestRemaining, shockRemaining, harborGuide ~= nil,
+                freezeRemaining, humanoid and humanoid:GetAttribute("ChaosFrozen") == true,
+                lavaMode, tornadoExposed
+            )
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
@@ -814,17 +828,21 @@ ensureRenderLoop = function()
                 local kind = nearestState.kind
                 renderAction(kind, KIND_COLORS[kind],
                     CoreLocalization.hazardAction(localeId, KIND_DISASTER_IDS[kind]),
-                    threat.remaining)
+                    threat.remaining, nearestState.duration)
             elseif showHarbor then
                 local pulse = harborGuide.phase == "Pulse"
                 local color = pulse and UITheme.Colors.Red or Color3.fromRGB(255, 186, 76)
                 renderAction("Harbor", color,
                     CoreLocalization.text(localeId, "ALERT_SWEEP_MOVE"),
-                    not pulse and harborGuide.remaining or nil)
+                    not pulse and harborGuide.remaining or nil,
+                    not pulse and harborGuide.band:GetAttribute("HarborSweepWarningSeconds") or nil)
             elseif showShock then
-                renderAction("JumpShock", KIND_COLORS.JumpShock,
+                local shockState = shockWarning and warningStates[shockWarning]
+                local color = WarningRules.jumpActionWindow(shockRemaining)
+                    and KIND_COLORS.JumpShock or Color3.fromRGB(116, 153, 183)
+                renderAction("JumpShock", color,
                     WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
-                    shockRemaining)
+                    shockRemaining, shockState and shockState.duration)
             elseif cueMode == "lava" then
                 local urgent = lavaMode == "urgent"
                 renderAction("Lava", urgent and UITheme.Colors.Red or Color3.fromRGB(255, 164, 75),
@@ -834,15 +852,17 @@ ensureRenderLoop = function()
                     CoreLocalization.text(localeId, "ALERT_TORNADO_EXIT"), nil)
             elseif cueMode == "freeze" or cueMode == "frozen" then
                 local active = cueMode == "frozen"
+                local freezeState = freezeWarning and warningStates[freezeWarning]
                 renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId,
                     active and "ALERT_FREEZE_ACTIVE" or "ALERT_FREEZE_INCOMING"),
-                    not active and freezeRemaining or nil)
+                    not active and freezeRemaining or nil,
+                    not active and freezeState and freezeState.duration or nil)
             end
 
             displayedWarning = showShock and shockWarning
                 or (showCue and nearestWarning or nil)
                 or (cueMode == "freeze" and freezeWarning or nil)
-            showUrgentCue(cueMode ~= nil)
+            showUrgentCue(cueMode)
 
             offscreenArrow.Visible = false
             local camera = workspace.CurrentCamera
