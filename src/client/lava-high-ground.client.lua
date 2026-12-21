@@ -8,6 +8,8 @@ local LocalizationService = game:GetService("LocalizationService")
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local MapVisualReadiness = require(ReplicatedStorage.Shared.MapVisualReadiness)
 local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
+local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
+local LavaGuidanceRules = require(ReplicatedStorage.Shared.LavaGuidanceRules)
 local PlatformFinishKit = require(script.Parent.PlatformFinishKit)
 local VisualTheme = require(ReplicatedStorage.Shared.VisualTheme)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
@@ -27,13 +29,17 @@ local disconnectPlatforms = nil
 local signs = {}
 local collapseConnections = {}
 local currentState = nil
+local lastRoundNumber = nil
+local warnings = {}
+local warningsDirty = true
+local refreshQueued = false
 local rebuildQueued = false
 local currentLava = nil
 local lavaGeometryConnections = {}
 
 local function lavaIsActive(state)
     if type(state) ~= "table"
-        or (state.phase ~= "ready" and state.phase ~= "round")
+        or state.phase ~= "round"
         or type(state.disasterIds) ~= "table" then
         return false
     end
@@ -60,33 +66,46 @@ local function isCurrentArena(state)
     if not activeMap or not activeMap.Parent then return false end
     local arena = activeMap:FindFirstChild("Arena")
     if not arena then return false end
-    -- READY/RESULT packets include arenaId. Refuse to show previous-map
-    -- markers while a new arena streams in after an intermission.
-    return state.arenaId == nil
-        or state.arenaId == arena:GetAttribute("VariantId")
+    -- Fail closed while a new arena ID streams in after intermission.
+    return type(state.arenaId) == "string" and state.arenaId == arena:GetAttribute("VariantId")
 end
 
 local function refresh()
-    local active = lavaIsActive(currentState)
-        and isCurrentArena(currentState)
+    local active = lavaIsActive(currentState) and isCurrentArena(currentState)
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+        and LavaGuidanceRules.matchesRound(currentLava, lastRoundNumber)
     local quality = visualQuality()
-    local lava = currentLava and currentLava.Parent == workspace
-        and currentLava or nil
+    if active and warningsDirty then
+        local arena = activeMap:FindFirstChild("Arena")
+        warnings = JumpRouteHazards.read(arena)
+        warningsDirty = false
+    end
     for _, sign in ipairs(signs) do
         local platform = sign.platform
-        -- A tier-four deck may still be below the live flood line.
-        -- High-ground status alone is NOT proof of safety: use exactly
-        -- the server's standing-root lava clearance, even during surges.
-        -- A collapsed deck can never be recommended as a refuge either.
-        local visible = active
-            and platform.Parent == activePlatforms
-            and platform.CanCollide
-            and platform.Transparency < 0.75
-            and platform:GetAttribute("CollapsePhase") == nil
-            and not (lava and JumpRouteCueRules.lavaOnDeck(platform, lava))
-        sign.billboard.Enabled = visible
-        sign.outline.Enabled = visible and quality ~= "Low"
+        local visible = false
+        if active and platform.Parent == activePlatforms
+            and JumpRouteCueRules.safeLandingTarget(platform)
+            and LavaGuidanceRules.aboveFinalSurface(currentLava, platform) then
+            local top = platform.Position + platform.CFrame.UpVector * (platform.Size.Y * 0.5)
+            local markerRoot = top + Vector3.yAxis * 2.5
+            -- Mark a high point, never a promise about the route there.
+            -- Other active threats can invalidate even its marked center.
+            visible = JumpRouteCueRules.safeGuidedPath(markerRoot, markerRoot, warnings)
+        end
+        local outlineVisible = visible and quality ~= "Low"
+        if sign.billboard.Enabled ~= visible then sign.billboard.Enabled = visible end
+        if sign.outline.Enabled ~= outlineVisible then sign.outline.Enabled = outlineVisible end
     end
+end
+
+local function scheduleRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    task.defer(function()
+        refreshQueued = false
+        refresh()
+    end)
 end
 
 -- Subscribe only to the replicated server hazard's actual motion.
@@ -107,9 +126,14 @@ local function bindLava(lava)
         -- update, without adding a polling loop or trusting deck tier.
         for _, property in ipairs({"Position", "Size", "CFrame"}) do
             lavaGeometryConnections[#lavaGeometryConnections + 1] =
-                currentLava:GetPropertyChangedSignal(property):Connect(refresh)
+                currentLava:GetPropertyChangedSignal(property):Connect(scheduleRefresh)
+        end
+        for _, name in ipairs({"Round", "FinalSurfaceY"}) do
+            lavaGeometryConnections[#lavaGeometryConnections + 1] =
+                currentLava:GetAttributeChangedSignal(name):Connect(scheduleRefresh)
         end
     end
+    warningsDirty = true
     refresh()
 end
 
@@ -119,10 +143,10 @@ local function createSign(platform, accent)
     gui.Adornee = platform
     gui.AlwaysOnTop = false
     gui.LightInfluence = 0
-    gui.MaxDistance = 76
-    gui.Size = UDim2.fromOffset(132, 38)
+    gui.MaxDistance = 70
+    gui.Size = UDim2.fromOffset(112, 31)
     gui.StudsOffsetWorldSpace = Vector3.new(
-        0, platform.Size.Y * 0.5 + 3.3, 0
+        0, platform.Size.Y * 0.5 + 2.7, 0
     )
     gui.Enabled = false
     gui.ResetOnSpawn = false
@@ -194,15 +218,16 @@ local function createSign(platform, accent)
         billboard = gui,
         outline = outline,
     }
-    -- Collapse changes need only toggle existing objects, not rebuild
-    -- every label during a fast Disappearing Platforms hazard.
-    collapseConnections[#collapseConnections + 1] =
-        platform:GetAttributeChangedSignal("CollapsePhase"):Connect(refresh)
+    -- Disable unsafe markers immediately, not after a rebuild.
+    for _, name in ipairs({"CollapsePhase", "BridgeShutterPhase"}) do
+        collapseConnections[#collapseConnections + 1] =
+            platform:GetAttributeChangedSignal(name):Connect(refresh)
+    end
     -- A streamed/reconfigured deck must not retain a "safe" sign after
     -- collision is disabled or it becomes visually absent.
-    for _, property in ipairs({"CanCollide", "Transparency"}) do
+    for _, property in ipairs({"CanCollide", "Transparency", "CFrame", "Size"}) do
         collapseConnections[#collapseConnections + 1] =
-            platform:GetPropertyChangedSignal(property):Connect(refresh)
+            platform:GetPropertyChangedSignal(property):Connect(scheduleRefresh)
     end
 end
 
@@ -271,6 +296,7 @@ local function bindMap(map)
     end
     activePlatforms = nil
     activeMap = map
+    warningsDirty = true
     clear()
     if map then
         -- The Platforms container is a Folder, so use the section watcher
@@ -284,6 +310,14 @@ end
 
 stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
+    local number = tonumber(state.roundNumber)
+    local valid = number and number == number and number >= 1
+        and number < math.huge and number % 1 == 0
+    if valid and lastRoundNumber and number < lastRoundNumber then return end
+    if valid and number ~= lastRoundNumber then
+        lastRoundNumber = number
+        warningsDirty = true
+    end
     currentState = state
     refresh()
 end)
@@ -307,6 +341,12 @@ workspace.ChildRemoved:Connect(function(child)
     end
 end)
 
+JumpRouteHazards.WarningsChanged:Connect(function()
+    warningsDirty = true
+    if lavaIsActive(currentState) then refresh() end
+end)
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refresh)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
 bindMap(workspace:FindFirstChild("GeneratedMap"))
 bindLava(workspace:FindFirstChild("RoundLava"))

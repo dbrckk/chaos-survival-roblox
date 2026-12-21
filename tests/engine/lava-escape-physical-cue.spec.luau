@@ -7,6 +7,8 @@ local Config = require("../../src/shared/Config")
 local MapBuilder = require("../../src/server/MapBuilder")
 local ArenaVariants = require("../../src/server/ArenaVariants")
 local JumpRouteCueRules = require("../../src/shared/JumpRouteCueRules")
+local LavaGuidanceRules = require("../../src/shared/LavaGuidanceRules")
+local RisingLava = require("../../src/server/Disasters/RisingLava")
 
 describe("Lava escape: find a genuine dry entry for new and veteran players", function()
     for _, id in ipairs(ArenaVariants.Order) do
@@ -57,6 +59,25 @@ describe("Lava escape: find a genuine dry entry for new and veteran players", fu
                 lava.Parent = workspace
                 expect(JumpRouteCueRules.lavaOnDeck(first, lava))
                     .toBe(true)
+                lava:SetAttribute("Round", 12)
+                expect(LavaGuidanceRules.matchesRound(lava, 12)).toBe(true)
+                expect(LavaGuidanceRules.matchesRound(lava, 11)).toBe(false)
+                local startTopY = lava.Position.Y + lava.Size.Y * 0.5
+                local authoredTops = {}
+                for _, platform in ipairs(decks) do
+                    if platform:IsA("BasePart") and platform.CanCollide then
+                        authoredTops[#authoredTops + 1] = platform.Position.Y + platform.Size.Y * 0.5
+                    end
+                end
+                local final = startTopY + RisingLava.safeRiseDistance(startTopY, authoredTops, 25)
+                lava:SetAttribute("FinalSurfaceY", final)
+                expect(LavaGuidanceRules.aboveFinalSurface(lava, first)).toBe(false)
+                local foot = Vector3.new(lava.Position.X, startTopY + 2.5, lava.Position.Z)
+                expect(LavaGuidanceRules.climbMode(lava, foot)).toBe("urgent")
+                expect(LavaGuidanceRules.climbMode(lava,
+                    Vector3.new(foot.X, final + 8, foot.Z))).toBe(nil)
+                expect(LavaGuidanceRules.climbMode(lava,
+                    Vector3.new(foot.X + lava.Size.X, foot.Y, foot.Z))).toBe(nil)
                 local escape = JumpRouteCueRules.nearestLavaClimbEntry(
                     decks, floor, lava, 106)
                 expect(escape ~= first).toBe(true)

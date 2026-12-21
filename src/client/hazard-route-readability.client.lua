@@ -11,6 +11,7 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local WarningRules = require(ReplicatedStorage.Shared.HazardWarningSignatureRules)
 local TornadoVisualBindRules = require(ReplicatedStorage.Shared.TornadoVisualBindRules)
 local TornadoWindRules = require(ReplicatedStorage.Shared.TornadoWindRules)
+local LavaGuidanceRules = require(ReplicatedStorage.Shared.LavaGuidanceRules)
 local HarborSweepGuidance = require(ReplicatedStorage.Shared.HarborSweepGuidance)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local EmergencyEscapeRules = require(ReplicatedStorage.Shared.EmergencyEscapeRules)
@@ -216,6 +217,14 @@ local function tornadoZone()
     return zone
 end
 
+local trackedLava = nil
+local lavaMode = nil
+
+local function activeLava()
+    local lava = workspace:FindFirstChild("RoundLava")
+    return LavaGuidanceRules.matchesRound(lava, lastRoundNumber) and lava or nil
+end
+
 local SUPPORTED = {
     Meteor = true,
     Bomb = true,
@@ -249,6 +258,7 @@ local SOURCE_KEYS = {
     Freeze = "ALERT_FREEZE",
     Harbor = "ALERT_SWEEP",
     Tornado = "ALERT_TORNADO",
+    Lava = "ALERT_LAVA",
 }
 
 local KIND_BADGES = {
@@ -258,6 +268,7 @@ local KIND_BADGES = {
     Freeze = "✳",
     Harbor = "!",
     Tornado = "»",
+    Lava = "▲",
 }
 
 local function renderAction(kind, color, action, remaining)
@@ -469,6 +480,7 @@ end
 
 local function clearLocalGuidance()
     trackedTornado, tornadoExposed = nil, false
+    trackedLava, lavaMode = nil, nil
     displayedWarning = nil
     showUrgentCue(false)
     offscreenArrow.Visible = false
@@ -642,7 +654,7 @@ ensureRenderLoop = function()
     task.spawn(function()
         while isParticipant() do
             if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive()
-                and not tornadoZone() then
+                and not tornadoZone() and not activeLava() then
                 clearLocalGuidance()
                 task.wait(0.18)
                 continue
@@ -656,9 +668,9 @@ ensureRenderLoop = function()
             -- removed during the wait. Never revive stale escape arrows
             -- over the result screen or the next arena's onboarding.
             if not isParticipant() then break end
-            local windZone = tornadoZone()
+            local windZone, flood = tornadoZone(), activeLava()
             if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive()
-                and not windZone then
+                and not windZone and not flood then
                 clearLocalGuidance()
                 continue
             end
@@ -753,6 +765,10 @@ ensureRenderLoop = function()
             tornadoExposed = TornadoWindRules.showExitCue(windStrength,
                 windZone ~= nil and windZone == trackedTornado and tornadoExposed)
             trackedTornado = windZone
+            lavaMode = flood and LavaGuidanceRules.climbMode(flood, root.Position,
+                flood == trackedLava and lavaMode or nil) or nil
+            trackedLava = flood
+            if cueMode == nil and lavaMode then cueMode = "lava" end
             if cueMode == nil and tornadoExposed then cueMode = "tornado" end
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
@@ -809,6 +825,10 @@ ensureRenderLoop = function()
                 renderAction("JumpShock", KIND_COLORS.JumpShock,
                     WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
                     shockRemaining)
+            elseif cueMode == "lava" then
+                local urgent = lavaMode == "urgent"
+                renderAction("Lava", urgent and UITheme.Colors.Red or Color3.fromRGB(255, 164, 75),
+                    CoreLocalization.text(localeId, urgent and "ALERT_LAVA_URGENT" or "ALERT_LAVA_CLIMB"), nil)
             elseif cueMode == "tornado" then
                 renderAction("Tornado", Color3.fromRGB(255, 186, 76),
                     CoreLocalization.text(localeId, "ALERT_TORNADO_EXIT"), nil)
@@ -830,7 +850,7 @@ ensureRenderLoop = function()
                 and nearestWarning
                 and nearestState
                 and nearestClearance <= 14
-                and (cueMode == "escape" or cueMode == nil or cueMode == "tornado")
+                and (cueMode == "escape" or cueMode == nil or cueMode == "tornado" or cueMode == "lava")
                 and (not touch or (mobileLayout and mobileLayout.arrowFits))
             then
                 local viewportPoint, onScreen =
