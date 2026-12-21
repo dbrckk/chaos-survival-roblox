@@ -8,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
+local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
@@ -495,6 +496,9 @@ local function refresh()
         and CoreLocalization.arenaMechanicAction(
             localeId, state.arenaName, state.arenaMechanicMode
         ) or nil
+    local speedStatus = not rookieRound and state.doubleChaos ~= true
+        and SpeedSurgeFeedback.statusKey(primaryId, state.speedTempoPhase, tonumber(state.seconds))
+        or nil
     if state.finalRush then
         text = CoreLocalization.text(
             localeId,
@@ -537,6 +541,9 @@ local function refresh()
         -- higher priority. Reuse the existing pill, never add an overlay.
         text = introAction
         color = UITheme.Colors.Cyan
+    elseif speedStatus then
+        text = CoreLocalization.text(localeId, speedStatus)
+        color = state.speedTempoPhase == "Recover" and UITheme.Colors.Cyan or UITheme.Colors.Violet
     elseif state.doubleChaos then
         text = tostring(state.fusionName or CoreLocalization.text(localeId, "CHAOS_FUSION"))
         color = UITheme.Colors.Violet

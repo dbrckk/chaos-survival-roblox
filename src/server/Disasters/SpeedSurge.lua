@@ -89,6 +89,13 @@ function D.start(ctx)
                 current = applied,
             }
             hum.WalkSpeed = applied
+            -- One round-scoped presentation profile. Terrain and effects
+            -- read the actual replicated WalkSpeed; no per-tick UI remote.
+            if ctx.RoundNumber then
+                local visual = Vector3.new(ctx.RoundNumber, original, applied)
+                previous[hum].visual = visual
+                hum:SetAttribute("SpeedSurgeProfile", visual)
+            end
             -- Capture the Humanoid's real stored value, not the pre-assignment
             -- double precision number which may differ after quantization.
             previous[hum].current = hum.WalkSpeed
@@ -120,8 +127,13 @@ function D.start(ctx)
     ctx.OnCleanup[#ctx.OnCleanup+1] = function()
         ctx.SpeedTempoPhase = nil
         for hum, state in pairs(previous) do
-            if hum and hum.Parent and D.ownsSpeed(hum.WalkSpeed, state.current) then
-                hum.WalkSpeed = state.original
+            if hum and hum.Parent then
+                if D.ownsSpeed(hum.WalkSpeed, state.current) then
+                    hum.WalkSpeed = state.original
+                end
+                if state.visual and hum:GetAttribute("SpeedSurgeProfile") == state.visual then
+                    hum:SetAttribute("SpeedSurgeProfile", nil)
+                end
             end
         end
         table.clear(previous)
@@ -130,13 +142,16 @@ function D.start(ctx)
     if tempoEnabled then
         ctx.SpeedTempoPhase = "Surge"
         task.spawn(function()
+            local lastPhase = nil
             while ctx.Active() and beacon.Parent do
                 local elapsed = os.clock() - startedAt
                 local phase = D.tempoAt(elapsed, true)
                 ctx.SpeedTempoPhase = phase
-                beacon.Color = phase == "Surge"
-                    and Color3.fromRGB(255, 95, 190)
-                    or Color3.fromRGB(90, 205, 235)
+                if lastPhase ~= phase then
+                    beacon.Color = phase == "Surge" and Color3.fromRGB(255, 95, 190)
+                        or Color3.fromRGB(90, 205, 235)
+                    lastPhase = phase
+                end
                 for hum, state in pairs(previous) do
                     if hum.Parent and hum.Health > 0 then
                         local actual = hum.WalkSpeed
@@ -151,6 +166,13 @@ function D.start(ctx)
                                 hum.WalkSpeed = target
                             end
                             state.current = hum.WalkSpeed
+                            if state.visual and hum:GetAttribute("SpeedSurgeProfile") == nil then
+                                hum:SetAttribute("SpeedSurgeProfile", state.visual)
+                            end
+                        elseif state.visual and hum:GetAttribute("SpeedSurgeProfile") == state.visual then
+                            -- Another movement system owns the speed; stop
+                            -- attributing it to this disaster in presentation.
+                            hum:SetAttribute("SpeedSurgeProfile", nil)
                         end
                     end
                 end

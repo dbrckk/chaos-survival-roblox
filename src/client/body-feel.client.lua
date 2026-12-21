@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local BodyMotionRules = require(ReplicatedStorage.Shared.BodyMotionRules)
 local LocomotionDynamics = require(ReplicatedStorage.Shared.LocomotionDynamics)
+local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local CharacterReactionRules = require(ReplicatedStorage.Shared.CharacterReactionRules)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
@@ -47,6 +48,7 @@ local peakFallSpeed = 0
 local previouslyGrounded = false
 local hasMotionBaseline = false
 local speedSurgeActive = false
+local speedSurgeTempo = false
 local lowGravityActive = false
 local roundPhase = "waiting"
 local lastRoundNumber = nil
@@ -369,6 +371,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
     roundPhase = nextPhase
     speedSurgeActive = surge
+    speedSurgeTempo = surge and (state.speedTempoPhase == "Surge" or state.speedTempoPhase == "Recover")
     lowGravityActive = lowGravity
     -- Ground decals and skid cues are short-lived. Repeated RoundState
     -- heartbeats must not destroy them; only actual phase/round changes
@@ -725,7 +728,13 @@ RunService:BindToRenderStep(
         landingCompression *= dynamicScale
         landingRebound *= dynamicScale
 
-        local surgeLean = speedSurgeActive and math.min(4.2, speed * 0.12) or 0
+        local surgeBonus = speedSurgeActive and LocomotionDynamics.footworkEligible(
+            roundPhase, player:GetAttribute("RoundParticipant"),
+            player:GetAttribute("RoundEliminated"), humanoid.Health
+        ) and SpeedSurgeFeedback.appliedBonus(humanoid:GetAttribute("SpeedSurgeProfile"),
+            lastRoundNumber, humanoid.WalkSpeed, speedSurgeTempo) or 0
+        local surgeLean = 3.1 * SpeedSurgeFeedback.drive(
+            surgeBonus, speed, heading, grounded, moving, reduced)
         local moonFloat = lowGravityActive and not grounded
             and math.sin(os.clock() * 2.0) * 1.4
             or 0
