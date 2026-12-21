@@ -1,3 +1,7 @@
+## Mix en manche : priorité au signal utile
+
+Un saut au signal, un impact vraiment proche ou un balayage peut déclencher une alerte courte et distincte. La musique et le fond continu baissent pendant cette alerte, pas le bruit de l’impact lui-même. Une même alerte n’est pas rejouée, même après un changement de priorité ou une sortie du mode muet. Aucun changement de danger ni nouveau fichier audio requis.
+
 ## Dangers combinés : une seule consigne de saut
 
 En pleine Fusion, une explosion vraiment proche peut encore prendre la priorité, mais un impact dont on est déjà sorti ne masque plus inutilement le saut ou la montée face à la lave. L’onde reste visible avec son compte à rebours. Seul le bandeau personnel dit quand sauter ; si le personnage est déjà en l’air, il annonce simplement l’onde. Ni les impacts ni la fenêtre de saut serveur ne changent.

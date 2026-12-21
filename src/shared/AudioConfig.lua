@@ -29,6 +29,13 @@ AudioConfig.Sfx = {
     ParkourTakeoff = {SoundId = "rbxasset://sounds/swoosh.wav", Volume = 0.12, PlaybackSpeed = 1.38},
     ParkourLanding = {SoundId = "rbxasset://sounds/collide.wav", Volume = 0.22, PlaybackSpeed = 1.08},
     JumpShock = {SoundId = "rbxasset://sounds/short spring sound.wav", Volume = 0.34, PlaybackSpeed = 1.15},
+    -- Existing short Roblox sounds, differently pitched so a timed
+    -- jump does not sound like a nearby bomb, a quake or end-of-round UI.
+    JumpSignal = {SoundId = "rbxasset://sounds/short spring sound.wav", Volume = 0.25, PlaybackSpeed = 1.48},
+    BombSignal = {SoundId = "rbxasset://sounds/switch.wav", Volume = 0.26, PlaybackSpeed = 1.12},
+    MeteorSignal = {SoundId = "rbxasset://sounds/swoosh.wav", Volume = 0.22, PlaybackSpeed = 1.69},
+    SweepSignal = {SoundId = "rbxasset://sounds/switch.wav", Volume = 0.19, PlaybackSpeed = 0.88},
+    FreezeSignal = {SoundId = "rbxasset://sounds/impact_water.mp3", Volume = 0.21, PlaybackSpeed = 1.58},
     Meteor = {SoundId = "rbxasset://sounds/collide.wav", Volume = 0.30, PlaybackSpeed = 0.9},
     Bombs = {SoundId = "rbxasset://sounds/collide.wav", Volume = 0.36, PlaybackSpeed = 0.7},
     Wind = {SoundId = "rbxasset://sounds/action_falling.ogg", Volume = 0.17, PlaybackSpeed = 0.85, Looped = true},

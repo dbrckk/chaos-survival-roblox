@@ -13,6 +13,7 @@ local TornadoVisualBindRules = require(ReplicatedStorage.Shared.TornadoVisualBin
 local TornadoWindRules = require(ReplicatedStorage.Shared.TornadoWindRules)
 local LavaGuidanceRules = require(ReplicatedStorage.Shared.LavaGuidanceRules)
 local HarborSweepGuidance = require(ReplicatedStorage.Shared.HarborSweepGuidance)
+local HazardAudioFocus = require(ReplicatedStorage.Shared.HazardAudioFocus)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local EmergencyEscapeRules = require(ReplicatedStorage.Shared.EmergencyEscapeRules)
 local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
@@ -514,6 +515,7 @@ local function clearLocalGuidance()
     trackedLava, lavaMode = nil, nil
     displayedWarning = nil
     showUrgentCue(nil)
+    HazardAudioFocus.set(nil, nil, nil)
     offscreenArrow.Visible = false
     hideBlastArrows()
     hideHarborArrows()
@@ -872,6 +874,27 @@ ensureRenderLoop = function()
                 or (showCue and nearestWarning or nil)
                 or (cueMode == "freeze" and freezeWarning or nil)
             showUrgentCue(cueMode)
+
+            -- Audio follows the action actually selected by the HUD.
+            -- Peripheral spots, an already airborne wave, and ongoing
+            -- frozen status do not generate repeated chirps.
+            local audioKind, audioToken
+            if showShock and not airborne and WarningRules.jumpActionWindow(shockRemaining) then
+                audioKind, audioToken = "JumpSignal", shockWarning
+            elseif showCue and nearestClearance <= 0.75 and threat.remaining <= 0.9 then
+                audioKind = nearestState.kind == "Bomb" and "BombSignal" or "MeteorSignal"
+                audioToken = nearestWarning
+            elseif showHarbor and harborGuide.phase == "Warning" then
+                local sweepStart = harborGuide.band:GetAttribute("HarborSweepWarningAt")
+                local sweepIndex = harborGuide.band:GetAttribute("HarborSweepIndex")
+                if type(sweepStart) == "number" and type(sweepIndex) == "number" then
+                    audioKind = "SweepSignal"
+                    audioToken = "sweep:" .. tostring(sweepIndex) .. ":" .. tostring(sweepStart)
+                end
+            elseif cueMode == "freeze" then
+                audioKind, audioToken = "FreezeSignal", freezeWarning
+            end
+            HazardAudioFocus.set(audioKind, audioToken, audioKind and lastRoundNumber or nil)
 
             offscreenArrow.Visible = false
             local camera = workspace.CurrentCamera
