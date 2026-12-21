@@ -1,3 +1,7 @@
+## Départ : lire le danger et repérer le premier geste
+
+Sur mobile, le haut de l’écran rappelle la tactique courte du vote. Les premières manches donnent ensuite un repère adapté à l’arène réellement chargée, par exemple une rampe extérieure sur Orbital. La flèche de parcours attend la validation du point d’arrivée. Sur PC, le compte à rebours et le signal de départ sont réservés aux joueurs admis ; une mise à jour en double ne coupe ni ne rejoue le départ. Aucun changement de difficulté ni de calendrier de manche.
+
 ## Vote : choisir une manière de jouer
 
 Chaque carte annonce son type de défi et une tactique courte, y compris sur les petits écrans. Les premiers du vote à égalité ne sont pas présentés comme des vainqueurs. Le son de sélection confirme uniquement le dernier choix réellement accepté par le serveur. Le vote, les modes solo et le choix final du danger restent gérés par le serveur.

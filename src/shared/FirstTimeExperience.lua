@@ -119,6 +119,25 @@ end
 
 -- Identify only map-owned first-run cues. Their marker attributes may
 -- replicate after the BasePart, so callers observe those attributes too.
+-- The spawn check is set by the server, not by a client seeing a rig.
+function FirstTimeExperience.admittedForStart(participant, eliminated, spawnClear)
+    return participant == true and eliminated ~= true and spawnClear == true
+end
+
+local READY_ROUTE_KEYS = {
+    Classic = "FIRST_READY_GRID",
+    Towers = "FIRST_READY_TOWERS",
+    Crossroads = "FIRST_READY_CROSSROADS",
+    Orbital = "FIRST_READY_ORBITAL",
+    Harbor = "FIRST_READY_HARBOR",
+}
+
+function FirstTimeExperience.readyRouteKey(state, replicatedId)
+    local arenaId, matches = FirstTimeExperience.arenaGuideIdentity(state, replicatedId)
+    if not matches then return "FIRST_READY_MAP_LOADING" end
+    return READY_ROUTE_KEYS[arenaId] or "FIRST_READY"
+end
+
 function FirstTimeExperience.guideAnchorKind(part, generated)
     if typeof(part) ~= "Instance" or not part:IsA("BasePart")
         or typeof(generated) ~= "Instance" then

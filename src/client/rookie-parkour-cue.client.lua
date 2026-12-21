@@ -390,6 +390,7 @@ local function update()
         and table.find(currentDisasters, "RisingLava") ~= nil
     if (currentPhase ~= "ready" and currentPhase ~= "round")
         or (not rookie and currentPhase ~= "round")
+        or (currentPhase == "ready" and player:GetAttribute("ArenaSpawnClear") ~= true)
         or player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true then
         hide()

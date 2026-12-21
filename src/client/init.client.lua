@@ -13,6 +13,7 @@ local AttentionBudgetRules = require(ReplicatedStorage.Shared.AttentionBudgetRul
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local BallotReceipt = require(ReplicatedStorage.Shared.BallotReceipt)
 local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
+local RoundJourneyRules = require(ReplicatedStorage.Shared.RoundJourneyRules)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -399,7 +400,7 @@ UITheme.addStroke(rookieCoach, UITheme.Colors.Blue, 1, 0.48)
 local countdownCard = Instance.new("Frame")
 countdownCard.Name = "RoundCountdown"
 countdownCard.AnchorPoint = Vector2.new(0.5, 0.5)
-countdownCard.Position = UDim2.fromScale(0.5, 0.46)
+countdownCard.Position = UDim2.fromScale(0.5, 0.37)
 countdownCard.Size = touchDevice
     and UDim2.new(0.50, 0, 0, 122)
     or UDim2.new(0.34, 0, 0, 136)
@@ -480,7 +481,21 @@ countdownSub.Parent = countdownCard
 UITheme.addTextConstraint(countdownSub, 11, 17)
 
 local countdownToken = 0
-local previousRoundPhase = nil
+local countdownModel = {}
+local currentReadySnapshot
+
+local function admittedForStart()
+    return FirstTimeExperience.admittedForStart(player:GetAttribute("RoundParticipant"),
+        player:GetAttribute("RoundEliminated"), player:GetAttribute("ArenaSpawnClear"))
+end
+
+local function hideCountdown()
+    countdownToken += 1
+    countdownCard.Visible = false
+    countdownGlyph.Visible = false
+    countdownGlyphSecondary.Visible = false
+    countdownModel.artKey = nil
+end
 
 local function cleanReadyTitle(value)
     local text = tostring(value or "CHAOS")
@@ -504,7 +519,8 @@ local function hazardGuidance(state, compact)
         local copy = nil
 
         if compact then
-            copy = action or hazardHint
+            copy = (state.phase == "ready" and CoreLocalization.voteTactic(localeId, disasterId, true))
+                or action or hazardHint
         elseif action and hazardHint then
             copy = action .. "  •  " .. hazardHint
         else
@@ -524,7 +540,6 @@ local function hazardGuidance(state, compact)
 end
 
 local function presentCountdown(state)
-    local phase = tostring(state.phase or "")
     local seconds = math.max(0, math.floor(tonumber(state.seconds) or 0))
 
     -- The top HUD already contains the disaster name, guidance and a
@@ -538,8 +553,10 @@ local function presentCountdown(state)
         return
     end
 
-    if phase == "ready" then
-        local alreadyVisible = previousRoundPhase == "ready" and countdownCard.Visible
+    local mode = RoundJourneyRules.countdownCue(countdownModel, state, admittedForStart())
+    if mode == "ignore" or mode == "hold" then return end
+    if mode == "ready" then
+        local alreadyVisible = countdownCard.Visible
         countdownToken += 1
         countdownCard.Visible = true
         countdownCard.BackgroundTransparency = 0.04
@@ -555,30 +572,26 @@ local function presentCountdown(state)
         local primaryId = state.disasterIds and state.disasterIds[1]
         local secondaryId = state.disasterIds and state.disasterIds[2]
 
-        countdownGlyph.Position = UDim2.fromScale(
-            state.doubleChaos and 0.78 or 0.82,
-            0.52
-        )
-        countdownGlyph.Size = UDim2.fromScale(
-            state.doubleChaos and 0.22 or 0.28,
-            state.doubleChaos and 0.58 or 0.68
-        )
-        renderHazardGlyph(
-            countdownGlyph,
-            primaryId,
-            accent,
-            state.doubleChaos and 0.72 or 0.66
-        )
-
-        if state.doubleChaos and secondaryId then
-            renderHazardGlyph(
-                countdownGlyphSecondary,
-                secondaryId,
-                UITheme.disasterAccent(secondaryId, UITheme.Colors.Violet),
-                0.72
+        local artKey = tostring(state.roundNumber) .. ":" .. tostring(primaryId)
+            .. ":" .. tostring(secondaryId) .. ":" .. tostring(state.doubleChaos == true)
+        if countdownModel.artKey ~= artKey then
+            countdownModel.artKey = artKey
+            countdownGlyph.Position = UDim2.fromScale(
+                state.doubleChaos and 0.78 or 0.82, 0.52
             )
-        else
-            countdownGlyphSecondary.Visible = false
+            countdownGlyph.Size = UDim2.fromScale(
+                state.doubleChaos and 0.22 or 0.28,
+                state.doubleChaos and 0.58 or 0.68
+            )
+            renderHazardGlyph(countdownGlyph, primaryId, accent,
+                state.doubleChaos and 0.72 or 0.66)
+
+            if state.doubleChaos and secondaryId then
+                renderHazardGlyph(countdownGlyphSecondary, secondaryId,
+                    UITheme.disasterAccent(secondaryId, UITheme.Colors.Violet), 0.72)
+            else
+                countdownGlyphSecondary.Visible = false
+            end
         end
 
         local survivorCount = math.max(
@@ -621,10 +634,9 @@ local function presentCountdown(state)
         return
     end
 
-    if previousRoundPhase == "ready" and phase == "round" then
+    if mode == "go" then
         if player:GetAttribute("ReduceMotion") == true then
-            countdownToken += 1
-            countdownCard.Visible = false
+            hideCountdown()
             return
         end
         countdownToken += 1
@@ -633,7 +645,7 @@ local function presentCountdown(state)
         countdownCard.BackgroundTransparency = 0.02
         countdownKicker.Text = CoreLocalization.text(localeId, "SURVIVE")
         countdownKicker.TextColor3 = UITheme.Colors.Green
-        countdownMain.Text = "GO!"
+        countdownMain.Text = CoreLocalization.text(localeId, "ROUND_START_GO")
         countdownSub.Text = CoreLocalization.text(localeId, "GO_SUB")
         countdownScale.Scale = 0.82
         TweenService:Create(
@@ -642,7 +654,7 @@ local function presentCountdown(state)
             {Scale = 1.08}
         ):Play()
 
-        task.delay(0.58, function()
+        task.delay(0.42, function()
             if token ~= countdownToken then
                 return
             end
@@ -666,10 +678,7 @@ local function presentCountdown(state)
         return
     end
 
-    countdownToken += 1
-    countdownGlyph.Visible = false
-    countdownGlyphSecondary.Visible = false
-    countdownCard.Visible = false
+    hideCountdown()
 end
 
 local dailyToast = Instance.new("Frame")
@@ -3341,7 +3350,7 @@ local function localizedStateCopy(state)
             displayTitle
         )
         local primary = state.disasterIds and state.disasterIds[1]
-        if state.doubleChaos then
+        if state.doubleChaos or (phase == "ready" and touchDevice) then
             displayHint = hazardGuidance(state, true) or displayHint
         else
             displayHint = CoreLocalization.hazardHint(localeId, primary) or displayHint
@@ -3370,15 +3379,17 @@ local function refreshRookieCoach()
     if phase == "ready" or phase == "round" then
         if player:GetAttribute("RoundEliminated") == true then
             coachKey = "FIRST_OUT"
-        elseif player:GetAttribute("RoundParticipant") ~= true then
-            coachKey = "FIRST_WATCH"
+        elseif player:GetAttribute("RoundParticipant") == false then
+            coachKey = phase == "ready" and "FIRST_READY_WATCH" or "FIRST_WATCH"
         elseif phase == "round" then
             coachKey = "FIRST_ROUND"
-        elseif touchDevice then
-            coachKey = "FIRST_READY"
+        elseif admittedForStart() then
+            local generated = workspace:FindFirstChild("GeneratedMap")
+            local arena = generated and generated:FindFirstChild("Arena")
+            coachKey = FirstTimeExperience.readyRouteKey(
+                currentReadySnapshot, arena and arena:GetAttribute("VariantId"))
         else
-            coachKey = UserInputService.GamepadEnabled
-                and "GAMEPAD_CONTROLS" or "KEYBOARD_CONTROLS"
+            coachKey = "FIRST_READY_MAP_LOADING"
         end
     elseif votingOpen then
         coachKey = "FIRST_VOTE"
@@ -3397,27 +3408,36 @@ local function refreshRookieCoach()
 end
 
 -- RoundState and player attributes can reach the client in either order.
-for _, attribute in ipairs({
-    "Games", "SessionRoundsPlayed", "RoundParticipant", "RoundEliminated",
-}) do
+for _, attribute in ipairs({"Games", "SessionRoundsPlayed"}) do
     player:GetAttributeChangedSignal(attribute):Connect(refreshRookieCoach)
+end
+for _, attribute in ipairs({"RoundParticipant", "RoundEliminated", "ArenaSpawnClear"}) do
+    player:GetAttributeChangedSignal(attribute):Connect(function()
+        refreshRookieCoach()
+        if currentReadySnapshot then
+            presentCountdown(currentReadySnapshot)
+        elseif not admittedForStart() then
+            hideCountdown()
+        end
+    end)
 end
 
 stateEvent.OnClientEvent:Connect(function(state)
     -- A malformed RoundState must not crash or replace a valid HUD.
-    if type(state) ~= "table" then return end
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
+    local observedRound = tonumber(state.roundNumber)
+    if observedRound and (observedRound < 1 or observedRound >= math.huge
+        or observedRound ~= math.floor(observedRound)) then observedRound = nil end
+    if observedRound and lastObservedRoundNumber
+        and observedRound < lastObservedRoundNumber then return end
+    currentReadySnapshot = state.phase == "ready" and state or nil
     BallotReceipt.sync(ballot, state.ballotSerial, state.phase == "intermission"
         and FirstTimeExperience.hasVoteOptions(state) and state.preparingArena ~= true)
     presentCountdown(state)
 
     local previousHudPhase = currentHudPhase
     currentHudPhase = tostring(state.phase or "waiting")
-    local observedRound = tonumber(state.roundNumber)
-    if observedRound and observedRound > 0 and observedRound < math.huge
-        and (not lastObservedRoundNumber or observedRound > lastObservedRoundNumber)
-    then
-        lastObservedRoundNumber = observedRound
-    end
+    if observedRound then lastObservedRoundNumber = observedRound end
     currentHudVoteOptions = state.voteOptions
     currentHudPreparing = currentHudPhase == "intermission" and state.preparingArena == true
     local gamesPlayed = FirstTimeExperience.effectiveGames(
@@ -3592,7 +3612,6 @@ stateEvent.OnClientEvent:Connect(function(state)
     -- Remove stale touch targets when an intermission vote closes.
     showVotes(votingOpen and currentHudVoteOptions or nil)
 
-    previousRoundPhase = tostring(state.phase or "")
 end)
 
 

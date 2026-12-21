@@ -10,6 +10,7 @@ local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local ImpactAudioRules = require(ReplicatedStorage.Shared.ImpactAudioRules)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
+local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 
 local player = Players.LocalPlayer
@@ -826,14 +827,16 @@ stateEvent.OnClientEvent:Connect(function(state)
         )
     end
 
+    local admitted = FirstTimeExperience.admittedForStart(player:GetAttribute("RoundParticipant"),
+        player:GetAttribute("RoundEliminated"), player:GetAttribute("ArenaSpawnClear"))
     if phase == "ready" then
         stopDisasterLoop()
-        if cueChanged then
+        if cueChanged and admitted then
             play("Ready")
         end
 
         local readySecond = math.floor(seconds)
-        if readySecond >= 1
+        if admitted and readySecond >= 1
             and readySecond <= 3
             and readySecond ~= lastReadyCountdown
         then
@@ -852,7 +855,9 @@ stateEvent.OnClientEvent:Connect(function(state)
         setDisasterLoop(state.disasterIds)
 
         if cueChanged then
-            play(state.doubleChaos and "DoubleChaos" or "RoundStart")
+            if admitted then
+                play(state.doubleChaos and "DoubleChaos" or "RoundStart")
+            end
 
             for index, id in ipairs(state.disasterIds or {}) do
                 local accent = AudioConfig.DisasterAccent[id]
