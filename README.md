@@ -1,3 +1,7 @@
+## Résultats : comprendre la défaite et préparer le prochain essai
+
+Après une élimination, la carte compare le vrai temps de survie à la durée prévue de la manche avec une jauge statique, même si les récompenses ne sont pas encore confirmées. Le temps passé à regarder les bots ne compte pas. Une victoire anticipée conserve son affichage de victoire, sans fausse barre incomplète. Après une chute, le conseil propre à l’arène se retrouve en spectateur, dans les résultats et au lobby.
+
 ## Alertes et transitions de manche
 
 Les bombes, météores, ondes de choc et gels portent le numéro de leur manche dès le premier envoi du serveur. Le bandeau, les contours et les effets locaux attendent la manche correspondante ; une alerte en retard ne réapparaît pas au résultat ou au replay. Une alerte reçue juste avant les données de manche reprend au temps serveur réel, sans redémarrer son compte à rebours.

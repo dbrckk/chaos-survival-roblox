@@ -69,6 +69,8 @@ function RoundResultState.snapshot(context)
         seconds = nonnegativeInt(context.seconds),
         elapsedSeconds = context.elapsedSeconds ~= nil
             and nonnegativeInt(context.elapsedSeconds) or nil,
+        plannedSeconds = context.plannedSeconds ~= nil
+            and nonnegativeInt(context.plannedSeconds) or nil,
         doubleChaos = context.doubleChaos == true,
         fusionName = context.fusionName,
         soloMode = context.soloMode == true,

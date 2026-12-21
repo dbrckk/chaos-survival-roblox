@@ -1755,6 +1755,29 @@ resultMeta.ZIndex = 22
 resultMeta.Text = ""
 resultMeta.Parent = resultCard
 
+local resultSurvivalTrack = Instance.new("Frame")
+do
+    local rail = resultSurvivalTrack
+    rail.Name = "SurvivalTimeline"
+    rail.AnchorPoint = Vector2.new(0.5, 0)
+    rail.Position = UDim2.fromScale(0.5, 0.687)
+    rail.Size = UDim2.new(0.66, 0, 0, 3)
+    rail.BackgroundColor3 = UITheme.Colors.PanelSoft
+    rail.BorderSizePixel = 0
+    rail.Visible = false
+    rail.ZIndex = 22
+    rail.Parent = resultCard
+    UITheme.addCorner(rail, UITheme.Corners.Pill)
+    local fill = Instance.new("Frame")
+    fill.Name = "Played"
+    fill.Size = UDim2.fromScale(0, 1)
+    fill.BackgroundColor3 = UITheme.Colors.Cyan
+    fill.BorderSizePixel = 0
+    fill.ZIndex = rail.ZIndex + 1
+    fill.Parent = rail
+    UITheme.addCorner(fill, UITheme.Corners.Pill)
+end
+
 local resultTip = Instance.new("TextLabel")
 resultTip.Name = "ResultTip"
 resultTip.Size = UDim2.new(1, -28, 0.082, 0)
@@ -2305,7 +2328,12 @@ local function showRoundFeedback(feedback)
     local prioritizeAdvice = touchDevice and not survived and not isSpectator
     -- Give the tip two readable lines on short touch screens without
     -- moving the return timer or adding another overlay.
-    resultTip.Size = UDim2.new(1, -28, prioritizeAdvice and 0.178 or 0.082, 0)
+    local timeline, actualTime, plannedTime = ResultPresentation.survivalTimeline(feedback)
+    resultSurvivalTrack.Visible = timeline ~= nil
+    if timeline then resultSurvivalTrack.Played.Size = UDim2.fromScale(timeline, 1) end
+    resultMeta.Size = UDim2.new(1, -28, timeline and 0.114 or 0.13, 0)
+    resultTip.Position = UDim2.new(0, 14, timeline and 0.715 or 0.705, 0)
+    resultTip.Size = UDim2.new(1, -28, prioritizeAdvice and 0.173 or 0.082, 0)
     local replay = if prioritizeAdvice then nil else ResultPresentation.replayHighlight(feedback, localeId)
     resultMilestone.Visible = replay ~= nil
     resultMilestone.Text = replay and replay.Text or ""
@@ -2448,8 +2476,10 @@ local function showRoundFeedback(feedback)
                 .. tostring(disasterMastery.tier or "ROOKIE")
         )
     end
-    local timePlayed = feedback.elapsedSeconds ~= nil
-        and CoreLocalization.text(localeId, "RESULT_TIME_PLAYED", feedback.elapsedSeconds)
+    local timePlayed = timeline
+        and CoreLocalization.text(localeId, "RESULT_SURVIVAL_TIMELINE", actualTime, plannedTime)
+        or (feedback.elapsedSeconds ~= nil
+            and CoreLocalization.text(localeId, "RESULT_TIME_PLAYED", feedback.elapsedSeconds))
     if timePlayed then table.insert(tags, timePlayed) end
 
     if touchDevice then

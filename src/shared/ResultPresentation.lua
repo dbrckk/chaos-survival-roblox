@@ -20,11 +20,11 @@ end
 local ELIMINATION_COPY = {
     Meteor = {
         title = "HIT BY METEOR",
-        tip = "Move as soon as the orange warning circle appears",
+        tip = "Step outside the diamond-marked boundary before impact",
     },
     Bomb = {
         title = "CAUGHT IN BOMB BLAST",
-        tip = "Leave red markers before they detonate",
+        tip = "Leave the marked blast perimeter as soon as the countdown starts",
     },
     Lava = {
         title = "CAUGHT BY LAVA",
@@ -36,7 +36,7 @@ local ELIMINATION_COPY = {
     },
     JumpShock = {
         title = "KNOCKED OFF BY SHOCKWAVE",
-        tip = "Time your jump to clear the blue shockwave",
+        tip = "Wait for JUMP!, then jump over the wave",
     },
     LowGravity = {
         title = "DRIFTED OFF THE ARENA",
@@ -59,11 +59,11 @@ local ELIMINATION_COPY = {
 local ELIMINATION_COPY_FR = {
     Meteor = {
         title = "FRAPPÉ PAR UN MÉTÉORE",
-        tip = "Bouge dès que le cercle d'alerte orange apparaît",
+        tip = "Sors du contour marqué de losanges avant l’impact",
     },
     Bomb = {
         title = "PRIS DANS UNE EXPLOSION",
-        tip = "Quitte les zones rouges avant l'explosion",
+        tip = "Sors du périmètre de l’explosion dès le compte à rebours",
     },
     Lava = {
         title = "RATTRAPÉ PAR LA LAVE",
@@ -75,7 +75,7 @@ local ELIMINATION_COPY_FR = {
     },
     JumpShock = {
         title = "ÉJECTÉ PAR L'ONDE DE CHOC",
-        tip = "Saute au bon moment pour esquiver l'onde bleue",
+        tip = "Attends « SAUTE ! », puis saute par-dessus l’onde",
     },
     LowGravity = {
         title = "SORTI DE L'ARÈNE",
@@ -117,22 +117,27 @@ local ARENA_FALL_TIPS = {
     Classic = {
         en = "Land in the middle of each deck before jumping again",
         fr = "Vise le milieu du palier avant de sauter à nouveau",
+        shortEn = "LAND IN THE MIDDLE", shortFr = "VISE LE MILIEU",
     },
     Towers = {
         en = "Climb one platform at a time",
         fr = "Monte un palier à la fois, sans sauter d’étage",
+        shortEn = "ONE DECK AT A TIME", shortFr = "UN PALIER À LA FOIS",
     },
     Crossroads = {
         en = "Turn on the deck, then jump straight toward the next",
         fr = "Tourne au sol, puis saute droit vers le palier suivant",
+        shortEn = "TURN BEFORE JUMPING", shortFr = "TOURNE AVANT LE SAUT",
     },
     Orbital = {
         en = "Take an outer ramp before crossing to the raised ring",
         fr = "Suis une rampe extérieure avant de traverser vers l’anneau",
+        shortEn = "TAKE THE OUTER RAMP", shortFr = "PRENDS LA RAMPE",
     },
     Harbor = {
         en = "Aim for the middle of the timber platforms",
         fr = "Vise le milieu des plateformes en bois",
+        shortEn = "AIM FOR THE DECK CENTER", shortFr = "VISE LE MILIEU DU PALIER",
     },
 }
 
@@ -143,6 +148,18 @@ function ResultPresentation.playedSeconds(survived, roundElapsed, eliminationEla
         return nil
     end
     return math.floor(value)
+end
+
+-- Show the loss against the original round timer, never against a
+-- longer bot finale or an invented record. Winners can end early by
+-- being the last survivor, so they keep their existing victory display.
+function ResultPresentation.survivalTimeline(feedback)
+    if type(feedback) ~= "table" or feedback.survived ~= false
+        or feedback.spectating == true then return nil end
+    local actual = ResultPresentation.playedSeconds(false, nil, feedback.elapsedSeconds)
+    local planned = ResultPresentation.playedSeconds(false, nil, feedback.plannedSeconds)
+    if actual == nil or not planned or planned <= 0 or actual > planned then return nil end
+    return actual / planned, actual, planned
 end
 
 function ResultPresentation.eliminationCopy(feedback, localeId)
@@ -178,10 +195,10 @@ local ELIMINATION_TO_DISASTER = {
 -- The board still shows the actual disasters and the next voting action.
 local REPLAY_ACTIONS_EN = {
     Meteor = "MOVE EARLY",
-    Bomb = "LEAVE RED ZONES",
+    Bomb = "LEAVE THE BLAST ZONE",
     Lava = "CLIMB HIGHER",
     Tornado = "DODGE THE WIND",
-    JumpShock = "TIME YOUR JUMP",
+    JumpShock = "WAIT FOR JUMP!",
     LowGravity = "STEER IN THE AIR",
     DisappearingPlatforms = "LEAVE FLASHING DECKS",
     ShrinkingArena = "REACH THE CENTER",
@@ -189,18 +206,21 @@ local REPLAY_ACTIONS_EN = {
 }
 local REPLAY_ACTIONS_FR = {
     Meteor = "BOUGE PLUS TÔT",
-    Bomb = "QUITTE LE ROUGE",
+    Bomb = "SORS DU PÉRIMÈTRE",
     Lava = "MONTE PLUS HAUT",
     Tornado = "ÉVITE LA TORNADE",
-    JumpShock = "SAUTE À TEMPS",
+    JumpShock = "ATTENDS « SAUTE ! »",
     LowGravity = "CORRIGE EN L'AIR",
     DisappearingPlatforms = "QUITTE LES DALLES",
     ShrinkingArena = "VA AU CENTRE",
     Fall = "VISE TON SAUT",
 }
 
-local function replayAction(cause, localeId)
-    local actions = french(localeId) and REPLAY_ACTIONS_FR or REPLAY_ACTIONS_EN
+local function replayAction(cause, localeId, arenaId)
+    local fr = french(localeId)
+    local arenaTip = cause == "Fall" and ARENA_FALL_TIPS[arenaId]
+    if arenaTip then return fr and arenaTip.shortFr or arenaTip.shortEn end
+    local actions = fr and REPLAY_ACTIONS_FR or REPLAY_ACTIONS_EN
     return actions[cause]
 end
 
@@ -220,9 +240,9 @@ function ResultPresentation.eliminationStamp(stamp, roundNumber)
     return cause, ResultPresentation.playedSeconds(false, nil, tonumber(seconds))
 end
 
-function ResultPresentation.spectatorReplayTip(stamp, roundNumber, localeId)
+function ResultPresentation.spectatorReplayTip(stamp, roundNumber, localeId, arenaId)
     local cause = ResultPresentation.eliminationStamp(stamp, roundNumber)
-    return cause and replayAction(cause, localeId) or nil
+    return cause and replayAction(cause, localeId, arenaId) or nil
 end
 
 -- Merge personal evidence only into a confirmed participant's loss.
@@ -259,7 +279,7 @@ function ResultPresentation.lobbyReplayCue(feedback, localeId)
         return fr and "SURVÉCU — REJOUE !" or "SURVIVED — PLAY AGAIN!"
     end
     if feedback.survived ~= false then return nil end
-    local action = replayAction(tostring(feedback.eliminationCause or ""), localeId)
+    local action = replayAction(tostring(feedback.eliminationCause or ""), localeId, feedback.arenaId)
     if action then
         return (fr and "REVANCHE : " or "REMATCH: ") .. action
     end
@@ -317,6 +337,7 @@ function ResultPresentation.fallbackFeedback(state, userId, participating, stamp
         spectating = not played,
         pendingRewards = played,
         elapsedSeconds = won and ResultPresentation.playedSeconds(true, state.elapsedSeconds) or nil,
+        plannedSeconds = state.plannedSeconds,
         roundNumber = state.roundNumber,
         arenaId = state.arenaId,
         arenaName = state.arenaName,

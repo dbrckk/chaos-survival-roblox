@@ -590,7 +590,8 @@ local function roundSummary()
         local tip = ResultPresentation.spectatorReplayTip(
             player:GetAttribute("RoundEliminationHint"),
             tonumber(state.roundNumber),
-            localeId
+            localeId,
+            state.arenaId
         )
         if tip then
             -- The top HUD retains the survivor count. Use this scarce

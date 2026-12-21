@@ -2605,6 +2605,7 @@ while true do
         roundNumber = roundNumber,
         seconds = roundSettings.PostRoundSeconds,
         elapsedSeconds = roundElapsed,
+        plannedSeconds = roundSettings.RoundSeconds,
         participantUserIds = participantUserIds,
         survivorUserIds = survivorUserIds,
         aiSurvivorsAlive = aiSurvivorsAtFinish,
@@ -2894,6 +2895,7 @@ while true do
                 end)(),
                 doubleChaos = #selectedSet > 1,
                 soloMode = roundSettings.Solo,
+                plannedSeconds = resultSnapshot.plannedSeconds,
                 elapsedSeconds = ResultPresentation.playedSeconds(
                     survived, roundElapsed, balanceMetrics.deathSeconds[p.UserId]),
                 criticalSurvival = criticalSurvival,
@@ -2921,6 +2923,7 @@ while true do
                     survived = survivedById[p.UserId] == true,
                     soleSurvivor = resultSnapshot.soleSurvivorUserId == p.UserId,
                     rewardsUnavailable = true,
+                    plannedSeconds = resultSnapshot.plannedSeconds,
                     elapsedSeconds = ResultPresentation.playedSeconds(
                         survivedById[p.UserId] == true, roundElapsed,
                         balanceMetrics.deathSeconds[p.UserId]),
