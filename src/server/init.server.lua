@@ -1210,6 +1210,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         -- This is a per-round server-only statistic, never a cash grant.
         player:SetAttribute("RoundBotDashReceived", 0)
         player:SetAttribute("RoundBlastHPSaved", 0)
+        player:SetAttribute("RoundCorridorHPSaved", 0)
         player:SetAttribute("RoundParticipant", true)
         player:SetAttribute("RoundEliminationHint", nil)
         player:SetAttribute("RoundEliminated", false)
@@ -1504,11 +1505,16 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 end
             end
         end,
-        OnBlastProtection = function(player, saved)
-            if AISurvivorService.isBotSubject(player) or player.Parent ~= Players
+        OnBlastProtection = function(player, saved, source)
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or AISurvivorService.isBotSubject(player) or player.Parent ~= Players
                 or eliminated[player.UserId] then return end
             player:SetAttribute("RoundBlastHPSaved",
                 (tonumber(player:GetAttribute("RoundBlastHPSaved")) or 0) + saved)
+            if source == "Corridor" then
+                player:SetAttribute("RoundCorridorHPSaved",
+                    (tonumber(player:GetAttribute("RoundCorridorHPSaved")) or 0) + saved)
+            end
         end,
         OnHazardNearMiss = function(player, kind, distance, radius)
             if not roundActive or hazardRoundNumber ~= roundNumber
@@ -2874,6 +2880,8 @@ while true do
                     p:GetAttribute("RoundTeamDashShared")) or 0)),
                 blastHPSaved = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBlastHPSaved")) or 0)),
+                corridorHPSaved = math.max(0, math.floor(tonumber(
+                    p:GetAttribute("RoundCorridorHPSaved")) or 0)),
                 botDashReceived = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBotDashReceived")) or 0)),
                 parkourBest = roundParkourBest,

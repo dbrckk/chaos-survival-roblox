@@ -68,7 +68,7 @@ function DisasterImpact.applyRadialDamage(ctx, position, radius, maxDamage, haza
                 local healthBefore = humanoid.Health
                 local unprotectedLoss = math.min(damage, healthBefore)
                 local appliedDamage = unprotectedLoss
-                local reportShieldAbsorption
+                local reportShieldAbsorption, shieldSource
                 -- A player-activated shared protective field may reduce
                 -- only real Meteor/Bomb hits. Invoke the server-owned
                 -- arena callback with the ACTUAL server character position,
@@ -78,7 +78,7 @@ function DisasterImpact.applyRadialDamage(ctx, position, radius, maxDamage, haza
                     -- Apply the multiplier to the actual blast, not to
                     -- remaining HP. A lethal 50-point blast must not
                     -- become 3 points simply because the victim has 8 HP.
-                    local ok, reduced, report = pcall(
+                    local ok, reduced, report, source = pcall(
                         ctx.ImpactShieldMitigation,
                         root.Position, hazardKind, damage
                     )
@@ -92,7 +92,9 @@ function DisasterImpact.applyRadialDamage(ctx, position, radius, maxDamage, haza
                         appliedDamage = math.clamp(
                             math.floor(reduced + 0.5),
                             math.min(1, unprotectedLoss), unprotectedLoss)
-                        if type(report) == "function" then reportShieldAbsorption = report end
+                        if type(report) == "function" then
+                            reportShieldAbsorption, shieldSource = report, source
+                        end
                     end
                 end
                 local cancelCause
@@ -113,7 +115,7 @@ function DisasterImpact.applyRadialDamage(ctx, position, radius, maxDamage, haza
                     if saved > 0 then
                         pcall(reportShieldAbsorption, saved)
                         if type(ctx.OnBlastProtection) == "function" then
-                            pcall(ctx.OnBlastProtection, player, saved)
+                            pcall(ctx.OnBlastProtection, player, saved, shieldSource)
                         end
                     end
                 end

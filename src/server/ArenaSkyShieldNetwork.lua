@@ -35,18 +35,25 @@ Shield.BotReach = 7.5
 local activeRound = nil
 local COPY_TAG = "ChaosBlastShieldCopy"
 
-function Shield.linkOpportunity(stations, entry, now)
+-- Latest instant to START holding the second generator. The safety
+-- margin is shared by the invitation, local clock and bot decisions.
+local LINK_START_MARGIN = Shield.HoldSeconds + 0.15
+function Shield.linkStartDeadline(stations, entry, now)
     if entry.floorValid ~= true or entry.readyAt > now or entry.activeUntil > now then
-        return false
+        return nil
     end
+    local deadline
     for _, other in ipairs(stations) do
-        if other ~= entry and other.floorValid == true and other.model.Parent
-            and other.activeUntil > now + Shield.HoldSeconds + 0.15 then
-            return true
+        if other ~= entry and other.floorValid == true and other.model.Parent then
+            local latestStart = other.activeUntil - LINK_START_MARGIN
+            if latestStart > now and (not deadline or latestStart > deadline) then
+                deadline = latestStart
+            end
         end
     end
-    return false
+    return deadline
 end
+
 Shield.Offsets = {
     -- Visible from the initial eight spawn pads: every first-minute
     -- participant is within 24 studs of at least one real defense zone.
@@ -147,7 +154,7 @@ local function createTimer(banner, palette)
     label.Name = "TimeRemaining"
     label.AnchorPoint = Vector2.new(0.5, 0)
     label.Position = UDim2.new(0.5, 0, 1, -16)
-    label.Size = UDim2.fromOffset(98, 16)
+    label.Size = UDim2.fromOffset(112, 16)
     label.BackgroundColor3 = Color3.fromRGB(15, 29, 41)
     label.BackgroundTransparency = 0.18
     label.BorderSizePixel = 0
@@ -468,7 +475,7 @@ local function humanBeneficiary(round, entry, now)
                     for _, other in ipairs(round.stations) do
                         if other ~= entry and other.model.Parent == round.folder
                             and other.floorValid
-                            and other.activeUntil > now + Shield.HoldSeconds
+                            and other.activeUntil > now + LINK_START_MARGIN
                             and Shield.linkContains(other.center, entry.center,
                                 position, entry.groundY) then
                             wouldCover = true
@@ -605,7 +612,7 @@ function Shield.activate(entry, actor, fromBot)
 
     -- A single wake hides the invitation once the remaining overlap is
     -- too short to hold the second prompt, before the first field expires.
-    task.delay(Shield.Duration - Shield.HoldSeconds - 0.14, function()
+    task.delay(Shield.Duration - LINK_START_MARGIN + 0.01, function()
         if round.active() and entry.generation == ticket and round.refreshLinks then
             round.refreshLinks()
         end
@@ -702,6 +709,7 @@ function Shield.start(ctx)
             entry.prompt.Enabled = false
             if entry.model.Parent then
                 setPhase(entry, "Offline")
+                entry.model:SetAttribute("ShieldLinkStartUntil", nil)
             end
         end
     end
@@ -782,12 +790,23 @@ function Shield.start(ctx)
             end
         end
         folder:SetAttribute("ActiveShieldGenerators", activeCount)
+        local serverNow = workspace:GetServerTimeNow()
         for _, entry in ipairs(stations) do
-            if entry.model.Parent == folder and entry.prompt.Enabled then
-                local canLink = Shield.linkOpportunity(stations, entry, now)
-                entry.prompt.ActionText = canLink and "LINK SHIELDS" or "PROTECT TEAM"
-                entry.label.Text = canLink and "LINK AVAILABLE\nHOLD TO CONNECT"
-                    or "TEAM SHIELD\nHOLD TO ACTIVATE"
+            if entry.model.Parent == folder then
+                local deadline = entry.prompt.Enabled
+                    and Shield.linkStartDeadline(stations, entry, now) or nil
+                -- Shrink refreshes may run very often. Do not replicate
+                -- a newly converted timestamp if the source did not change.
+                if entry.linkStartDeadline ~= deadline then
+                    entry.linkStartDeadline = deadline
+                    entry.model:SetAttribute("ShieldLinkStartUntil",
+                        deadline and serverNow + (deadline - now) or nil)
+                end
+                if entry.prompt.Enabled then
+                    entry.prompt.ActionText = deadline and "LINK SHIELDS" or "PROTECT TEAM"
+                    entry.label.Text = deadline and "LINK AVAILABLE\nHOLD TO CONNECT"
+                        or "TEAM SHIELD\nHOLD TO ACTIVATE"
+                end
             end
         end
         local linkedCount = 0
@@ -922,7 +941,7 @@ function Shield.start(ctx)
                         math.floor(link.absorbed))
                     link.label.Text = "TEAM LINK ACTIVE\n"
                         .. tostring(math.floor(link.absorbed)) .. " HP SAVED"
-                end
+                end, "Corridor"
             end
         end
         return damage

@@ -2422,8 +2422,11 @@ local function showRoundFeedback(feedback)
     local teamDashShared = math.max(0, math.floor(tonumber(feedback.teamDashShared) or 0))
     local botDashReceived = math.max(0, math.floor(tonumber(feedback.botDashReceived) or 0))
     local blastHPSaved = math.max(0, math.floor(tonumber(feedback.blastHPSaved) or 0))
+    local corridorHPSaved = math.max(0, math.floor(tonumber(feedback.corridorHPSaved) or 0))
+    local shieldKey = corridorHPSaved > 0 and corridorHPSaved == blastHPSaved
+        and "RESULT_BLAST_CORRIDOR_TAG" or "RESULT_BLAST_SHIELD_TAG"
     local shieldTag = blastHPSaved > 0
-        and CoreLocalization.text(localeId, "RESULT_BLAST_SHIELD_TAG", blastHPSaved) or nil
+        and CoreLocalization.text(localeId, shieldKey, blastHPSaved) or nil
     if shieldTag then table.insert(tags, shieldTag) end
     if botDashReceived > 0 then
         table.insert(tags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))

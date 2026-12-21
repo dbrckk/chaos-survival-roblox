@@ -8,6 +8,9 @@ local CoreLocalization = require(Shared.CoreLocalization)
 local ShieldPresentation = require(Shared.ShieldPresentation)
 
 local french = CoreLocalization.language(LocalizationService.RobloxLocaleId) == "fr"
+local PREFIX = if french
+    then {recharge = "RECHARGE ", protection = "PROTECTION ", link = "RELIE SOUS "}
+    else {recharge = "READY IN ", protection = "PROTECTED ", link = "LINK WITHIN "}
 local TAG = "ChaosBlastShieldClock"
 local bindings = {}
 local ticking = {}
@@ -19,13 +22,12 @@ local function draw(binding, now)
     if not phase and model:GetAttribute("ShieldCorridorActive") == true then
         phase = "Linked"
     end
-    local seconds, recharge = ShieldPresentation.countdown(phase,
-        model:GetAttribute("ShieldActiveUntil"), model:GetAttribute("ShieldReadyAt"), now)
+    local seconds, mode = ShieldPresentation.countdown(phase,
+        model:GetAttribute("ShieldActiveUntil"), model:GetAttribute("ShieldReadyAt"), now,
+        model:GetAttribute("ShieldLinkStartUntil"))
     local label = binding.label
     if seconds then
-        local prefix = if recharge then (french and "RECHARGE " or "READY IN ")
-            else (french and "PROTECTION " or "PROTECTED ")
-        local copy = prefix .. seconds .. " s"
+        local copy = PREFIX[mode] .. seconds .. " s"
         if label.Text ~= copy then label.Text = copy end
     end
     local visible = seconds ~= nil and binding.banner.Enabled
@@ -63,7 +65,7 @@ local function bind(label)
     local function onChange()
         if bindings[label] == binding then refresh(binding) end
     end
-    for _, name in ipairs({"ShieldPhase", "ShieldActiveUntil", "ShieldReadyAt", "ShieldCorridorActive"}) do
+    for _, name in ipairs({"ShieldPhase", "ShieldActiveUntil", "ShieldReadyAt", "ShieldCorridorActive", "ShieldLinkStartUntil"}) do
         table.insert(binding.signals, model:GetAttributeChangedSignal(name):Connect(onChange))
     end
     table.insert(binding.signals, banner:GetPropertyChangedSignal("Enabled"):Connect(onChange))

@@ -1,3 +1,7 @@
+## Boucliers : savoir quand relier et voir ce que la liaison a évité
+
+Quand un premier générateur est actif, le second affiche le temps restant pour commencer à relier les deux. Hors délai, il ne propose plus que sa zone de protection locale. Le bilan distingue les PV réellement préservés par une liaison quand elle est seule à avoir protégé le joueur. Pas de bonus, de fenêtre de dégâts ni de protection contre la lave ajoutés.
+
 ## Storm Harbor : contourner un chemin bloqué
 
 Quand le bord le plus proche de la voie de fret est impraticable, le chevron cherche une autre sortie atteignable avant le balayage. Il ne valide ni un passage au-dessus du vide, ni un trajet traversant une autre alerte. Faute de sortie vérifiée, le HUD prévient toujours du danger sans afficher de flèche. Sur mobile, les chevrons de secours restent fixes et leur teinte crème les sépare des marqueurs de danger.
