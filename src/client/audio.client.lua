@@ -885,7 +885,7 @@ stateEvent.OnClientEvent:Connect(function(state)
             end
         end
 
-        if seconds <= 5 and seconds > 0 and seconds ~= lastCountdown then
+        if state.botShowdown ~= true and seconds <= 5 and seconds > 0 and seconds ~= lastCountdown then
             play("Countdown", 0.02)
             lastCountdown = seconds
         end

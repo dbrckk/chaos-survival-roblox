@@ -203,6 +203,9 @@ stateEvent.OnClientEvent:Connect(function(state)
         and number == math.floor(number) then impactRound = number end
     impactPhase = state.phase
     local finalRush = state.phase == "round" and state.finalRush == true
+        and state.botShowdown ~= true
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
     if finalRush and not lastFinalRush then
         pulse(0.30, 0.08, false)
     end

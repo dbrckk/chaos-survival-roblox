@@ -37,4 +37,14 @@ function SoloRules.reward(baseAmount, multiplier)
     return math.max(0, math.floor((baseAmount * multiplier) + 0.5))
 end
 
+-- Only invoked after the final human falls. Keep the remaining bots and
+-- hazards real but give a solo player a shorter path back to a vote.
+-- Monotonic: a new spectator or a change in the bot count cannot extend it.
+function SoloRules.botFinaleDeadline(previous, now, physicalEnd, nominalRemaining, solo, livingBots)
+    if previous and not solo then return previous end
+    local budget = solo and (livingBots == 1 and 1.25 or 3) or 6
+    local nextDeadline = math.min(physicalEnd, now + math.min(nominalRemaining, budget))
+    return previous and math.min(previous, nextDeadline) or nextDeadline
+end
+
 return SoloRules

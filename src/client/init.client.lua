@@ -3329,8 +3329,11 @@ local function localizedStateCopy(state)
     if phase == "round" and state.botShowdown == true then
         -- Only the spectator presentation uses the shorter finale timer.
         -- Keep state.seconds unchanged for hazards and round mechanics.
-        displayTitle = CoreLocalization.text(localeId, "BOT_SHOWDOWN")
-        displayHint = CoreLocalization.text(localeId, "BOT_SHOWDOWN_HINT")
+        local lastStanding = state.botShowdownLastStanding == true
+        displayTitle = CoreLocalization.text(localeId, lastStanding
+            and "BOT_SHOWDOWN_LAST" or "BOT_SHOWDOWN")
+        displayHint = CoreLocalization.text(localeId, lastStanding
+            and "BOT_SHOWDOWN_LAST_HINT" or "BOT_SHOWDOWN_HINT")
     elseif phase == "intermission" and state.preparingArena == true then
         displayTitle = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA")
         local chosen = type(state.selectedDisasterId) == "string"
@@ -3579,7 +3582,12 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     refreshRookieCoach()
 
-    if state.phase == "ready" then
+    local watchingFinale = state.phase == "round" and state.botShowdown == true
+    if watchingFinale then
+        setTimerPalette(UITheme.Colors.PanelRaised, state.botShowdownLastStanding == true
+            and UITheme.Colors.Gold or UITheme.Colors.Violet)
+        timer.Rotation = 0
+    elseif state.phase == "ready" then
         setTimerPalette(UITheme.Colors.Blue, UITheme.Colors.Cyan)
         timer.Rotation = 0
     elseif state.phase == "round" and (state.seconds or 0) <= 5 then
@@ -3592,10 +3600,17 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     local primaryDisasterId = state.disasterIds and state.disasterIds[1]
     local activeUiAccent = UITheme.disasterAccent(primaryDisasterId, UITheme.Colors.Cyan)
-    topAccent.BackgroundColor3 = activeUiAccent
-    topStroke.Color = state.doubleChaos and UITheme.Colors.Violet or activeUiAccent
+    local finaleAccent = watchingFinale and (state.botShowdownLastStanding == true
+        and UITheme.Colors.Gold or UITheme.Colors.Violet) or nil
+    topAccent.BackgroundColor3 = finaleAccent or activeUiAccent
+    topStroke.Color = finaleAccent or (state.doubleChaos and UITheme.Colors.Violet or activeUiAccent)
 
-    if state.doubleChaos then
+    if finaleAccent then
+        top.BackgroundColor3 = UITheme.Colors.Panel
+        topGradient.Color = ColorSequence.new(
+            finaleAccent:Lerp(UITheme.Colors.Panel, 0.79), UITheme.Colors.Panel
+        )
+    elseif state.doubleChaos then
         top.BackgroundColor3 = Color3.fromRGB(63, 28, 88)
         topGradient.Color = ColorSequence.new(
             Color3.fromRGB(86, 38, 118),

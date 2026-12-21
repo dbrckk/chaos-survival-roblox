@@ -2013,16 +2013,15 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 endedEarly = true
                 break
             end
-            if botShowdownDeadlineAt == nil then
-                -- Respect the original physical round end as well as
-                -- the spectator budget. Delayed 1 Hz ticks must not keep
-                -- the round alive after its active hazards have ended.
-                botShowdownDeadlineAt = math.min(
-                    ctx.RoundEndsAt,
-                    os.clock() + math.min(t, roundSettings.Solo and 4 or 6)
-                )
-            end
-            local remaining = botShowdownDeadlineAt - os.clock()
+            -- In solo, a real last bot standing gets a short coda
+            -- rather than the whole finale. Recheck live numbers on the
+            -- same tick and never rewind or extend the physical deadline.
+            local now = os.clock()
+            botShowdownDeadlineAt = SoloRules.botFinaleDeadline(
+                botShowdownDeadlineAt, now, ctx.RoundEndsAt, t,
+                roundSettings.Solo, aiSurvivorsAlive
+            )
+            local remaining = botShowdownDeadlineAt - now
             if remaining <= 0 then
                 endedEarly = true
                 break
@@ -2114,6 +2113,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             seconds = t,
             botShowdown = botShowdownActive,
             botShowdownSeconds = botShowdownSeconds,
+            botShowdownLastStanding = botShowdownActive and aiSurvivorsAlive == 1,
             doubleChaos = #selected > 1,
             fusionName = fusionName,
             soloMode = roundSettings.Solo,

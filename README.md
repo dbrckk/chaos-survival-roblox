@@ -1,3 +1,7 @@
+## Solo : une finale courte, sans faux suspense
+
+Après la chute du dernier humain en solo, les bots continuent au plus trois secondes avec les vrais dangers. S’il ne reste qu’un bot, la fenêtre se réduit à 1,25 seconde au maximum. Le compte à rebours spectateur n’imite plus une alerte de danger, et « Dernier bot debout » ne proclame pas un gagnant avant le résultat serveur. Le multijoueur garde sa durée et les récompenses ne changent pas.
+
 ## Départ : lire le danger et repérer le premier geste
 
 Sur mobile, le haut de l’écran rappelle la tactique courte du vote. Les premières manches donnent ensuite un repère adapté à l’arène réellement chargée, par exemple une rampe extérieure sur Orbital. La flèche de parcours attend la validation du point d’arrivée. Sur PC, le compte à rebours et le signal de départ sont réservés aux joueurs admis ; une mise à jour en double ne coupe ni ne rejoue le départ. Aucun changement de difficulté ni de calendrier de manche.
