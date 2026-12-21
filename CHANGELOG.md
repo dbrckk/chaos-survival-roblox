@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 — Arena-ready choreography and visual production inventory (candidate)
+
+- Replace repeated arena-wide neon discs with small, distinct READY accents tied to the five arena identities.
+- One intro per READY round; cancellation, streaming and accessibility settings immediately clear pending effects. Low and reduced motion use a single static fade.
+- [French inventory and visual priorities](docs/INVENTAIRE_VISUEL_CHAOS_SURVIVAL_2026-12-21.md).
+
 ## 2026-12-21 — Tower access lifts and readable Harbor transfers (candidate)
 
 - Four Tower Run pads now lead into the actual first landings. Players and NPCs share a bounded impulse based on live geometry and gravity.
