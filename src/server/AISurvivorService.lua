@@ -3737,7 +3737,7 @@ local function chooseArenaTarget(record, root, now)
         and not hasDisaster("Tornado")
         and root.Position.Y <= config.ArenaCenter.Y + 7.5 then
         local helpPoint, station = ArenaSkyShieldNetwork.botOpportunity(
-            record.model, now
+            record.model, now, nil, impactCorridorIntersects
         )
         if helpPoint then
             record.assistShield = station
@@ -3806,7 +3806,7 @@ local function chooseArenaTarget(record, root, now)
         and not hasDisaster("Tornado")
         and root.Position.Y <= config.ArenaCenter.Y + 7.5 then
         local assistPoint, station = TeamDashRelay.botOpportunity(
-            record.model, now
+            record.model, now, nil, impactCorridorIntersects
         )
         if assistPoint then
             record.assistRelay = station
@@ -5883,7 +5883,7 @@ local function stepRecord(record, now)
             and not hasDisaster("RisingLava")
             and not hasDisaster("Tornado") then
             approach, station = ArenaSkyShieldNetwork.botOpportunity(
-                record.model, now, record.assistShield
+                record.model, now, record.assistShield, impactCorridorIntersects
             )
         end
         if not station then
@@ -5914,7 +5914,7 @@ local function stepRecord(record, now)
                 humanoid:Move(Vector3.zero)
                 if now < record.shieldHoldAt then return end
                 local helped = ArenaSkyShieldNetwork.activateBot(
-                    record.model, now, record.assistShield
+                    record.model, now, record.assistShield, impactCorridorIntersects
                 )
                 ArenaSkyShieldNetwork.releaseBot(record.model)
                 record.assistShield = nil
@@ -6038,7 +6038,7 @@ local function stepRecord(record, now)
             and not hasDisaster("RisingLava")
             and not hasDisaster("Tornado") then
             assistPoint, station = TeamDashRelay.botOpportunity(
-                record.model, now, record.assistRelay
+                record.model, now, record.assistRelay, impactCorridorIntersects
             )
         end
         if not station then
@@ -6069,7 +6069,7 @@ local function stepRecord(record, now)
                 humanoid:Move(Vector3.zero)
                 if now < record.assistHoldAt then return end
                 local helped = TeamDashRelay.activateBot(
-                    record.model, now, record.assistRelay
+                    record.model, now, record.assistRelay, impactCorridorIntersects
                 )
                 TeamDashRelay.releaseBot(record.model)
                 record.assistRelay = nil

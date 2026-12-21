@@ -157,7 +157,7 @@ local function humanNearby(round, station)
     return score > 0, score
 end
 
-function TeamDashRelay.botOpportunity(model, now, preferred)
+function TeamDashRelay.botOpportunity(model, now, preferred, corridorBlocked)
     local round = activeRound
     local root = botRoot(model)
     if not round or not root or not round.ctx.Active()
@@ -179,8 +179,9 @@ function TeamDashRelay.botOpportunity(model, now, preferred)
             and not claimedByOther
             and (preferred == nil or core == preferred) then
             local eligible, score = humanNearby(round, station)
-            if eligible and (score > bestScore
-                or (score == bestScore and flat < distance)) then
+            local approach = Vector3.new(core.Position.X, root.Position.Y, core.Position.Z)
+            if eligible and (score > bestScore or (score == bestScore and flat < distance))
+                and (not corridorBlocked or not corridorBlocked(root.Position, approach)) then
                 best, distance, bestScore = station, flat, score
             end
         end
@@ -361,8 +362,8 @@ function TeamDashRelay.activate(entry, actor, fromBot)
     return #helped > 0, #helped
 end
 
-function TeamDashRelay.activateBot(model, now, preferred)
-    local _, station = TeamDashRelay.botOpportunity(model, now, preferred)
+function TeamDashRelay.activateBot(model, now, preferred, corridorBlocked)
+    local _, station = TeamDashRelay.botOpportunity(model, now, preferred, corridorBlocked)
     if not station then return false end
     local round = activeRound
     if not round then return false end

@@ -1,3 +1,7 @@
+## Bots alliés : aider sans foncer dans un danger
+
+Les bots écartent un relais ou un générateur si leur trajet traverse un impact annoncé. Si l’alerte arrive pendant l’approche, ils libèrent la console. Pour une liaison, ils estiment leur temps de marche avant de partir et n’abandonnent pas leur route pour un bouclier qui expirera trop tôt ou protégera moins longtemps. Les charges, distances d’activation et règles de combat restent les mêmes.
+
 ## Mix en manche : priorité au signal utile
 
 Un saut au signal, un impact vraiment proche ou un balayage peut déclencher une alerte courte et distincte. La musique et le fond continu baissent pendant cette alerte, pas le bruit de l’impact lui-même. Une même alerte n’est pas rejouée, même après un changement de priorité ou une sortie du mode muet. Aucun changement de danger ni nouveau fichier audio requis.

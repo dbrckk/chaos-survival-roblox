@@ -450,12 +450,29 @@ local function protectionDeadline(round, position, now)
     return deadline
 end
 
--- Score ONLY server-verified live humans that would gain a new protective
--- zone or an actually connected corridor. The bot can also prepare a
--- replacement when existing protection has under 3 seconds remaining.
--- Unprotected humans outrank near-expiry refreshes (3:1).
-local function humanBeneficiary(round, entry, now)
+-- Estimate the walk to the real 4.3-stud hold position, not to the
+-- centre of the decorative console. No speed or movement is altered.
+function Shield.walkToHoldSeconds(distance, walkSpeed)
+    if type(distance) ~= "number" or distance < 0 or distance ~= distance
+        or distance >= math.huge then return nil end
+    if distance <= 4.3 then return 0 end
+    if type(walkSpeed) ~= "number" or walkSpeed < 1 or walkSpeed ~= walkSpeed
+        or walkSpeed >= math.huge then return nil end
+    return (distance - 4.3) / math.min(walkSpeed, 28)
+end
+
+function Shield.botBenefitScore(now, travel, currentUntil, proposedUntil)
+    -- Avoid trading a protected ally's longer field for a corridor about
+    -- to expire. Unprotected at arrival outranks a short extension (3:1).
+    if not proposedUntil or proposedUntil <= currentUntil + 0.35
+        or proposedUntil <= now + travel + LINK_START_MARGIN then return 0 end
+    local remaining = currentUntil - (now + travel)
+    return remaining <= 0 and 3 or (remaining < 3 and 1 or 0)
+end
+
+local function humanBeneficiary(round, entry, now, travel)
     local score = 0
+    local predictedStart = now + (travel or 0)
     for _, player in ipairs(round.ctx.Contestants or {}) do
         if player.Parent == Players
             and player:GetAttribute("DataLoaded") == true
@@ -466,31 +483,25 @@ local function humanBeneficiary(round, entry, now)
             if hum and hum.Health > 0 and root and root:IsA("BasePart")
                 and root:IsDescendantOf(workspace) then
                 local position = root.Position
-                local wouldCover = Shield.contains(
-                    entry.center, position, entry.groundY)
-                if not wouldCover then
-                    -- A new corridor is possible only if its OTHER
-                    -- physical endpoint is live long enough to complete
-                    -- the real hold. Never claim a non-existent link.
+                local proposedUntil
+                if Shield.contains(entry.center, position, entry.groundY) then
+                    proposedUntil = predictedStart + Shield.HoldSeconds + Shield.Duration
+                else
                     for _, other in ipairs(round.stations) do
                         if other ~= entry and other.model.Parent == round.folder
                             and other.floorValid
-                            and other.activeUntil > now + LINK_START_MARGIN
+                            and other.activeUntil > predictedStart + LINK_START_MARGIN
                             and Shield.linkContains(other.center, entry.center,
                                 position, entry.groundY) then
-                            wouldCover = true
-                            break
+                            local endsAt = math.min(other.activeUntil,
+                                predictedStart + Shield.HoldSeconds + Shield.Duration)
+                            proposedUntil = math.max(proposedUntil or 0, endsAt)
                         end
                     end
                 end
-                if wouldCover then
-                    local remaining = protectionDeadline(
-                        round, position, now) - now
-                    if remaining <= 0 then
-                        score += 3
-                    elseif remaining < 3 then
-                        score += 1
-                    end
+                if proposedUntil then
+                    score += Shield.botBenefitScore(now, travel or 0,
+                        protectionDeadline(round, position, now), proposedUntil)
                 end
             end
         end
@@ -509,9 +520,9 @@ function Shield.releaseBot(model)
     end
 end
 
-function Shield.botOpportunity(model, now, preferred)
+function Shield.botOpportunity(model, now, preferred, corridorBlocked)
     local round = activeRound
-    local root = botRoot(model)
+    local root, humanoid = botRoot(model)
     if not round or not round.active() or not round.ctx.Active()
         or not root or type(now) ~= "number"
         or not round.folder.Parent then return nil end
@@ -528,10 +539,14 @@ function Shield.botOpportunity(model, now, preferred)
             and math.abs(delta.Y) < 8
             and flat <= Shield.BotApproachRadius
             and (preferred == nil or preferred == entry.core) then
-            local useful, score = humanBeneficiary(round, entry, now)
-            if useful and (score > bestScore
-                or (score == bestScore and flat < nearest)) then
-                chosen, nearest, bestScore = entry, flat, score
+            local travel = Shield.walkToHoldSeconds(flat, humanoid.WalkSpeed)
+            if travel ~= nil then
+                local useful, score = humanBeneficiary(round, entry, now, travel)
+                local approach = Vector3.new(entry.core.Position.X, root.Position.Y, entry.core.Position.Z)
+                if useful and (score > bestScore or (score == bestScore and flat < nearest))
+                    and (not corridorBlocked or not corridorBlocked(root.Position, approach)) then
+                    chosen, nearest, bestScore = entry, flat, score
+                end
             end
         end
     end
@@ -642,8 +657,8 @@ function Shield.activate(entry, actor, fromBot)
     return true
 end
 
-function Shield.activateBot(model, now, preferred)
-    local _, core = Shield.botOpportunity(model, now, preferred)
+function Shield.activateBot(model, now, preferred, corridorBlocked)
+    local _, core = Shield.botOpportunity(model, now, preferred, corridorBlocked)
     if not core then return false end
     local round = activeRound
     if not round then return false end
