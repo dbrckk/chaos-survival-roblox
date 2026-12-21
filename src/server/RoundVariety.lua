@@ -41,6 +41,81 @@ function RoundVariety.distinctBallot(pool, size)
     return choices
 end
 
+-- Keep the three-card vote mechanically distinct first, then vary what
+-- regular players see. Only the last ballot that reached gameplay counts.
+-- With eleven disasters this examines at most 165 three-card combinations,
+-- once per ballot. Equal choices are randomized, not tied to module order.
+function RoundVariety.rotatingBallot(pool, previousOptions, lastPlayed)
+    if #pool < 3 or #previousOptions == 0 then
+        return RoundVariety.distinctBallot(pool, 3)
+    end
+    local seen, played = {}, {}
+    for _, disaster in ipairs(previousOptions) do seen[disaster.Id] = true end
+    for _, id in ipairs(lastPlayed) do played[id] = true end
+    local options, added = {}, {}
+    for _, disaster in ipairs(pool) do
+        if not added[disaster.Id] then
+            local id = disaster.Id
+            added[id] = true
+            options[#options + 1] = {
+                disaster = disaster,
+                style = RoundVariety.playstyle(id),
+                freshness = (seen[id] and 0 or 4) + (played[id] and 0 or 1),
+            }
+        end
+    end
+    if #options < 3 then return RoundVariety.distinctBallot(pool, 3) end
+    local bestRank, ties = -1, {}
+    for a = 1, #options - 2 do
+        local first = options[a]
+        for b = a + 1, #options - 1 do
+            local second = options[b]
+            local pairStyles = first.style == second.style and 1 or 2
+            for c = b + 1, #options do
+                local third = options[c]
+                local styles = pairStyles
+                    + (third.style ~= first.style and third.style ~= second.style and 1 or 0)
+                local rank = styles * 16 + first.freshness + second.freshness + third.freshness
+                if rank > bestRank then
+                    bestRank = rank
+                    table.clear(ties)
+                end
+                if rank == bestRank then ties[#ties + 1] = {first, second, third} end
+            end
+        end
+    end
+    local picked = ties[math.random(1, #ties)]
+    return {picked[1].disaster, picked[2].disaster, picked[3].disaster}
+end
+
+-- A complete lap of the five arenas, not just "not the last two".
+-- Avoid the previous two when a new lap begins. Do not spend a slot at
+-- vote/READY: a round that cancels has not shown the map to a live roster.
+function RoundVariety.arenaFromCycle(order, visited, recent)
+    local unvisited, picked = {}, {}
+    local recentSet = {}
+    for _, id in ipairs(recent) do recentSet[id] = true end
+    for _, id in ipairs(order) do
+        if not visited[id] then unvisited[#unvisited + 1] = id end
+    end
+    local remaining = #unvisited > 0 and unvisited or order
+    for _, id in ipairs(remaining) do
+        if not recentSet[id] then picked[#picked + 1] = id end
+    end
+    if #picked == 0 then picked = remaining end
+    return picked[math.random(1, #picked)]
+end
+
+function RoundVariety.markArenaPlayed(visited, arenaId, order)
+    -- Clear only after a complete lap; the separate recent history still
+    -- protects the two matches on either side of the lap boundary.
+    visited[arenaId] = true
+    for _, id in ipairs(order) do
+        if not visited[id] then return end
+    end
+    table.clear(visited)
+end
+
 -- Prefer a different rhythm AND a fresh face over the last ROUND
 -- (including its secondary disaster). Pair history and compatibility
 -- have already been enforced by the caller and remain higher priority.

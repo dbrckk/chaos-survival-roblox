@@ -393,10 +393,12 @@ assert(#disasters >= 3, "At least 3 valid disasters are required")
 local roundNumber = 0
 local currentArenaVariant = "Classic"
 local recentArenaVariantIds = {currentArenaVariant}
+local playedArenaCycle = {}
 local studioE2EArenaIndex = 0
 local recentPrimaryDisasterIds = {}
 local recentFusionPairs = {}
 local lastPlayedDisasters = {}
+local lastPlayedOptions = {}
 local nextStandardChallenge = 1
 local currentVotes = {}
 local currentOptions = {}
@@ -821,7 +823,7 @@ local function chooseVoteOptions()
         recentPrimaryDisasterIds,
         3
     )
-    return shuffle(RoundVariety.distinctBallot(pool, 3))
+    return shuffle(RoundVariety.rotatingBallot(pool, lastPlayedOptions, lastPlayedDisasters))
 end
 
 local function validOption(id)
@@ -2221,7 +2223,8 @@ while true do
         local order = ArenaVariants.Order
         currentArenaVariant = order[((studioE2EArenaIndex - 1) % #order) + 1]
     else
-        currentArenaVariant = ArenaVariants.chooseRecent(recentArenaVariantIds)
+        currentArenaVariant = RoundVariety.arenaFromCycle(
+            ArenaVariants.Order, playedArenaCycle, recentArenaVariantIds)
     end
     local arenaDefinition = ArenaVariants.get(currentArenaVariant)
     local intermissionSettings = SoloRules.resolve(Config, readyPlayerCount())
@@ -2558,9 +2561,11 @@ while true do
     markCrewRound(contestants)
 
     roundNumber = upcomingRoundNumber
+    RoundVariety.markArenaPlayed(playedArenaCycle, currentArenaVariant, ArenaVariants.Order)
     recentArenaVariantIds = ArenaVariants.pushRecent(recentArenaVariantIds, currentArenaVariant, 2)
     recentPrimaryDisasterIds = RoundVariety.pushRecent(recentPrimaryDisasterIds, selected.Id, 2)
     lastPlayedDisasters = readyDisasterIds
+    lastPlayedOptions = currentOptions
 
     -- Do not count a candidate fusion that never reached ROUND: players may
     -- leave during READY and cancel it. Recent pairs describe *played*

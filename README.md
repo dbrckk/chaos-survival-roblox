@@ -1,3 +1,7 @@
+## Rejouer : cinq arènes par rotation et des votes moins répétitifs
+
+Une rotation complète fait jouer les cinq arènes avant de recommencer. Les deux dernières restent écartées au début de la rotation suivante. Le vote garde la priorité à trois styles de danger différents et renouvelle autant de cartes que possible par rapport au dernier vote suivi d’une vraie manche. Une manche annulée ne consomme ni arène ni renouvellement. Le choix final appartient toujours aux joueurs.
+
 ## Boucliers : savoir quand relier et voir ce que la liaison a évité
 
 Quand un premier générateur est actif, le second affiche le temps restant pour commencer à relier les deux. Hors délai, il ne propose plus que sa zone de protection locale. Le bilan distingue les PV réellement préservés par une liaison quand elle est seule à avoir protégé le joueur. Pas de bonus, de fenêtre de dégâts ni de protection contre la lave ajoutés.
