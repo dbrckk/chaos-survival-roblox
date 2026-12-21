@@ -27,7 +27,7 @@ local function createWarning(ctx, diameter, warningSeconds)
     -- The server ChildAdded observer and every client must first see
     -- a fully configured warning, never a metadata-free first frame.
     HazardWarning.configure(
-        warning, "Freeze", warningSeconds, diameter, diameter
+        warning, "Freeze", warningSeconds, diameter, diameter, ctx.RoundNumber
     )
     warning.Parent = workspace
     ctx.Cleanup[#ctx.Cleanup+1] = warning

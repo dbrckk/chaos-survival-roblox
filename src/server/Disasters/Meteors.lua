@@ -77,7 +77,7 @@ function D.start(ctx)
             HazardWarning.configure(
                 marker, "Meteor",
                 HazardWarning.impactLeadDuration(warningSeconds, travelSeconds),
-                5.5, radius * 2
+                5.5, radius * 2, ctx.RoundNumber
             )
             marker.Parent = workspace
             pending[marker] = true

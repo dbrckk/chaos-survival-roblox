@@ -3,6 +3,9 @@ local CollectionService = game:GetService("CollectionService")
 local JumpRouteCueRules = if script then require(script.Parent.JumpRouteCueRules)
     else require("./JumpRouteCueRules")
 
+local WarningRules = if script then require(script.Parent.HazardWarningSignatureRules)
+    else require("./HazardWarningSignatureRules")
+
 local warningsChanged = Instance.new("BindableEvent")
 local JumpRouteHazards = {
     WarningsChanged = warningsChanged.Event,
@@ -25,14 +28,17 @@ local function trackWarning(child)
         return
     end
     -- Streaming can deliver the final hazard size after the Part itself.
-    liveWarnings[child] = child:GetAttributeChangedSignal("WarningEndSize"):Connect(queueWarningUpdate)
+    liveWarnings[child] = {
+        child:GetAttributeChangedSignal("WarningEndSize"):Connect(queueWarningUpdate),
+        child:GetAttributeChangedSignal("WarningRound"):Connect(queueWarningUpdate),
+    }
     queueWarningUpdate()
 end
 workspace.ChildAdded:Connect(trackWarning)
 workspace.ChildRemoved:Connect(function(child)
-    local connection = liveWarnings[child]
-    if not connection then return end
-    connection:Disconnect()
+    local connections = liveWarnings[child]
+    if not connections then return end
+    for _, connection in ipairs(connections) do connection:Disconnect() end
     liveWarnings[child] = nil
     queueWarningUpdate()
     -- The remove notification may run after the same part streams back in.
@@ -92,15 +98,23 @@ function JumpRouteHazards.readSweeps(arena, result)
     return result
 end
 
-function JumpRouteHazards.read(arena)
+function JumpRouteHazards.read(arena, confirmedRound)
     local result = {}
     for part in pairs(liveWarnings) do
         if part.Parent == workspace then
-            result[#result + 1] = part
+            local stamped = WarningRules.roundId(part:GetAttribute("WarningRound"))
+            -- Missing metadata is still treated conservatively. Only a
+            -- known mismatch may be excluded from a proposed safe route.
+            if not confirmedRound or not stamped or stamped == confirmedRound then
+                result[#result + 1] = part
+            end
         end
     end
     JumpRouteHazards.readSweeps(arena, result)
-    return result, workspace:FindFirstChild("RoundLava")
+    local lava = workspace:FindFirstChild("RoundLava")
+    local lavaRound = lava and WarningRules.roundId(lava:GetAttribute("Round"))
+    if confirmedRound and lavaRound and lavaRound ~= confirmedRound then lava = nil end
+    return result, lava
 end
 
 local function standingRoot(deck)

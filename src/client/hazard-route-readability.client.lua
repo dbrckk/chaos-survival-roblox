@@ -455,6 +455,7 @@ local function createState(warning, snapshot)
         kind = kind,
         candidate = {warning = warning,
             key = kind .. ":" .. tostring(warning.Position)},
+        roundNumber = snapshot.RoundNumber,
         startedAt = snapshot.StartedAt,
         duration = snapshot.Duration,
         endSize = snapshot.EndSize,
@@ -475,7 +476,7 @@ local function maybeBind(instance)
     -- escape direction. Wait for the same complete server snapshot as the
     -- companion world-label controller; release watchers on removal.
     local snapshot = WarningRules.snapshot(instance, workspace:GetServerTimeNow())
-    if snapshot and SUPPORTED[snapshot.Kind] then
+    if snapshot and snapshot.RoundNumber and SUPPORTED[snapshot.Kind] then
         releasePending(instance)
         createState(instance, snapshot)
         return
@@ -486,7 +487,7 @@ local function maybeBind(instance)
     pendingWarnings[instance] = watchers
     for _, attribute in ipairs({
         "WarningKind", "WarningStartedAt", "WarningDuration",
-        "WarningStartSize", "WarningEndSize",
+        "WarningStartSize", "WarningEndSize", "WarningRound",
     }) do
         table.insert(watchers,
             instance:GetAttributeChangedSignal(attribute):Connect(function()
@@ -531,7 +532,9 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
     if JumpRouteCueRules.lavaAtRoot(origin, lava) then return nil end
     -- An incomplete nearby warning is not a clean bill of health.
     for warning in pairs(pendingWarnings) do
-        if warning.Parent == workspace and warning.Name ~= "JumpShockWarning"
+        local stampedRound = WarningRules.roundId(warning:GetAttribute("WarningRound"))
+        if warning.Parent == workspace and (not stampedRound or stampedRound == lastRoundNumber)
+            and warning.Name ~= "JumpShockWarning"
             and warning.Name ~= "FreezeWarning"
             and (warning.Position - origin).Magnitude <= 32 then return nil end
     end
@@ -731,7 +734,7 @@ ensureRenderLoop = function()
             for warning, state in pairs(warningStates) do
                 if not warning.Parent then
                     destroyState(warning)
-                else
+                elseif WarningRules.matchesRound(state.roundNumber, currentPhase, lastRoundNumber) then
                     local remaining = WarningRules.window(
                         state.startedAt, state.duration, serverNow
                     )

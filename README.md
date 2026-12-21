@@ -1,3 +1,7 @@
+## Alertes et transitions de manche
+
+Les bombes, météores, ondes de choc et gels portent le numéro de leur manche dès le premier envoi du serveur. Le bandeau, les contours et les effets locaux attendent la manche correspondante ; une alerte en retard ne réapparaît pas au résultat ou au replay. Une alerte reçue juste avant les données de manche reprend au temps serveur réel, sans redémarrer son compte à rebours.
+
 ## Priorité des alertes en manche
 
 Sur PC comme sur mobile, le bandeau privilégie une action possible maintenant. Une onde de choc en préparation ne masque plus la sortie de la zone de vent ou la montée face à la lave. Le bandeau « Monte » laisse visible le repère du palier vérifié, mais un danger incompatible le masque toujours. La flèche de saut n’apparaît que dans la vraie fenêtre ; un joueur gelé ne reçoit pas l’ordre de sauter. Les dangers chronométrés affichent une jauge discrète calée sur l’horloge serveur, masquée en mouvement réduit. Aucun changement de dégâts, de délai ou de trajectoire.

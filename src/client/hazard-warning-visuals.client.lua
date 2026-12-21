@@ -12,6 +12,10 @@ local BombChargeKit = require(script.Parent.BombChargeKit)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
+local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
+local currentPhase = "waiting"
+local currentRound
+local lastClosedRound
 local tracked = {}
 local localDecor = Instance.new("Folder")
 localDecor.Name = "ChaosHazardWarningDecorLocal"
@@ -67,6 +71,22 @@ local function destroySignature(state)
     if not state or not state.signature then return end
     for _, piece in ipairs(state.signature) do
         if piece.Parent then piece:Destroy() end
+    end
+end
+
+local function releaseVisuals(part, hideNative)
+    local state = tracked[part]
+    if hideNative and part.Parent == workspace then
+        part.LocalTransparencyModifier = 1
+    end
+    if state then
+        if state.ring then GroundOutline.destroy(state.ring) end
+        if state.label then state.label:Destroy() end
+        destroySignature(state)
+        destroyCharge(state)
+        tracked[part] = nil
+        chargeRefreshAt = 0
+        labelRefreshAt = 0
     end
 end
 
@@ -216,16 +236,8 @@ local function ensureRenderLoop()
                 )
             end
             for part, state in pairs(tracked) do
-                if not part.Parent then
-                    if state.ring then
-                        GroundOutline.destroy(state.ring)
-                    end
-                    if state.label and state.label.Parent then
-                        state.label:Destroy()
-                    end
-                    destroySignature(state)
-                    destroyCharge(state)
-                    tracked[part] = nil
+                if part.Parent ~= workspace then
+                    releaseVisuals(part, false)
                     continue
                 end
 
@@ -507,6 +519,7 @@ local function register(part, snapshot)
     chargeRefreshAt = 0
     if global then labelRefreshAt = 0 end
     tracked[part] = {
+        roundNumber = snapshot.RoundNumber,
         startedAt = snapshot.StartedAt,
         kind = kind,
         duration = snapshot.Duration,
@@ -592,7 +605,15 @@ local function maybeRegister(part)
     local snapshot = HazardWarningSignatureRules.snapshot(
         part, workspace:GetServerTimeNow()
     )
-    if snapshot then
+    local stampedRound = HazardWarningSignatureRules.roundId(part:GetAttribute("WarningRound"))
+    if stampedRound and ((currentRound and stampedRound < currentRound)
+        or (lastClosedRound and stampedRound <= lastClosedRound)) then
+        disconnectPending(part)
+        releaseVisuals(part, true)
+        return
+    end
+    if snapshot and HazardWarningSignatureRules.matchesRound(
+        snapshot.RoundNumber, currentPhase, currentRound) then
         disconnectPending(part)
         register(part, snapshot)
         return
@@ -603,7 +624,7 @@ local function maybeRegister(part)
     pendingWarnings[part] = connections
     for _, name in ipairs({
         "WarningKind", "WarningStartedAt", "WarningDuration",
-        "WarningStartSize", "WarningEndSize",
+        "WarningStartSize", "WarningEndSize", "WarningRound",
     }) do
         table.insert(connections,
             part:GetAttributeChangedSignal(name):Connect(function()
@@ -615,7 +636,7 @@ local function maybeRegister(part)
             end))
     end
     -- Close the subscription race if metadata became complete while
-    -- the five listeners were being installed.
+    -- the metadata listeners were being installed.
     maybeRegister(part)
 end
 
@@ -626,15 +647,31 @@ end
 workspace.ChildAdded:Connect(maybeRegister)
 workspace.ChildRemoved:Connect(function(child)
     disconnectPending(child)
-    local state = tracked[child]
-    if state and state.ring then
-        GroundOutline.destroy(state.ring)
+    releaseVisuals(child, false)
+end)
+
+stateEvent.OnClientEvent:Connect(function(state)
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
+    local incoming = HazardWarningSignatureRules.roundId(tonumber(state.roundNumber))
+    if incoming and currentRound and incoming < currentRound then return end
+    local nextRound = incoming or currentRound
+    if nextRound == currentRound and state.phase == currentPhase then return end
+    if currentPhase == "round" and currentRound then
+        lastClosedRound = math.max(lastClosedRound or 0, currentRound)
     end
-    if state and state.label and state.label.Parent then
-        state.label:Destroy()
+    currentRound, currentPhase = nextRound, state.phase
+    if currentPhase == "result" and currentRound then
+        lastClosedRound = math.max(lastClosedRound or 0, currentRound)
     end
-    destroySignature(state)
-    destroyCharge(state)
-    tracked[child] = nil
-    chargeRefreshAt = 0
+    for part, entry in pairs(tracked) do
+        if not HazardWarningSignatureRules.matchesRound(
+            entry.roundNumber, currentPhase, currentRound) then
+            releaseVisuals(part, true)
+        end
+    end
+    -- Only pending warning Parts: never rescan the arena or restart an
+    -- already accepted countdown when another round-state packet arrives.
+    for part in pairs(pendingWarnings) do
+        maybeRegister(part)
+    end
 end)

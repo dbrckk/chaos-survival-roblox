@@ -128,6 +128,17 @@ local function finitePositive(value, minimum)
         and math.abs(value) < math.huge and value >= minimum
 end
 
+function HazardWarningSignatureRules.roundId(value)
+    if type(value) == "number" and value >= 1 and value < math.huge
+        and value == math.floor(value) then return value end
+    return nil
+end
+
+function HazardWarningSignatureRules.matchesRound(warningRound, phase, confirmedRound)
+    return phase == "round" and confirmedRound ~= nil
+        and HazardWarningSignatureRules.roundId(warningRound) == confirmedRound
+end
+
 function HazardWarningSignatureRules.snapshot(part, now)
     if typeof(part) ~= "Instance" or not part:IsA("BasePart") then return nil end
     local kind = WARNING_PARTS[part.Name]
@@ -148,6 +159,7 @@ function HazardWarningSignatureRules.snapshot(part, now)
     if elapsed >= duration then return nil end
     return {
         Kind = kind,
+        RoundNumber = HazardWarningSignatureRules.roundId(part:GetAttribute("WarningRound")),
         StartedAt = startedAt,
         Duration = duration,
         StartSize = startSize,

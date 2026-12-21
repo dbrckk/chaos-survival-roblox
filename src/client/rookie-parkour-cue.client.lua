@@ -130,7 +130,7 @@ JumpRouteHazards.WarningsChanged:Connect(function()
     local character = player.Character
     local root = target and character and character:FindFirstChild("HumanoidRootPart")
     if not root or not root:IsA("BasePart") then return end
-    local warnings, lava = JumpRouteHazards.read(mapPlatforms and mapPlatforms.Parent)
+    local warnings, lava = JumpRouteHazards.read(mapPlatforms and mapPlatforms.Parent, roundNumber)
     if not safeGuidedTargetPath(root.Position, target, warnings, lava) then
         hide()
     end
@@ -553,7 +553,7 @@ local function update()
         return true
     end
     local pieces = platforms:GetChildren()
-    local dangerWarnings, lava = JumpRouteHazards.read(arena)
+    local dangerWarnings, lava = JumpRouteHazards.read(arena, roundNumber)
     local safeTargets = {}
     local function isSafe(destination)
         local safe = safeTargets[destination]

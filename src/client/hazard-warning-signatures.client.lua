@@ -205,8 +205,10 @@ local function tryPresent(warning)
     -- confirms that a live round can still damage the player. A streamed
     -- warning may replicate before its phase packet arrives: keep its
     -- attribute listeners and retry it on the first round snapshot.
-    if currentPhase ~= "round" or not entry or entry.rendered
-        or warning.Parent ~= workspace then return end
+    if not entry or entry.rendered or warning.Parent ~= workspace
+        or not WarningRules.matchesRound(
+            warning:GetAttribute("WarningRound"), currentPhase, lastRoundNumber
+        ) then return end
     local kind = warning.Name == "MeteorWarning" and "Meteor" or "Bomb"
     if warning:GetAttribute("WarningKind") ~= kind then return end
     local remaining, progress = WarningRules.window(
@@ -265,6 +267,10 @@ local function bindWarning(warning)
         end))
     table.insert(entry.connections,
         warning:GetAttributeChangedSignal("WarningDuration"):Connect(function()
+            tryPresent(warning)
+        end))
+    table.insert(entry.connections,
+        warning:GetAttributeChangedSignal("WarningRound"):Connect(function()
             tryPresent(warning)
         end))
     task.defer(tryPresent, warning)
