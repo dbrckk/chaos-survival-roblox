@@ -2498,8 +2498,8 @@ while true do
         -- the actual alive/admitted roster, even on READY's first tick.
         broadcast({
             phase = "ready",
-            ballotSerial = ballotSerial,
             roundNumber = upcomingRoundNumber,
+            ballotSerial = ballotSerial,
             title = "READY: " .. displayTitle,
             hint = firstRoundBriefing
                 and ("SURVIVE UNTIL 0 • " .. readyHint .. " • SHARDS = BONUS")

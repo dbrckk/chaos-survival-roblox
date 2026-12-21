@@ -2,6 +2,8 @@ local VisualBudgetRules = {}
 
 VisualBudgetRules.LocalFolders = {
     "ArenaCinematicDepthLocal",
+    -- Up to four brief READY strokes; parented to the streamed arena.
+    "ArenaReadyAccentsLocal",
     -- Eleven maximum genuinely creator-approved skyline MeshPart Models
     -- at High desktop, pressure-adaptive 2/5/7 on Android Low/Medium/High.
     -- Count every imported local MeshPart inside the SAME 440/680/900
@@ -435,8 +437,11 @@ function VisualBudgetRules.collect(root, cooperativeCheckpoint)
         return metrics, auditedFolders, byOwner
     end
 
+    local generated = root:FindFirstChild("GeneratedMap")
+    local activeArena = generated and generated:FindFirstChild("Arena")
     for _, folderName in ipairs(VisualBudgetRules.LocalFolders) do
-        local folder = root:FindFirstChild(folderName)
+        local ownerRoot = if folderName == "ArenaReadyAccentsLocal" then activeArena else root
+        local folder = ownerRoot and ownerRoot:FindFirstChild(folderName)
         if folder then
             auditedFolders += 1
             for _, descendant in ipairs(folder:GetDescendants()) do
@@ -503,7 +508,6 @@ function VisualBudgetRules.collect(root, cooperativeCheckpoint)
     -- direct workspace folders. The old direct-root lookup never saw them.
     -- Count only the client-owned named bundle on a real, marked pad, not
     -- the server-owned pad itself, its light, or unrelated server effects.
-    local generated = root:FindFirstChild("GeneratedMap")
     local lobby = generated and generated:FindFirstChild("Lobby")
     local activities = lobby and lobby:FindFirstChild("Activities")
     if activities then
