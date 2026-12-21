@@ -541,7 +541,7 @@ local function rebuild(state)
     end
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     local phase = tostring(state.phase or "waiting")
     lastState = state
 
@@ -556,7 +556,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
 
     previousPhase = phase
-end)
+end))
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
     if lastState and tostring(lastState.phase or "") == "result" then

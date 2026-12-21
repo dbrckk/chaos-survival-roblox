@@ -412,6 +412,7 @@ local allowSocialSignal = RateLimiter.new(1.5)
 local allowSocialReaction = RateLimiter.new(0.8)
 local reactionRoundByUser = {}
 local lastRoundState = {
+    snapshotSerial = 1,
     phase = "waiting",
     title = "WAITING FOR PLAYERS",
     hint = "",
@@ -419,7 +420,6 @@ local lastRoundState = {
 }
 
 local function broadcast(payload)
-    lastRoundState = payload
     pcall(AISurvivorService.setRoundState, payload)
     if payload.phase == "ready" then
         -- The first READY broadcast also spawns/positions the committed
@@ -434,6 +434,10 @@ local function broadcast(payload)
         payload.contestantCount = readyHumans
             + AISurvivorService.roundRosterCount()
     end
+    -- Cache the fully assembled packet; a late join gets the exact same
+    -- ordered state as an already-connected spectator.
+    payload.snapshotSerial = lastRoundState.snapshotSerial + 1
+    lastRoundState = payload
     stateEvent:FireAllClients(payload)
 end
 

@@ -3428,7 +3428,7 @@ for _, attribute in ipairs({"RoundParticipant", "RoundEliminated", "ArenaSpawnCl
     end)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     -- A malformed RoundState must not crash or replace a valid HUD.
     if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local observedRound = tonumber(state.roundNumber)
@@ -3630,7 +3630,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     -- Remove stale touch targets when an intermission vote closes.
     showVotes(votingOpen and currentHudVoteOptions or nil)
 
-end)
+end))
 
 
 -- Signal only after this HUD has connected every initial-state listener.

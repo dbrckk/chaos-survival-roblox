@@ -251,7 +251,7 @@ local function applyResultSpotlights(state)
     return missing
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if state.phase ~= "result" then
         resultGeneration += 1
         lastResultRound = nil
@@ -285,7 +285,7 @@ stateEvent.OnClientEvent:Connect(function(state)
             end
         end
     end)
-end)
+end))
 
 Players.PlayerRemoving:Connect(function(target)
     local bundle = active["player:" .. tostring(target.UserId)]

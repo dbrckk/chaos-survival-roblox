@@ -395,7 +395,7 @@ CollectionService:GetInstanceRemovedSignal(WARNING_TAG):Connect(function(part)
     removePlatformHighlight(part)
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" then return end
     local incoming = tonumber(state.roundNumber)
     if not incoming or incoming ~= incoming or incoming < 1
@@ -467,7 +467,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     if not active or not wasActive or newRound then
         updatePlatformHighlights()
     end
-end)
+end))
 
 task.spawn(function()
     while true do

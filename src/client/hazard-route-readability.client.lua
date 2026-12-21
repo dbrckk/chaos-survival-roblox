@@ -615,7 +615,7 @@ for _, child in ipairs(workspace:GetChildren()) do
     maybeBind(child)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then
         return
     end
@@ -640,7 +640,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     currentArenaId = type(state.arenaId) == "string" and state.arenaId or nil
 
     if ensureRenderLoop then ensureRenderLoop() end
-end)
+end))
 
 local function syncParticipation()
     if not isParticipant() then

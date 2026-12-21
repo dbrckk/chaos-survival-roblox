@@ -336,7 +336,7 @@ local function refresh()
     wasVisible = visible
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" then return end
     local phase = tostring(state.phase or "waiting")
     if phase == "result" then
@@ -376,7 +376,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         and seconds == math.floor(seconds) and seconds or nil
 
     refresh()
-end)
+end))
 
 -- Only a server-sent personalized receipt may refine a recap with the
 -- true elimination cause. Out-of-order receipts from older rounds cannot

@@ -865,7 +865,7 @@ player.CharacterRemoving:Connect(function(character)
 end)
 watchLocalCharacter(player.Character)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     -- Invalid or older numbered packets must not restore a past camera
     -- target after the player already entered the next round.
     local nextActive = SpectatorTargetRules.roundActive(state)
@@ -883,4 +883,4 @@ stateEvent.OnClientEvent:Connect(function(state)
     roundActive = nextActive
     refreshHazardIdentity(state)
     refresh()
-end)
+end))

@@ -361,7 +361,7 @@ function ResultPresentation.acceptReceipt(feedback, phase, observedRound, resolv
         return false
     end
     local seen = tonumber(observedRound)
-    if seen and seen == seen and seen < math.huge and receiptRound < seen then
+    if seen and seen == seen and seen >= 1 and seen < math.huge and receiptRound ~= seen then
         return false
     end
     local resolved = tonumber(resolvedRound)
@@ -370,10 +370,7 @@ function ResultPresentation.acceptReceipt(feedback, phase, observedRound, resolv
     end
     -- READY always belongs to the *next* round; an old result must not
     -- replace the player's live instructions or controls.
-    if phase == "ready" or phase == "intermission" or phase == "waiting" then
-        return false
-    end
-    return true
+    return phase == "round" or phase == "result"
 end
 
 -- Only the first card for a numbered round should introduce the result.

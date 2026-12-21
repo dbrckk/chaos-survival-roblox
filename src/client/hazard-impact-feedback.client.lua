@@ -518,7 +518,7 @@ local function renderBurst(payload)
     task.delay(lifetime, releaseBurst)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then
         return
     end
@@ -558,7 +558,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     blackoutActive = nextBlackout
     currentPhase = nextPhase
     hasRoundSnapshot = true
-end)
+end))
 
 workspace.ChildRemoved:Connect(function(child)
     if child.Name == "GeneratedMap" then

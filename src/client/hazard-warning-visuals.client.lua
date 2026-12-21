@@ -650,7 +650,7 @@ workspace.ChildRemoved:Connect(function(child)
     releaseVisuals(child, false)
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local incoming = HazardWarningSignatureRules.roundId(tonumber(state.roundNumber))
     if incoming and currentRound and incoming < currentRound then return end
@@ -674,4 +674,4 @@ stateEvent.OnClientEvent:Connect(function(state)
     for part in pairs(pendingWarnings) do
         maybeRegister(part)
     end
-end)
+end))

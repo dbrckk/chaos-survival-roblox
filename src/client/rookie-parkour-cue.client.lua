@@ -188,7 +188,7 @@ MobileHudNotices.Changed:Connect(function(owner, intent)
     end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" then return end
     local previousPhase = currentPhase
     currentPhase = tostring(state.phase or "waiting")
@@ -204,7 +204,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         resetRecovery()
         resetSkyway()
     end
-end)
+end))
 
 local function gui()
     if marker and marker.Parent == playerGui then return marker end

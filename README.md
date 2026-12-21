@@ -1,3 +1,7 @@
+## Reprise fiable : un écran en retard ne réouvre pas l’ancienne manche
+
+Le vote, les alertes, la caméra spectateur et les résultats utilisent l’ordre des états envoyés par le serveur. Une copie tardive ou dupliquée ne remplace plus un écran plus récent, même quand les deux états portent le même numéro de manche. Le bilan personnalisé n’apparaît que pour la manche affichée. Les règles, les récompenses et la durée des manches ne changent pas.
+
 ## Après un KO : regarder ou reprendre la main dans le lobby
 
 Une fois réapparu dans le lobby après un KO confirmé, le joueur peut quitter la caméra spectateur, bouger et utiliser les pads existants, ou revenir regarder les survivants. L’action ne téléporte pas, ne rouvre pas la manche et n’accorde aucune récompense de survie. Si la manche se termine pendant la réapparition, la caméra revient au nouvel avatar dès qu’il est disponible.
