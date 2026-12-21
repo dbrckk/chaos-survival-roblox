@@ -1183,8 +1183,20 @@ local function runDisasterSet(selected, contestants, roundSettings)
         activeHazards[tostring(disaster.Id)] = true
     end
 
-    local function fallCause()
-        return EliminationCauseRules.fallbackFallCause(activeHazards)
+    local function recordEliminationEvidence(subject, path, kind)
+        if not roundActive or AISurvivorService.isBotSubject(subject)
+            or not subject or subject.Parent ~= Players
+            or eliminated[subject.UserId] ~= false then return nil end
+        local character = subject.Character
+        if not character then return nil end
+        local evidence = recentHazards[subject.UserId]
+        if not evidence or evidence.character ~= character then
+            evidence = {character = character}
+            recentHazards[subject.UserId] = evidence
+        end
+        local event = {kind = kind, at = os.clock()}
+        evidence[path] = event
+        return evidence, event
     end
 
     for _, player in ipairs(contestants) do
@@ -1245,39 +1257,36 @@ local function runDisasterSet(selected, contestants, roundSettings)
         player:SetAttribute("RoundParkourChain", 0)
         player:SetAttribute("RoundParkourBest", 0)
 
-        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        local character = player.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
         if hum then
+            deathConnections[hum] = hum.StateChanged:Connect(function(_, state)
+                local evidence = recentHazards[player.UserId]
+                if state == Enum.HumanoidStateType.Landed and evidence
+                    and evidence.character == character then
+                    evidence.impulse = nil
+                end
+            end)
             deathConnections[player.UserId] = hum.Died:Connect(function()
+                if not roundActive or eliminated[player.UserId] ~= false then return end
                 eliminated[player.UserId] = true
-                if deathElapsed[player.UserId] == nil then
-                    deathElapsed[player.UserId] = math.max(0, os.clock() - roundStartedAt)
-                end
+                local now = os.clock()
+                local lived = math.max(0, now - roundStartedAt)
+                deathElapsed[player.UserId] = lived
 
-                local cause = EliminationCauseRules.recentHazardKind(
-                    recentHazards[player.UserId],
-                    os.clock(),
-                    2.25
-                )
-
-                if not cause then
-                    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-                    if root
-                        and root:IsA("BasePart")
-                        and root.Position.Y < (Config.ArenaCenter.Y - 14)
-                    then
-                        cause = fallCause()
-                    end
-                end
-
-                eliminationCauses[player.UserId] = tostring(cause or "Unknown")
+                local evidence = recentHazards[player.UserId]
+                if evidence and evidence.character ~= character then evidence = nil end
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local fell = root ~= nil and root:IsA("BasePart")
+                    and root.Position.Y < (Config.ArenaCenter.Y - 14)
+                local cause = EliminationCauseRules.resolve(evidence, now, fell)
+                eliminationCauses[player.UserId] = cause
 
                 if player.Parent == Players then
-                    if roundActive and cause then
-                        -- One round-tagged value avoids mixing an old death
-                        -- reason with a new round during attribute replication.
-                        player:SetAttribute("RoundEliminationHint",
-                            tostring(roundNumber) .. ":" .. cause)
-                    end
+                    -- Atomic match-local receipt. This shows cause and
+                    -- player time before progression finishes settling.
+                    player:SetAttribute("RoundEliminationHint",
+                        string.format("%d:%s:%d", roundNumber, cause, math.floor(lived)))
                     player:SetAttribute("RoundEliminated", true)
                 end
             end)
@@ -1452,40 +1461,19 @@ local function runDisasterSet(selected, contestants, roundSettings)
             )
         end,
         OnHazardContact = function(subject, kind)
-            if AISurvivorService.isBotSubject(subject) then
-                return
-            end
-            if subject and subject.Parent == Players then
-                recentHazards[subject.UserId] = {
-                    kind = tostring(kind or "Unknown"),
-                    at = os.clock(),
-                }
-            end
+            recordEliminationEvidence(subject, "impulse", kind)
         end,
-        OnHazardDamage = function(subject, kind, damage)
-            if AISurvivorService.isBotSubject(subject) then
-                return
-            end
-            if subject
-                and subject.Parent == Players
-                and (tonumber(damage) or 0) > 0
-            then
-                recentHazards[subject.UserId] = {
-                    kind = tostring(kind or "Unknown"),
-                    at = os.clock(),
-                }
+        OnHazardDamage = function(subject, kind, damage, healthBefore)
+            -- A nonlethal hit cannot own a later fall or a different death.
+            if damage < healthBefore then return nil end
+            local evidence, event = recordEliminationEvidence(subject, "fatal", kind)
+            if not evidence then return nil end
+            return function()
+                if evidence.fatal == event then evidence.fatal = nil end
             end
         end,
         OnFatalHazard = function(subject, kind)
-            if AISurvivorService.isBotSubject(subject) then
-                return
-            end
-            if subject and subject.Parent == Players then
-                recentHazards[subject.UserId] = {
-                    kind = tostring(kind or "Unknown"),
-                    at = os.clock(),
-                }
-            end
+            recordEliminationEvidence(subject, "fatal", kind)
         end,
         OnHazardImpact = function(position, color, radius, kind)
             if structuralImpact then
@@ -2612,6 +2600,7 @@ while true do
     local resultSnapshot = RoundResultState.snapshot({
         roundNumber = roundNumber,
         seconds = roundSettings.PostRoundSeconds,
+        elapsedSeconds = roundElapsed,
         participantUserIds = participantUserIds,
         survivorUserIds = survivorUserIds,
         aiSurvivorsAlive = aiSurvivorsAtFinish,
@@ -2901,7 +2890,8 @@ while true do
                 end)(),
                 doubleChaos = #selectedSet > 1,
                 soloMode = roundSettings.Solo,
-                elapsedSeconds = math.floor(roundElapsed + 0.5),
+                elapsedSeconds = ResultPresentation.playedSeconds(
+                    survived, roundElapsed, balanceMetrics.deathSeconds[p.UserId]),
                 criticalSurvival = criticalSurvival,
                 eliminationCause = ResultPresentation.feedbackEliminationCause(
                     survived,
@@ -2927,6 +2917,11 @@ while true do
                     survived = survivedById[p.UserId] == true,
                     soleSurvivor = resultSnapshot.soleSurvivorUserId == p.UserId,
                     rewardsUnavailable = true,
+                    elapsedSeconds = ResultPresentation.playedSeconds(
+                        survivedById[p.UserId] == true, roundElapsed,
+                        balanceMetrics.deathSeconds[p.UserId]),
+                    eliminationCause = ResultPresentation.feedbackEliminationCause(
+                        survivedById[p.UserId] == true, eliminationCauses[p.UserId]),
                     arenaId = currentArenaVariant,
                     arenaName = roundSettings.ArenaName,
                     disasterIds = readyDisasterIds,

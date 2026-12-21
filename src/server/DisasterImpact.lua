@@ -95,10 +95,16 @@ function DisasterImpact.applyRadialDamage(ctx, position, radius, maxDamage, haza
                         if type(report) == "function" then reportShieldAbsorption = report end
                     end
                 end
+                local cancelCause
                 if hazardKind and ctx.OnHazardDamage then
-                    pcall(ctx.OnHazardDamage, player, hazardKind, appliedDamage)
+                    local ok, cancel = pcall(ctx.OnHazardDamage,
+                        player, hazardKind, appliedDamage, healthBefore)
+                    if ok and type(cancel) == "function" then cancelCause = cancel end
                 end
                 humanoid:TakeDamage(appliedDamage)
+                -- Before TakeDamage for synchronous Died handlers, but
+                -- discard attribution immediately if damage was blocked.
+                if cancelCause and humanoid.Health > 0 then pcall(cancelCause) end
                 local actualLoss = healthBefore - humanoid.Health
                 -- A ForceField or an already-lethal protected hit must
                 -- never be credited as HP saved. Use actual health loss.

@@ -2048,6 +2048,7 @@ local resultToken = 0
 local lastResolvedResultRoundNumber = nil
 local lastObservedRoundNumber = nil
 local lastDisplayedResultRoundNumber = nil
+local currentFallbackResult = nil
 local resultArrivalTweens = {}
 local lastRoundHint = ""
 
@@ -2298,8 +2299,14 @@ local function showRoundFeedback(feedback)
             or (feedback.pendingRewards == true
                 and CoreLocalization.text(localeId, "RESULT_REWARDS_PENDING")
                 or CoreLocalization.text(localeId, "COINS_XP", shownCoins, shownXP)))
-    resultNext.Text = CoreLocalization.text(localeId, "RESULT_LOBBY_SOON")
-    local replay = ResultPresentation.replayHighlight(feedback, localeId)
+    if animateArrival then
+        resultNext.Text = CoreLocalization.text(localeId, "RESULT_LOBBY_SOON")
+    end
+    local prioritizeAdvice = touchDevice and not survived and not isSpectator
+    -- Give the tip two readable lines on short touch screens without
+    -- moving the return timer or adding another overlay.
+    resultTip.Size = UDim2.new(1, -28, prioritizeAdvice and 0.178 or 0.082, 0)
+    local replay = if prioritizeAdvice then nil else ResultPresentation.replayHighlight(feedback, localeId)
     resultMilestone.Visible = replay ~= nil
     resultMilestone.Text = replay and replay.Text or ""
     resultMilestone.TextColor3 = replay and replay.Kind == "completed"
@@ -2441,7 +2448,9 @@ local function showRoundFeedback(feedback)
                 .. tostring(disasterMastery.tier or "ROOKIE")
         )
     end
-    table.insert(tags, tostring(feedback.elapsedSeconds or 0) .. "s")
+    local timePlayed = feedback.elapsedSeconds ~= nil
+        and CoreLocalization.text(localeId, "RESULT_TIME_PLAYED", feedback.elapsedSeconds)
+    if timePlayed then table.insert(tags, timePlayed) end
 
     if touchDevice then
         local compactTags = {
@@ -2453,29 +2462,37 @@ local function showRoundFeedback(feedback)
             tostring(localizedDisasterName),
         }
 
-        if soleSurvivor then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SOLE_SURVIVOR"))
-        elseif feedback.challengeCompleted then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CHALLENGE_TAG"))
-        elseif feedback.criticalSurvival then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CLUTCH_TAG"))
-        elseif shieldTag then
-            table.insert(compactTags, shieldTag)
-        elseif botDashReceived > 0 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))
-        elseif teamDashShared > 0 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_TEAM_SHARED_TAG", teamDashShared))
-        elseif survived and streakCount >= 2 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_STREAK_TAG", streakCount))
-        elseif crewRounds >= 1 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CREW_ROUNDS", crewRounds))
-        elseif signalCount > 0 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SIGNAL_TAG"))
-        elseif shardCount > 0 then
-            table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SHARDS_TAG", shardCount))
+        if prioritizeAdvice and timePlayed then
+            table.insert(compactTags, 1, timePlayed)
+        end
+        -- Cause is already in the title; don't cram awards into
+        -- the row carrying an eliminated player's actual survival time.
+        if not prioritizeAdvice then
+            if soleSurvivor then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SOLE_SURVIVOR"))
+            elseif feedback.challengeCompleted then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CHALLENGE_TAG"))
+            elseif feedback.criticalSurvival then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CLUTCH_TAG"))
+            elseif shieldTag then
+                table.insert(compactTags, shieldTag)
+            elseif botDashReceived > 0 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))
+            elseif teamDashShared > 0 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_TEAM_SHARED_TAG", teamDashShared))
+            elseif survived and streakCount >= 2 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_STREAK_TAG", streakCount))
+            elseif crewRounds >= 1 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_CREW_ROUNDS", crewRounds))
+            elseif signalCount > 0 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SIGNAL_TAG"))
+            elseif shardCount > 0 then
+                table.insert(compactTags, CoreLocalization.text(localeId, "RESULT_SHARDS_TAG", shardCount))
+            end
+
         end
 
-        table.insert(compactTags, tostring(feedback.elapsedSeconds or 0) .. "s")
+        if timePlayed and not prioritizeAdvice then table.insert(compactTags, timePlayed) end
         tags = compactTags
     end
 
@@ -2491,13 +2508,15 @@ local function showRoundFeedback(feedback)
 
     if feedback.spectating == true then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_SPECTATOR_TIP")
+    elseif not survived then
+        -- Reward status has its own row. Never bury a known replay tip
+        -- just because the Coins/XP receipt hasn't loaded.
+        local _, eliminationTip = ResultPresentation.eliminationCopy(feedback, localeId)
+        resultTip.Text = CoreLocalization.text(localeId, "RESULT_NEXT_TRY", eliminationTip)
     elseif feedback.rewardsUnavailable == true then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_UNAVAILABLE_TIP")
     elseif feedback.pendingRewards == true then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_TIP")
-    elseif not survived then
-        local _, eliminationTip = ResultPresentation.eliminationCopy(feedback, localeId)
-        resultTip.Text = CoreLocalization.text(localeId, "RESULT_NEXT_TRY", eliminationTip)
     elseif firstChaos then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_FIRST_CHAOS")
     elseif masterRound then
@@ -3118,13 +3137,25 @@ local function showOnePendingMetaNotification()
     end
 end
 
+player:GetAttributeChangedSignal("RoundEliminationHint"):Connect(function()
+    if currentHudPhase ~= "result" or not resultCard.Visible or not currentFallbackResult then return end
+    local updated = ResultPresentation.withEliminationStamp(
+        currentFallbackResult, player:GetAttribute("RoundEliminationHint"))
+    if updated ~= currentFallbackResult then
+        currentFallbackResult = updated
+        showRoundFeedback(updated)
+    end
+end)
+
 roundFeedbackEvent.OnClientEvent:Connect(function(feedback)
     if not ResultPresentation.acceptReceipt(
         feedback, currentHudPhase, lastObservedRoundNumber,
         lastResolvedResultRoundNumber
     ) then return end
     lastResolvedResultRoundNumber = tonumber(feedback.roundNumber)
-    showRoundFeedback(feedback)
+    currentFallbackResult = nil
+    showRoundFeedback(ResultPresentation.withEliminationStamp(
+        feedback, player:GetAttribute("RoundEliminationHint")))
 end)
 
 achievementEvent.OnClientEvent:Connect(function(payload)
@@ -3370,6 +3401,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     top.Visible = currentHudPhase ~= "result"
 
     if previousHudPhase == "result" and currentHudPhase ~= "result" then
+        currentFallbackResult = nil
         dismissResultCard()
     end
     if currentHudPhase ~= "intermission" and previousHudPhase == "intermission" then
@@ -3459,9 +3491,13 @@ stateEvent.OnClientEvent:Connect(function(state)
         then
             local fallback = ResultPresentation.fallbackFeedback(
                 state, player.UserId,
-                player:GetAttribute("RoundParticipant") == true
+                player:GetAttribute("RoundParticipant") == true,
+                player:GetAttribute("RoundEliminationHint")
             )
-            if fallback then showRoundFeedback(fallback) end
+            if fallback then
+                currentFallbackResult = fallback
+                showRoundFeedback(fallback)
+            end
         end
         if resultCard.Visible then
             local nextSeconds = math.max(0, math.floor(tonumber(state.seconds) or 0))
