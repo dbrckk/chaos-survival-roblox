@@ -679,6 +679,16 @@ local function update()
         target = JumpRouteCueRules.nextPhysical(
             from, pieces, base.Position, variant, skyRouteDirection(from), isClear
         )
+        -- Do not advertise a second route just because its geometry exists.
+        -- On Harbor the existing collision check also validates live hazards;
+        -- elsewhere reuse the cached hazard check without adding casts.
+        local function availableFork(candidate)
+            if not candidate then return nil end
+            if isClear then
+                return isClear(from, candidate) and candidate or nil
+            end
+            return isSafe(candidate) and candidate or nil
+        end
         if from:GetAttribute("PromenadeLane") ~= nil
             or from:GetAttribute("SkySpineStep") ~= nil
             or (from:GetAttribute("BranchRoute") ~= nil
@@ -689,10 +699,7 @@ local function update()
             if isJunction then
                 local forward, crossing = JumpRouteCueRules.skyNetworkOptions(
                     from, pieces, skyRouteDirection(from))
-                if isClear then
-                    forward = forward and isClear(from, forward) and forward or nil
-                    crossing = crossing and isClear(from, crossing) and crossing or nil
-                end
+                forward, crossing = availableFork(forward), availableFork(crossing)
                 if forward and crossing then
                     hint = french and "2 CHEMINS EN HAUTEUR"
                         or "2 SKY ROUTES"
@@ -709,10 +716,7 @@ local function update()
             local forward, flank = JumpRouteCueRules.forkOptions(
                 from, pieces
             )
-            if isClear then
-                forward = forward and isClear(from, forward) and forward or nil
-                flank = flank and isClear(from, flank) and flank or nil
-            end
+            forward, flank = availableFork(forward), availableFork(flank)
             if forward and flank then
                 -- A genuine, server-authored choice. The physical fork
                 -- arrows show the side direction; keep only ONE nearby
@@ -728,10 +732,7 @@ local function update()
             local forward, detour = JumpRouteCueRules.crosslinkOptions(
                 from, pieces
             )
-            if isClear then
-                forward = forward and isClear(from, forward) and forward or nil
-                detour = detour and isClear(from, detour) and detour or nil
-            end
+            forward, detour = availableFork(forward), availableFork(detour)
             if forward and detour then
                 hint = french and "2 ROUTES  •  CHOISIS"
                     or "2 PATHS  •  CHOOSE"
