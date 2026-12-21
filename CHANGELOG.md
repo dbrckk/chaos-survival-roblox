@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 — Distinct bomb and meteor warnings and impact geometry (candidate)
+
+- Anchor the hollow warning to the final authoritative diameter and distinguish the two hazards with diamonds versus bars, even in Low and reduced motion.
+- Use a lighter fill when the outline is visible. Reuse the same impact budget for radial meteor fractures and tangent bomb pressure.
+- [French visual behavior and verification](docs/LECTURE_BOMBES_METEORES_2026-12-21.md).
+
 ## 2026-12-21 — Arena-ready choreography and visual production inventory (candidate)
 
 - Replace repeated arena-wide neon discs with small, distinct READY accents tied to the five arena identities.

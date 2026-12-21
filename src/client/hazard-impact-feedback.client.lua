@@ -238,7 +238,7 @@ local function renderBurst(payload)
             color, math.max(1, targetDiameter * 0.15),
             targetDiameter * pulseRecipe.Scale,
             pulseRecipe.Duration, ringOnly and "Low" or profile.Name,
-            reduced or ringOnly, ringOnly and 0.76 or pulseRecipe.Alpha
+            reduced or ringOnly, ringOnly and 0.76 or pulseRecipe.Alpha, kind
         )
     end
     local lifetime = duration * 1.35 + 0.08

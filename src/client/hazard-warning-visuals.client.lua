@@ -250,30 +250,26 @@ local function ensureRenderLoop()
                     )
                     local newSize = Vector3.new(diameter, part.Size.Y, diameter)
                     if part.Size ~= newSize then part.Size = newSize end
-                    -- An opaque warning disc conceals the platform edges
-                    -- and any escape route. Keep a restrained fill, with
-                    -- the strong hollow perimeter as the primary signal.
-                    local base = state.kind == "Meteor" and 0.69 or 0.66
-                    local transparency = reduced and 0.62
-                        or math.clamp(base - alpha * 0.10 - pulse * 0.05, 0.47, 0.78)
-                    if part.Transparency ~= transparency then
-                        part.Transparency = transparency
-                    end
-
+                    -- Keep the exact, fixed danger boundary visible
+                    -- from the start; the old changing fill is secondary.
+                    local contourVisible = false
                     if state.ring then
-                        -- The actual warning Part, server damage and the
-                        -- close-range escape arrows are never distance-culled.
-                        -- Only the optional hollow SurfaceGui is throttled.
                         local viewerDistance = contourViewer
                             and (contourViewer - part.Position).Magnitude or nil
-                        if GroundOutline.syncVisibility(
+                        contourVisible = GroundOutline.syncVisibility(
                             state.ring, currentTier.Name, viewerDistance
-                        ) then
+                        )
+                        if contourVisible then
                             GroundOutline.update(
-                                state.ring, part.Position, diameter,
+                                state.ring, part.Position, state.endSize,
                                 alpha, reduced, pulse, currentTier.Name
                             )
                         end
+                    end
+                    local transparency = GroundOutline.fillTransparency(
+                        state.kind, alpha, pulse, reduced, contourVisible)
+                    if part.Transparency ~= transparency then
+                        part.Transparency = transparency
                     end
                 end
 
@@ -504,16 +500,18 @@ local function register(part, snapshot)
         snapshot.StartSize, snapshot.EndSize, snapshot.Progress, reduced
     )
     if ring then
-        -- A late-joining mobile client must not show the initial server
-        -- disc while the local contour already reflects elapsed warning time.
         part.Size = Vector3.new(diameter, part.Size.Y, diameter)
         local pulse = reduced and 0.5
             or (math.sin(snapshot.Progress * math.pi * 6) + 1) * 0.5
-        local base = kind == "Meteor" and 0.69 or 0.66
-        part.Transparency = reduced and 0.62
-            or math.clamp(base - snapshot.Progress * 0.10 - pulse * 0.05, 0.47, 0.78)
+        local viewer = bombViewerPosition()
+        local contourVisible = GroundOutline.syncVisibility(
+            ring, currentTier.Name,
+            viewer and (viewer - part.Position).Magnitude or nil
+        )
+        part.Transparency = GroundOutline.fillTransparency(
+            kind, snapshot.Progress, pulse, reduced, contourVisible)
         GroundOutline.update(
-            ring, part.Position, diameter, snapshot.Progress,
+            ring, part.Position, snapshot.EndSize, snapshot.Progress,
             reduced, pulse, currentTier.Name
         )
     elseif kind == "JumpShock" then
