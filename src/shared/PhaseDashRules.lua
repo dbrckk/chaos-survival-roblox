@@ -90,6 +90,21 @@ function PhaseDashRules.landingInputActive(deadline, now)
         and deadline - now <= PhaseDashRules.LandingBufferSeconds + 1e-6
 end
 
+-- A touch command is taken on contact, never both on contact and on
+-- release. Mouse and gamepad retain ordinary button activation.
+function PhaseDashRules.usesButtonSignal(isTouch, pressed)
+    if isTouch == true then return pressed == true end
+    return pressed == false
+end
+
+function PhaseDashRules.controlState(active, remaining, grounded, queued, awaiting, reserve)
+    if active ~= true then return "Hidden" end
+    if remaining > 0 then return "Recovery" end
+    if awaiting == true then return "Pending" end
+    if grounded ~= true then return queued and "Queued" or "Air" end
+    return reserve and "Relay" or "Ready"
+end
+
 function PhaseDashRules.chargeProgress(remaining, duration)
     if not finite(remaining) or remaining <= 0 then return 1 end
     local span = duration == PhaseDashRules.RelayRecovery

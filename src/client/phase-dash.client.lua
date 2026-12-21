@@ -18,6 +18,7 @@ local ObserverRegistry = require(script.Parent.PhaseDashObserverRegistry)
 local DashVisualRules = require(script.Parent.PhaseDashVisualRules)
 
 local player = Players.LocalPlayer
+local touchDevice = UserInputService.TouchEnabled
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local stateEvent = remotes:WaitForChild("RoundState")
 local dashEvent = remotes:WaitForChild("PhaseDash")
@@ -58,8 +59,31 @@ button.Visible = false
 button.Parent = gui
 UITheme.addCorner(button, UITheme.Corners.Medium)
 local buttonStroke = UITheme.addStroke(button, Color3.fromRGB(97, 226, 239), 1.7, 0.15)
-UITheme.addPressFeedback(button, 0.94)
+if not touchDevice then UITheme.addPressFeedback(button, 0.94) end
 UITheme.addTextConstraint(button, 12, 20)
+
+-- Keep the action name readable while its status changes. These two
+-- labels never intercept a finger or shrink the real touch target.
+local touchTitle, touchStatus
+if touchDevice then
+    local function line(name, top, height, face, minSize, maxSize)
+        local text = Instance.new("TextLabel")
+        text.Name = name
+        text.Position = UDim2.fromOffset(4, top)
+        text.Size = UDim2.new(1, -8, 0, height)
+        text.BackgroundTransparency = 1
+        text.Active = false
+        text.Font = face
+        text.TextScaled = true
+        text.Text = ""
+        text.Parent = button
+        UITheme.addTextConstraint(text, minSize, maxSize)
+        return text
+    end
+    button.Text = ""
+    touchTitle = line("DashActionName", 3, 19, Enum.Font.GothamBlack, 12, 17)
+    touchStatus = line("DashActionState", 23, 14, Enum.Font.GothamBold, 9, 12)
+end
 
 local intro = Instance.new("TextLabel")
 intro.Name = "PhaseDashFirstUseHint"
@@ -138,6 +162,7 @@ UITheme.addCorner(charge, UITheme.Corners.Pill)
 local dashPalettes = {
     Ready = {Color3.fromRGB(19, 45, 61), Color3.fromRGB(117, 251, 233), 0.16},
     Recovery = {Color3.fromRGB(16, 29, 46), Color3.fromRGB(170, 190, 210), 0.50},
+    Pending = {Color3.fromRGB(23, 37, 58), Color3.fromRGB(198, 226, 255), 0.30},
     Air = {Color3.fromRGB(18, 30, 45), Color3.fromRGB(160, 178, 200), 0.50},
     Queued = {Color3.fromRGB(45, 34, 24), Color3.fromRGB(255, 221, 145), 0.18},
     Relay = {Color3.fromRGB(35, 29, 62), Color3.fromRGB(216, 184, 255), 0.18},
@@ -150,6 +175,10 @@ local function setDashPalette(name)
     local colors = dashPalettes[name]
     button.BackgroundColor3 = colors[1]
     button.TextColor3 = colors[2]
+    if touchTitle and touchStatus then
+        touchTitle.TextColor3 = colors[2]
+        touchStatus.TextColor3 = colors[2]
+    end
     buttonStroke.Color = colors[2]
     buttonStroke.Transparency = colors[3]
     charge.BackgroundColor3 = colors[2]
@@ -350,53 +379,61 @@ local function sendGroundedDash(now)
     nextSendAt = now + 0.4
     dashEvent:FireServer()
 end
-local touchDevice = UserInputService.TouchEnabled
 local function refreshDash()
     if not gui.Parent then return false end
     local active = canUse()
     local remainingSeconds = active and remaining() or 0
     local grounded = active and isGrounded()
-    local ready = active and grounded and remainingSeconds <= 0
+    local now = os.clock()
+    local queued = active and remainingSeconds <= 0 and pendingLanding
+        and PhaseDashRules.landingInputActive(pendingLanding.deadline, now)
+    if not queued then pendingLanding = nil end
+    local reserve = player:GetAttribute("TeamDashReserve") == 1
+    local state = PhaseDashRules.controlState(
+        active, remainingSeconds, grounded, queued == true, now < nextSendAt, reserve)
+    local ready = state == "Ready" or state == "Relay"
     local tutorialAllowed = not touchDevice
         or MobileHudNotices.current() ~= "imminent-hazard"
     if ready and tutorialAllowed and not introduced then
         introduced = true
-        introUntil = os.clock() + 3.5
+        introUntil = now + 3.5
     end
     button.Visible = active
-    -- The disabled cooldown state must still swallow a touch inside its
-    -- rectangle, otherwise Roblox's underlying jump button can fire.
-    -- Activated remains harmless: requestDash verifies all conditions.
+    -- A disabled dash still consumes touches inside its own rectangle,
+    -- so the underlying jump control cannot fire accidentally.
     button.Active = active
     button.Selectable = ready
-    intro.Visible = ready and tutorialAllowed and os.clock() < introUntil
-    local queued = active and remainingSeconds <= 0 and pendingLanding
-        and PhaseDashRules.landingInputActive(pendingLanding.deadline, os.clock())
-    if not queued then pendingLanding = nil end
+    intro.Visible = ready and tutorialAllowed and now < introUntil
     if active then
-        if remainingSeconds > 0 then
-            setDashPalette("Recovery")
-            button.Text = string.format("%.1fs", math.ceil(remainingSeconds * 10) / 10)
-            charge.Size = UDim2.fromScale(PhaseDashRules.chargeProgress(
-                remainingSeconds, player:GetAttribute("PhaseDashCooldownSpan")), 1)
-        elseif queued and not grounded then
-            setDashPalette("Queued")
-            button.Text = french and "ARMÉ" or "QUEUED"
-            charge.Size = UDim2.fromScale(1, 1)
-        elseif not grounded then
-            setDashPalette("Air")
-            button.Text = french and "ATTERRIS" or "LAND"
-            charge.Size = UDim2.fromScale(1, 1)
+        setDashPalette(state)
+        local status, desktop
+        if state == "Recovery" then
+            status = string.format("%.1f s", math.ceil(remainingSeconds * 10) / 10)
+            desktop = status
+        elseif state == "Pending" then
+            status = french and "ENVOI…" or "SENDING…"
+            desktop = status
+        elseif state == "Queued" then
+            status = french and "ARMÉ" or "QUEUED"
+            desktop = status
+        elseif state == "Air" then
+            status = french and "ATTERRIS" or "LAND"
+            desktop = status
         else
-            -- Reserve comes only from a real shared relay. Players see
-            -- the extra server-issued dash without a new HUD element.
-            local reserve = player:GetAttribute("TeamDashReserve") == 1
-            button.Text = reserve and (UserInputService.TouchEnabled
-                and "DASH +1" or "Q • DASH +1")
-                or (UserInputService.TouchEnabled and "DASH" or "Q • DASH")
-            setDashPalette(reserve and "Relay" or "Ready")
-            charge.Size = UDim2.fromScale(1, 1)
+            status = french and "PRÊT" or "READY"
+            desktop = reserve and "Q • DASH +1" or "Q • DASH"
         end
+        local progress = PhaseDashRules.chargeProgress(
+            remainingSeconds, player:GetAttribute("PhaseDashCooldownSpan"))
+        charge.Size = UDim2.fromScale(state == "Pending" and 0 or progress, 1)
+        if touchTitle and touchStatus then
+            touchTitle.Text = reserve and "DASH +1" or "DASH"
+            touchStatus.Text = status
+        else
+            button.Text = desktop
+        end
+    else
+        nextSendAt = -math.huge
     end
     return active
 end
@@ -422,7 +459,14 @@ local function requestDash()
     end
     refreshDash()
 end
-button.Activated:Connect(requestDash)
+button.InputBegan:Connect(function(input)
+    if PhaseDashRules.usesButtonSignal(input.UserInputType == Enum.UserInputType.Touch, true)
+        and button.Visible and button.Active then requestDash() end
+end)
+button.Activated:Connect(function(input)
+    if PhaseDashRules.usesButtonSignal(input ~= nil and input.UserInputType == Enum.UserInputType.Touch, false)
+        and button.Visible and button.Active then requestDash() end
+end)
 UserInputService.InputBegan:Connect(function(input, processed)
     if not processed and input.KeyCode == Enum.KeyCode.Q then requestDash() end
 end)
@@ -430,6 +474,7 @@ end)
 local floorConnection, childConnection
 local function bindDashCharacter(character)
     pendingLanding = nil
+    nextSendAt = -math.huge
     if floorConnection then
         floorConnection:Disconnect()
         floorConnection = nil
@@ -465,7 +510,7 @@ player.CharacterAdded:Connect(bindDashCharacter)
 player.CharacterRemoving:Connect(function() bindDashCharacter(nil) end)
 if player.Character then bindDashCharacter(player.Character) end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local incoming = tonumber(state.roundNumber)
     if incoming and (incoming < 1 or incoming >= math.huge
@@ -473,11 +518,12 @@ stateEvent.OnClientEvent:Connect(function(state)
     if incoming and roundNumber and incoming < roundNumber then return end
     if state.phase ~= phase or (incoming and incoming ~= roundNumber) then
         pendingLanding = nil
+        nextSendAt = -math.huge
     end
     if incoming then roundNumber = incoming end
     phase = state.phase
     refreshDash()
-end)
+end))
 
 -- A server charge, elimination or reserve update changes the display
 -- now, not at the next countdown frame. The actual request gate above

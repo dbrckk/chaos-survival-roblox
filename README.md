@@ -1,3 +1,7 @@
+## Commandes tactiles : le dash réagit dès le contact
+
+Le dash tactile traite l’appui sans attendre le relâchement. Le bouton conserve son nom et affiche séparément l’état de préparation, d’envoi ou de recharge. Un appui ne part pas deux fois ; l’exécution, la réception au sol et le délai restent validés par le serveur.
+
 ## Reprise fiable : un écran en retard ne réouvre pas l’ancienne manche
 
 Le vote, les alertes, la caméra spectateur et les résultats utilisent l’ordre des états envoyés par le serveur. Une copie tardive ou dupliquée ne remplace plus un écran plus récent, même quand les deux états portent le même numéro de manche. Le bilan personnalisé n’apparaît que pour la manche affichée. Les règles, les récompenses et la durée des manches ne changent pas.
