@@ -1,15 +1,13 @@
 local MovementSafety = if script then require(script.Parent.Parent.MovementSafety) else require("../MovementSafety")
+local TornadoWindRules = if script
+    then require(game:GetService("ReplicatedStorage").Shared.TornadoWindRules)
+    else require("../../shared/TornadoWindRules")
 local D = {Name = "TORNADO", Hint = "ESCAPE THE FUNNEL — HIGH GROUND HELPS!"}
 
 -- The physical funnel is 12 studs high. Above its influence band,
 -- Tower/Orbital upper routes offer a real positioning counterplay.
 -- Keep full force near ground and fade smoothly across the upper decks.
-function D.verticalExposure(height)
-    local altitude = tonumber(height)
-    if not altitude or altitude ~= altitude then return 0 end
-    if altitude <= 12 then return 1 end
-    return math.clamp((28 - altitude) / 16, 0, 1)
-end
+D.verticalExposure = TornadoWindRules.verticalExposure
 
 -- Veteran-only movement creates route decisions without surprising first-time
 -- players, introducing a second cyclone or expanding the 42-stud force zone.
@@ -70,15 +68,12 @@ function D.impulseAt(rootPosition, center, force, intensity)
     local delta = rootPosition - center
     local horizontal = Vector3.new(delta.X, 0, delta.Z)
     local dist = horizontal.Magnitude
-    local exposure = D.verticalExposure(rootPosition.Y - center.Y)
-    if dist ~= dist or dist >= 42 or exposure <= 0 then
-        return nil, 0
-    end
+    local strength = TornadoWindRules.strength(dist, rootPosition.Y - center.Y)
+    if strength <= 0 then return nil, 0 end
 
     local tangent = if dist > 0.001
         then Vector3.new(-horizontal.Z, 0, horizontal.X) / dist
         else Vector3.xAxis
-    local strength = math.clamp((42 - dist) / 42, 0, 1) * exposure
     return tangent * force * intensity * strength
         + Vector3.new(0, 10 * intensity * strength, 0), strength
 end
@@ -90,14 +85,15 @@ function D.start(ctx)
 
     local visual = Instance.new("Model")
     visual.Name = "RoundTornado"
+    visual:SetAttribute("Round", ctx.RoundNumber)
     visual.Parent = workspace
     ctx.Cleanup[#ctx.Cleanup+1] = visual
 
     local dangerZone = tornadoPart(
         visual,
         "DangerZone",
-        Vector3.new(0.18, 84, 84),
-        center + Vector3.new(0, 1.12, 0),
+        Vector3.new(0.18, 2 * TornadoWindRules.Radius, 2 * TornadoWindRules.Radius),
+        center + Vector3.new(0, TornadoWindRules.ZoneHeightOffset, 0),
         Color3.fromRGB(80, 210, 215),
         0.965
     )
@@ -108,7 +104,7 @@ function D.start(ctx)
         Vector3.new(2.0, 7, 7),
         center + Vector3.new(0, 3, 0),
         Color3.fromRGB(139, 194, 199),
-        0.40
+        0.52
     )
 
     local middle = tornadoPart(
@@ -117,7 +113,7 @@ function D.start(ctx)
         Vector3.new(3.5, 12, 12),
         center + Vector3.new(0, 7, 0),
         Color3.fromRGB(122, 172, 179),
-        0.48
+        0.60
     )
 
     local upper = tornadoPart(
@@ -126,13 +122,13 @@ function D.start(ctx)
         Vector3.new(5.0, 18, 18),
         center + Vector3.new(0, 12, 0),
         Color3.fromRGB(96, 149, 159),
-        0.56
+        0.67
     )
 
     local light = Instance.new("PointLight")
     light.Name = "TornadoGlow"
     light.Color = Color3.fromRGB(90, 220, 225)
-    light.Brightness = 0.90
+    light.Brightness = 0.55
     light.Range = 26
     light.Shadows = false
     light.Parent = middle
@@ -144,7 +140,7 @@ function D.start(ctx)
             local currentCenter = center + offset
             if currentCenter ~= visualCenter then
                 visualCenter = currentCenter
-                dangerZone.Position = currentCenter + Vector3.new(0, 1.12, 0)
+                dangerZone.Position = currentCenter + Vector3.new(0, TornadoWindRules.ZoneHeightOffset, 0)
                 lower.Position = currentCenter + Vector3.new(0, 3, 0)
                 middle.Position = currentCenter + Vector3.new(0, 7, 0)
                 upper.Position = currentCenter + Vector3.new(0, 12, 0)
@@ -167,7 +163,7 @@ function D.start(ctx)
                         root.AssemblyLinearVelocity = MovementSafety.addImpulse(
                             root.AssemblyLinearVelocity, impulse, 62, -55, 58
                         )
-                        if strength >= 0.12 and ctx.OnHazardContact then
+                        if strength >= TornadoWindRules.ContactStrength and ctx.OnHazardContact then
                             pcall(ctx.OnHazardContact, player, "Tornado")
                         end
                     end

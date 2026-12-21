@@ -17,15 +17,20 @@ function TornadoBoundaryRules.profile(size, tier)
     end
     local count = COUNTS[tostring(tier or "")]
     if not count then return nil end
-    -- The warning remains just INSIDE the force boundary, but no more than
-    -- 0.6 studs away, including while the actual cyclone is drifting.
-    local radius = math.max(0.5, math.min(size.Y, size.Z) * 0.5 - 0.6)
+    -- Draw chords, not tangents: tangent endcaps projected past the
+    -- real footprint by more than half a stud on Low. Allow space for
+    -- width and use a deliberate gap so this never looks like a wall.
+    local limit = math.min(size.Y, size.Z) * 0.5
+    if limit <= 0.5 then return nil end
+    local width = math.min(tier == "Low" and 0.28 or 0.23, limit * 0.10)
+    local endpointRadius = limit - width * 0.5 - 0.06
+    local halfArc = math.pi / count * 0.68
     return {
         Count = count,
-        Radius = radius,
-        Length = 2 * math.pi * radius / count * 0.66,
-        Width = tier == "Low" and 0.22 or 0.18,
-        Transparency = tier == "Low" and 0.30 or 0.43,
+        Radius = endpointRadius * math.cos(halfArc),
+        Length = 2 * endpointRadius * math.sin(halfArc),
+        Width = width,
+        Transparency = tier == "Low" and 0.30 or 0.37,
     }
 end
 

@@ -9,6 +9,8 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local WarningRules = require(ReplicatedStorage.Shared.HazardWarningSignatureRules)
+local TornadoVisualBindRules = require(ReplicatedStorage.Shared.TornadoVisualBindRules)
+local TornadoWindRules = require(ReplicatedStorage.Shared.TornadoWindRules)
 local HarborSweepGuidance = require(ReplicatedStorage.Shared.HarborSweepGuidance)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local EmergencyEscapeRules = require(ReplicatedStorage.Shared.EmergencyEscapeRules)
@@ -202,6 +204,17 @@ local blastArrows = nil
 local sweepBands = {}
 local WALK_PROBE_FRACTIONS = {1, 0.5}
 local currentArenaId = nil
+local trackedTornado = nil
+local tornadoExposed = false
+
+local function tornadoZone()
+    local model = workspace:FindFirstChild("RoundTornado")
+    local zone = TornadoVisualBindRules.zone(model)
+    if not zone or lastRoundNumber == nil or model:GetAttribute("Round") ~= lastRoundNumber then
+        return nil
+    end
+    return zone
+end
 
 local SUPPORTED = {
     Meteor = true,
@@ -235,6 +248,7 @@ local SOURCE_KEYS = {
     JumpShock = "ALERT_SHOCK",
     Freeze = "ALERT_FREEZE",
     Harbor = "ALERT_SWEEP",
+    Tornado = "ALERT_TORNADO",
 }
 
 local KIND_BADGES = {
@@ -243,6 +257,7 @@ local KIND_BADGES = {
     JumpShock = "↑",
     Freeze = "✳",
     Harbor = "!",
+    Tornado = "»",
 }
 
 local function renderAction(kind, color, action, remaining)
@@ -453,6 +468,7 @@ local function hideBlastArrows()
 end
 
 local function clearLocalGuidance()
+    trackedTornado, tornadoExposed = nil, false
     displayedWarning = nil
     showUrgentCue(false)
     offscreenArrow.Visible = false
@@ -625,7 +641,8 @@ ensureRenderLoop = function()
 
     task.spawn(function()
         while isParticipant() do
-            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive() then
+            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive()
+                and not tornadoZone() then
                 clearLocalGuidance()
                 task.wait(0.18)
                 continue
@@ -639,7 +656,9 @@ ensureRenderLoop = function()
             -- removed during the wait. Never revive stale escape arrows
             -- over the result screen or the next arena's onboarding.
             if not isParticipant() then break end
-            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive() then
+            local windZone = tornadoZone()
+            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive()
+                and not windZone then
                 clearLocalGuidance()
                 continue
             end
@@ -730,6 +749,11 @@ ensureRenderLoop = function()
             local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
             cueMode = WarningRules.pulseCue(cueMode, freezeRemaining,
                 humanoid and humanoid:GetAttribute("ChaosFrozen") == true)
+            local windStrength = windZone and TornadoWindRules.zoneStrength(root.Position, windZone.Position) or 0
+            tornadoExposed = TornadoWindRules.showExitCue(windStrength,
+                windZone ~= nil and windZone == trackedTornado and tornadoExposed)
+            trackedTornado = windZone
+            if cueMode == nil and tornadoExposed then cueMode = "tornado" end
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
@@ -785,6 +809,9 @@ ensureRenderLoop = function()
                 renderAction("JumpShock", KIND_COLORS.JumpShock,
                     WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
                     shockRemaining)
+            elseif cueMode == "tornado" then
+                renderAction("Tornado", Color3.fromRGB(255, 186, 76),
+                    CoreLocalization.text(localeId, "ALERT_TORNADO_EXIT"), nil)
             elseif cueMode == "freeze" or cueMode == "frozen" then
                 local active = cueMode == "frozen"
                 renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId,
@@ -803,7 +830,7 @@ ensureRenderLoop = function()
                 and nearestWarning
                 and nearestState
                 and nearestClearance <= 14
-                and (cueMode == "escape" or cueMode == nil)
+                and (cueMode == "escape" or cueMode == nil or cueMode == "tornado")
                 and (not touch or (mobileLayout and mobileLayout.arrowFits))
             then
                 local viewportPoint, onScreen =

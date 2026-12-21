@@ -1,0 +1,9 @@
+# Tornade : contour, contraste et réaction
+
+Le bord ambre est une limite d'influence au sol, pas un mur ni une limite de dégâts. Les anciens segments tangents débordaient du rayon réel, notamment en qualité basse. Les nouveaux segments sont des cordes dont les coins extérieurs restent à l'intérieur des 42 studs. Leur opacité reste stable ; ils suivent le centre répliqué et existent dès que le disque arrive, indépendamment des trois étages décoratifs. La grande nappe cyan est quasi transparente.
+
+Le HUD affiche « Sors du vent » aux participants vivants de la manche en cours quand la pression locale devient significative. Il partage le calcul du serveur (distance horizontale et hauteur par rapport au centre, pas au disque visible), entre à 15 % et s'efface sous le seuil de contact de 12 %. Les paliers à 28 studs et au-dessus ne déclenchent pas ce conseil. Une vraie urgence d'impact, de saut, de gel ou de balayage reste prioritaire. Pas de compte à rebours fictif ni de flèche vers un trajet non vérifié.
+
+Le cœur est moins opaque et s'estompe davantage quand la caméra en approche. Avec peu de segments, les rubans extérieurs enroulent moins le cœur plutôt que de former des traverses. Le contour ne clignote pas, les débris restent fixes en mouvements réduits et le contrôleur dédié s'arrête hors tornade. Les budgets de pièces, la poussée, le rayon, l'altitude, le déplacement et les collisions ne changent pas.
+
+À contrôler dans Studio : sur Classic et sous les paliers d'Orbital, passer près du cœur avec la caméra basse ; monter sur un palier au-dessus de l'influence et redescendre ; déplacer la tornade avec le profil vétéran en Low ; vérifier le retour de l'anneau avec StreamingEnabled, les mouvements réduits et les superpositions d'alertes en double chaos. Aucun contrôle graphique en Studio ni sur téléphone n'est déduit du build.

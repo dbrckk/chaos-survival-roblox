@@ -1077,6 +1077,7 @@ describe("Streaming-safe tornado visual activation", function()
     it("waits for all four physical funnel parts and recovers late replication", function()
         local rules = TornadoVisualBindRules
         expect(rules.read(nil)).toBe(nil)
+        expect(rules.zone(nil)).toBe(nil)
         expect(rules.read(Instance.new("Part"))).toBe(nil)
 
         local model = Instance.new("Model")
@@ -1087,6 +1088,8 @@ describe("Streaming-safe tornado visual activation", function()
         local zone = Instance.new("Part")
         zone.Name = "DangerZone"
         zone.Parent = model
+        expect(rules.zone(model)).toBe(zone)
+        expect(rules.read(model)).toBe(nil)
         local lower = Instance.new("Part")
         lower.Name = "LowerFunnel"
         lower.Parent = model
@@ -1107,6 +1110,7 @@ describe("Streaming-safe tornado visual activation", function()
 
         middle.Parent = nil
         expect(rules.read(model)).toBe(nil)
+        expect(rules.zone(model)).toBe(zone)
         middle.Parent = model
         expect(rules.read(model).MiddleFunnel).toBe(middle)
 
@@ -1137,7 +1141,10 @@ describe("Authoritative moving tornado warning perimeter", function()
             local profile = rules.profile(footprint, tier)
             expect(profile ~= nil).toBe(true)
             expect(profile.Count).toBe(expectedCounts[tier])
-            expect(math.abs(profile.Radius - 41.4) < 0.001).toBe(true)
+            expect(profile.Radius > 40 and profile.Radius < 42).toBe(true)
+            local outsideCorner = math.sqrt((profile.Radius + profile.Width * 0.5)^2
+                + (profile.Length * 0.5)^2)
+            expect(outsideCorner < 42 and outsideCorner > 41.7).toBe(true)
             expect(profile.Length > 0).toBe(true)
             expect(profile.Width > 0 and profile.Width < 0.3).toBe(true)
             expect(profile.Transparency >= 0.3).toBe(true)
