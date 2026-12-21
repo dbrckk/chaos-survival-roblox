@@ -1,3 +1,9 @@
+## Esquives : retour de réussite en manche
+
+Une bombe ou un météore évité de justesse indique la marge réelle au bord de l’impact. Le saut réussi sur une onde de choc affiche « Esquive parfaite » et joue une note plus claire, distincte du souffle d’une explosion évitée. La vibration reste brève et respecte les réglages. Sur mobile, une alerte urgente conserve la priorité ; en qualité basse ou en mouvement réduit, aucun anneau de réussite ne recouvre le terrain.
+
+Le numéro de manche accompagne la confirmation du serveur : une notification en retard n’apparaît pas au résultat ou à la manche suivante. Les dégâts, les fenêtres de saut et les récompenses ne changent pas.
+
 ## P4 — Relief antidérapant sur les paliers hors gabarit
 
 Les paliers compacts de Classic Grid, Tower Run, Crossroads et Orbital peuvent recevoir un relief antidérapant en 3D lorsque le modèle complet du palier couvre mal leur surface. La finition reprend une seule pièce du modèle approuvé du jeu, s’ajuste aux dimensions du panneau d’origine et reprend sa teinte et son matériau. Les grands paliers centraux et les réceptions rectangulaires de Crossroads sont concernés.

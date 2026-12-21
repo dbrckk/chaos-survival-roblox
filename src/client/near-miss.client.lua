@@ -21,7 +21,7 @@ local phaseKnown = false
 local currentPhase = "waiting"
 local lastRoundNumber = nil
 -- Only local cosmetic near-miss geometry is owned by this controller.
--- Weak keys avoid retaining effects once their original Debris timer expires.
+-- Weak keys avoid retaining effects once their cleanup timer expires.
 local worldEffects = setmetatable({}, {__mode = "k"})
 
 local function clearWorldEffects()
@@ -34,10 +34,10 @@ end
 local function mobileWorldPulseAllowed()
     if not touchDevice then return true end
     local liveRings = 0
-    for object, kind in pairs(worldEffects) do
+    for object in pairs(worldEffects) do
         if not object.Parent then
             worldEffects[object] = nil
-        elseif kind == "ring" then
+        else
             liveRings += 1
         end
     end
@@ -56,7 +56,7 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local flash = Instance.new("Frame")
 flash.Name = "EdgeFlash"
 flash.Size = UDim2.fromScale(1, 1)
-flash.BackgroundColor3 = UITheme.Colors.Orange
+flash.BackgroundColor3 = UITheme.Colors.Green
 flash.BackgroundTransparency = 1
 flash.BorderSizePixel = 0
 flash.Visible = false
@@ -139,15 +139,16 @@ corner.CornerRadius = UITheme.Corners.Large
 corner.Parent = card
 
 local stroke = Instance.new("UIStroke")
-stroke.Color = UITheme.Colors.Orange
+stroke.Color = UITheme.Colors.Green
 stroke.Thickness = 1.5
 stroke.Transparency = 0.35
 stroke.Parent = card
 
 local accentLine = Instance.new("Frame")
-accentLine.Size = UDim2.new(1, -20, 0, 4)
-accentLine.Position = UDim2.fromOffset(10, 7)
-accentLine.BackgroundColor3 = UITheme.Colors.Orange
+accentLine.Size = UDim2.new(0, 3, 0.68, 0)
+accentLine.AnchorPoint = Vector2.new(0, 0.5)
+accentLine.Position = UDim2.new(0, 7, 0.5, 0)
+accentLine.BackgroundColor3 = UITheme.Colors.Green
 accentLine.BorderSizePixel = 0
 accentLine.Parent = card
 UITheme.addCorner(accentLine, UITheme.Corners.Pill)
@@ -157,8 +158,8 @@ scale.Scale = 0.82
 scale.Parent = card
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -24, 0.55, 0)
-title.Position = UDim2.fromOffset(12, 5)
+title.Size = UDim2.new(1, -32, 0.46, 0)
+title.Position = UDim2.new(0, 16, 0.08, 0)
 title.BackgroundTransparency = 1
 title.Font = Enum.Font.GothamBlack
 title.Text = CoreLocalization.text(localeId, "NEAR_MISS_TITLE")
@@ -167,8 +168,8 @@ title.TextScaled = true
 title.Parent = card
 
 local detail = Instance.new("TextLabel")
-detail.Size = UDim2.new(1, -24, 0.30, 0)
-detail.Position = UDim2.new(0, 12, 0.62, 0)
+detail.Size = UDim2.new(1, -32, 0.31, 0)
+detail.Position = UDim2.new(0, 16, 0.57, 0)
 detail.BackgroundTransparency = 1
 detail.Font = Enum.Font.GothamBold
 detail.Text = ""
@@ -206,8 +207,8 @@ if touchDevice then
         cancelCardTweens()
         card.Visible = false
         flash.Visible = false
-        -- An imminent hazard must also preempt optional near-miss rings
-        -- and avatar lights, not merely the reward toast on Android.
+        -- An imminent hazard also preempts the optional ring, not merely
+        -- the reward toast on Android.
         clearWorldEffects()
     end)
 end
@@ -232,7 +233,7 @@ local function pulseWorld(color, severity)
     end
 
     local profile = quality()
-    local reduced = player:GetAttribute("ReduceMotion") == true
+    if profile.Name == "Low" then return end
     local strength = math.clamp(tonumber(severity) or 0.5, 0.2, 1)
 
     local ring = Instance.new("Part")
@@ -248,22 +249,22 @@ local function pulseWorld(color, severity)
     ring.CastShadow = false
     ring.Material = Enum.Material.Neon
     ring.Color = color
-    ring.Transparency = 0.62
+    ring.Transparency = 0.76
     ring.Parent = workspace
-    worldEffects[ring] = "ring"
+    worldEffects[ring] = true
 
     TweenService:Create(
         ring,
         TweenInfo.new(
-            reduced and 0.12 or (profile.Name == "Low" and 0.16 or 0.24),
+            0.19,
             Enum.EasingStyle.Quad,
             Enum.EasingDirection.Out
         ),
         {
             Size = Vector3.new(
                 0.05,
-                4.8 + 4.0 * strength,
-                4.8 + 4.0 * strength
+                3.8 + 2.8 * strength,
+                3.8 + 2.8 * strength
             ),
             Transparency = 1,
         }
@@ -273,28 +274,6 @@ local function pulseWorld(color, severity)
         worldEffects[ring] = nil
         if ring.Parent then ring:Destroy() end
     end)
-
-    if profile.Name == "High" and not reduced then
-        local light = Instance.new("PointLight")
-        light.Name = "NearMissPulseLight"
-        light.Color = color
-        light.Brightness = 0.65 + 0.75 * strength
-        light.Range = 10 + 6 * strength
-        light.Shadows = false
-        light.Parent = root
-        worldEffects[light] = "light"
-
-        TweenService:Create(
-            light,
-            TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Brightness = 0}
-        ):Play()
-
-        task.delay(0.22, function()
-            worldEffects[light] = nil
-            if light.Parent then light:Destroy() end
-        end)
-    end
 end
 
 local function readableKind(kind)
@@ -314,10 +293,8 @@ local function readableKind(kind)
 end
 
 local function show(payload)
-    if type(payload) ~= "table"
-        or (phaseKnown and currentPhase ~= "round")
-        or player:GetAttribute("RoundEliminated") == true
-        or player:GetAttribute("RoundParticipant") == false then
+    if not NearMissVisualRules.isForRound(payload, currentPhase, lastRoundNumber,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
         return
     end
     local character = player.Character
@@ -345,23 +322,14 @@ local function show(payload)
     token += 1
     local current = token
 
-    local distance = tonumber(payload.distance)
-    local radius = tonumber(payload.radius)
-    local dangerRatio = nil
-    if distance and radius and distance == distance and radius == radius
-        and math.abs(distance) < math.huge and math.abs(radius) < math.huge
-        and distance >= 0 and radius > 0 then
-        dangerRatio = math.clamp(distance / radius, 0, 2)
-    end
+    local clearance = NearMissVisualRules.clearance(payload)
+    local strength = NearMissVisualRules.feedbackStrength(payload)
+    local timedJump = payload.kind == "JumpShock"
+    -- Green signals success, not another dangerous blast. The timed jump
+    -- keeps its own gold cue, backed by an explicit text label.
+    local accent = timedJump and UITheme.Colors.Gold or UITheme.Colors.Green
 
-    local accent = UITheme.disasterAccent(payload.kind, UITheme.Colors.Orange)
-    if payload.kind == "Meteor" then
-        accent = UITheme.DisasterAccents.Meteors
-    elseif payload.kind == "Bomb" then
-        accent = UITheme.DisasterAccents.Bombs
-    end
-
-    title.Text = payload.kind == "JumpShock"
+    title.Text = timedJump
         and CoreLocalization.text(localeId, "JUMP_SHOCK_DODGED")
         or (combo >= 2
             and CoreLocalization.text(localeId, "NEAR_MISS_COMBO", combo)
@@ -370,27 +338,25 @@ local function show(payload)
     stroke.Color = accent
     accentLine.BackgroundColor3 = accent
     flash.BackgroundColor3 = accent
-    detail.Text = readableKind(payload.kind)
-    local severity = 0.55
-    if dangerRatio then
-        detail.Text ..= "  •  " .. CoreLocalization.text(
-            localeId,
-            "NEAR_MISS_EDGE",
-            dangerRatio
-        )
-        severity = math.clamp(1.35 - dangerRatio, 0.25, 1)
+    detail.Text = timedJump and CoreLocalization.text(localeId, "JUMP_SHOCK_GOOD_TIMING")
+        or readableKind(payload.kind)
+    if not timedJump and clearance then
+        local margin = clearance < 0.10
+            and CoreLocalization.text(localeId, "NEAR_MISS_HAIRLINE")
+            or CoreLocalization.text(localeId, "NEAR_MISS_CLEARANCE", clearance)
+        detail.Text ..= "  •  " .. margin
     end
 
     -- Reduced motion retains the readable near-miss result, but removes
     -- the expanding ground shock, edge flash and spring-scale card reveal.
     if visual.WorldPulse then
-        pulseWorld(accent, severity)
+        pulseWorld(accent, strength)
     end
 
     card.Visible = true
     card.BackgroundTransparency = visual.Animate and 1 or 0.08
     scale.Scale = visual.Animate and 0.82 or 1
-    flash.Visible = visual.EdgeFlash and not touchDevice
+    flash.Visible = visual.EdgeFlash and not touchDevice and quality().Name ~= "Low"
     flash.BackgroundTransparency = 0.88
 
     if visual.Animate then
@@ -404,18 +370,20 @@ local function show(payload)
             TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
             {Scale = 1}
         )
-        playCardTween(
-            flash,
-            TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {BackgroundTransparency = 1}
-        )
+        if flash.Visible then
+            playCardTween(
+                flash,
+                TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                {BackgroundTransparency = 1}
+            )
+        end
     end
 
     task.delay(0.85, function()
         if current ~= token then
             return
         end
-        if not visual.Animate then
+        if not visual.Animate or player:GetAttribute("ReduceMotion") == true then
             card.Visible = false
             flash.Visible = false
             if touchDevice then MobileHudNotices.release("near-miss") end
@@ -458,9 +426,8 @@ stateEvent.OnClientEvent:Connect(function(state)
     if number then lastRoundNumber = number end
 
     local nextPhase = state.phase
-    -- Accept a legitimate near-miss that arrives before the very first
-    -- RoundState on a slow client. If that first snapshot says the round
-    -- is not active, remove it; subsequent packets only act on changes.
+    -- The optional cue never guesses the round on a slow join; wait for
+    -- the authoritative phase and keep it separate from server rewards.
     local changed = (phaseKnown and nextPhase ~= currentPhase)
         or newRound or (not phaseKnown and nextPhase ~= "round")
     phaseKnown = true
@@ -478,14 +445,25 @@ player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
         clearPresentation()
     end
 end)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
+    if player:GetAttribute("RoundParticipant") ~= true then
+        clearPresentation()
+    end
+end)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     if player:GetAttribute("ReduceMotion") == true then
-        -- Keep the readable card; remove only moving world geometry.
+        cancelCardTweens()
+        flash.Visible = false
         clearWorldEffects()
+        if card.Visible then
+            card.BackgroundTransparency = 0.08
+            scale.Scale = 1
+        end
     end
 end)
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
     if quality().Name == "Low" then
+        flash.Visible = false
         clearWorldEffects()
     end
 end)

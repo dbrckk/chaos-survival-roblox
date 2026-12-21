@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -166,8 +167,13 @@ impactEvent.OnClientEvent:Connect(function(payload)
     pulse(0.18 + proximity * 0.62, 0.06 + proximity * 0.08, proximity > 0.52)
 end)
 
-nearMissEvent.OnClientEvent:Connect(function()
-    pulse(0.24, 0.045, false)
+nearMissEvent.OnClientEvent:Connect(function(payload)
+    if not NearMissVisualRules.isForRound(payload, impactPhase, impactRound,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
+        return
+    end
+    local strength = NearMissVisualRules.feedbackStrength(payload)
+    pulse(0.16 + 0.18 * strength, payload.kind == "JumpShock" and 0.055 or 0.040, false)
 end)
 
 shardEvent.OnClientEvent:Connect(function(payload)
@@ -190,7 +196,7 @@ feedbackEvent.OnClientEvent:Connect(function(feedback)
 end)
 
 stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local number = tonumber(state.roundNumber)
     if number and impactRound and number < impactRound then return end
     if number and number >= 1 and number < math.huge

@@ -1125,6 +1125,7 @@ end
 
 local function runDisasterSet(selected, contestants, roundSettings)
     local roundStartedAt = os.clock()
+    local hazardRoundNumber = roundNumber
     local fusionName = #selected > 1 and ChaosFusion.name(selected[1].Id, selected[2].Id) or nil
     local roundActive = true
     local overdriveActive = false
@@ -1510,7 +1511,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 (tonumber(player:GetAttribute("RoundBlastHPSaved")) or 0) + saved)
         end,
         OnHazardNearMiss = function(player, kind, distance, radius)
-            if player.Parent ~= Players or not allowHazardNearMiss(player.UserId) then
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or player.Parent ~= Players or eliminated[player.UserId]
+                or not allowHazardNearMiss(player.UserId) then
                 return
             end
 
@@ -1519,6 +1522,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             bumpMomentum(player)
 
             hazardNearMissEvent:FireClient(player, {
+                roundNumber = hazardRoundNumber,
                 kind = kind,
                 distance = distance,
                 radius = radius,

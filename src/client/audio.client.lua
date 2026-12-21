@@ -9,6 +9,7 @@ local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local ImpactAudioRules = require(ReplicatedStorage.Shared.ImpactAudioRules)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 
 local player = Players.LocalPlayer
@@ -756,7 +757,7 @@ end
 player:GetAttributeChangedSignal("RoundPeakTier"):Connect(onMasteryTierConfirmed)
 
 stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local phase = state.phase
     local roundNumber = tonumber(state.roundNumber)
     if not roundNumber or roundNumber ~= roundNumber
@@ -1007,8 +1008,18 @@ chaosShardCollectedEvent.OnClientEvent:Connect(function(payload)
     end
 end)
 
-hazardNearMissEvent.OnClientEvent:Connect(function()
-    play("NearMiss", 0.035)
+hazardNearMissEvent.OnClientEvent:Connect(function(payload)
+    if not NearMissVisualRules.isForRound(payload, lastPhase, lastRoundCueNumber,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
+        return
+    end
+    local strength = NearMissVisualRules.feedbackStrength(payload)
+    if payload.kind == "JumpShock" then
+        playRaw("Reward", 0, 0.38, 0.17)
+    else
+        -- A single breath-like cue, not another hit or delayed impact.
+        playRaw("Wind", 0.012, 0.32 + 0.24 * strength, 0.24 + 0.08 * strength)
+    end
 end)
 
 hazardImpactFeedbackEvent.OnClientEvent:Connect(playSpatialImpact)
