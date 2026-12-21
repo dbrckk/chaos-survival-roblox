@@ -1,3 +1,7 @@
+## Dash : réception et recharge
+
+Un appui pendant la descente peut être retenu pendant 150 ms. Le bouton affiche « Armé » ; le dash ne part qu’à la réception et uniquement si le serveur confirme l’action. Aucun dash aérien ni recharge contournée. La jauge se remplit sur la durée réelle, y compris les 0,85 s après une charge de relais. Le violet identifie cette réserve ; en mouvement réduit, les facettes restent fixes et s’effacent sans expansion.
+
 ## Esquives : retour de réussite en manche
 
 Une bombe ou un météore évité de justesse indique la marge réelle au bord de l’impact. Le saut réussi sur une onde de choc affiche « Esquive parfaite » et joue une note plus claire, distincte du souffle d’une explosion évitée. La vibration reste brève et respecte les réglages. Sur mobile, une alerte urgente conserve la priorité ; en qualité basse ou en mouvement réduit, aucun anneau de réussite ne recouvre le terrain.

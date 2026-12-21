@@ -9,6 +9,7 @@ local LocalizationService = game:GetService("LocalizationService")
 local SoundService = game:GetService("SoundService")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local PhaseDashRules = require(ReplicatedStorage.Shared.PhaseDashRules)
@@ -21,6 +22,8 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local stateEvent = remotes:WaitForChild("RoundState")
 local dashEvent = remotes:WaitForChild("PhaseDash")
 local phase = "waiting"
+local roundNumber
+local pendingLanding
 local nextSendAt = -math.huge
 local introduced = false
 local introUntil = 0
@@ -54,7 +57,7 @@ button.BorderSizePixel = 0
 button.Visible = false
 button.Parent = gui
 UITheme.addCorner(button, UITheme.Corners.Medium)
-UITheme.addStroke(button, Color3.fromRGB(97, 226, 239), 1.7, 0.15)
+local buttonStroke = UITheme.addStroke(button, Color3.fromRGB(97, 226, 239), 1.7, 0.15)
 UITheme.addPressFeedback(button, 0.94)
 UITheme.addTextConstraint(button, 12, 20)
 
@@ -132,6 +135,26 @@ charge.BorderSizePixel = 0
 charge.Parent = timerRail
 UITheme.addCorner(charge, UITheme.Corners.Pill)
 
+local dashPalettes = {
+    Ready = {Color3.fromRGB(19, 45, 61), Color3.fromRGB(117, 251, 233), 0.16},
+    Recovery = {Color3.fromRGB(16, 29, 46), Color3.fromRGB(170, 190, 210), 0.50},
+    Air = {Color3.fromRGB(18, 30, 45), Color3.fromRGB(160, 178, 200), 0.50},
+    Queued = {Color3.fromRGB(45, 34, 24), Color3.fromRGB(255, 221, 145), 0.18},
+    Relay = {Color3.fromRGB(35, 29, 62), Color3.fromRGB(216, 184, 255), 0.18},
+}
+
+local lastPalette
+local function setDashPalette(name)
+    if name == lastPalette then return end
+    lastPalette = name
+    local colors = dashPalettes[name]
+    button.BackgroundColor3 = colors[1]
+    button.TextColor3 = colors[2]
+    buttonStroke.Color = colors[2]
+    buttonStroke.Transparency = colors[3]
+    charge.BackgroundColor3 = colors[2]
+end
+
 local function quality()
     return VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
 end
@@ -180,16 +203,13 @@ local function cosmeticRing(position, color, growth, age, forward, secondary, re
         facet.Parent = fxFolder
         local tipPosition = position + radial * endRadius
             + Vector3.new(0, design.Rise, 0)
-        TweenService:Create(facet,
-            timing,
-            {
-                Size = Vector3.new(design.Thickness * 0.70, 0.05,
-                    endRadius * chordStep * design.ChordScale),
-                CFrame = CFrame.lookAt(tipPosition,
-                    tipPosition + tangent) * rotation,
-                Transparency = 1,
-            }
-        ):Play()
+        local goals = {Transparency = 1}
+        if not reducedMotion then
+            goals.Size = Vector3.new(design.Thickness * 0.70, 0.05,
+                endRadius * chordStep * design.ChordScale)
+            goals.CFrame = CFrame.lookAt(tipPosition, tipPosition + tangent) * rotation
+        end
+        TweenService:Create(facet, timing, goals):Play()
         Debris:AddItem(facet, age + 0.12)
     end
 end
@@ -267,7 +287,8 @@ local function playDashEffect(character)
     if not reduced and tier ~= "Low" and not distant then
         dashTrail(root, tier == "High")
     end
-    if character == player.Character and player:GetAttribute("AudioMuted") ~= true then
+    if character == player.Character and player:GetAttribute("AudioMuted") ~= true
+        and AudioMixRules.percent(player:GetAttribute("EffectsVolume")) > 0 then
         local sound = Instance.new("Sound")
         sound.Name = "PhaseDashWhoosh"
         sound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
@@ -316,20 +337,19 @@ local function remaining()
     )
 end
 
-local function requestDash()
-    if not canUse() or not isGrounded()
-        or remaining() > 0 or os.clock() < nextSendAt then
-        return
-    end
-    -- Local throttle only helps UI; authoritative server cooldown is mandatory.
-    nextSendAt = os.clock() + 0.4
+local function mayRequest(now)
+    return canUse() and remaining() <= 0 and now >= nextSendAt
+        and not UserInputService:GetFocusedTextBox()
+end
+
+local function sendGroundedDash(now)
+    pendingLanding = nil
+    -- Recheck at actual ground contact; no aerial remote, replay, or
+    -- client prediction. The server still validates its own ground state.
+    if not isGrounded() or not mayRequest(now) then return end
+    nextSendAt = now + 0.4
     dashEvent:FireServer()
 end
-button.Activated:Connect(requestDash)
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed or UserInputService:GetFocusedTextBox() then return end
-    if input.KeyCode == Enum.KeyCode.Q then requestDash() end
-end)
 local touchDevice = UserInputService.TouchEnabled
 local function refreshDash()
     if not gui.Parent then return false end
@@ -350,16 +370,22 @@ local function refreshDash()
     button.Active = active
     button.Selectable = ready
     intro.Visible = ready and tutorialAllowed and os.clock() < introUntil
+    local queued = active and remainingSeconds <= 0 and pendingLanding
+        and PhaseDashRules.landingInputActive(pendingLanding.deadline, os.clock())
+    if not queued then pendingLanding = nil end
     if active then
         if remainingSeconds > 0 then
-            button.Text = string.format("%.1fs", remainingSeconds)
-            button.TextColor3 = Color3.fromRGB(155, 177, 194)
-            charge.Size = UDim2.fromScale(
-                1 - math.clamp(remainingSeconds / PhaseDashRules.Cooldown, 0, 1), 1
-            )
+            setDashPalette("Recovery")
+            button.Text = string.format("%.1fs", math.ceil(remainingSeconds * 10) / 10)
+            charge.Size = UDim2.fromScale(PhaseDashRules.chargeProgress(
+                remainingSeconds, player:GetAttribute("PhaseDashCooldownSpan")), 1)
+        elseif queued and not grounded then
+            setDashPalette("Queued")
+            button.Text = french and "ARMÉ" or "QUEUED"
+            charge.Size = UDim2.fromScale(1, 1)
         elseif not grounded then
+            setDashPalette("Air")
             button.Text = french and "ATTERRIS" or "LAND"
-            button.TextColor3 = Color3.fromRGB(155, 177, 194)
             charge.Size = UDim2.fromScale(1, 1)
         else
             -- Reserve comes only from a real shared relay. Players see
@@ -368,19 +394,88 @@ local function refreshDash()
             button.Text = reserve and (UserInputService.TouchEnabled
                 and "DASH +1" or "Q • DASH +1")
                 or (UserInputService.TouchEnabled and "DASH" or "Q • DASH")
-            button.TextColor3 = Color3.fromRGB(117, 251, 233)
+            setDashPalette(reserve and "Relay" or "Ready")
             charge.Size = UDim2.fromScale(1, 1)
         end
     end
     return active
 end
 
+local function requestDash()
+    local now = os.clock()
+    if not mayRequest(now) then return end
+    if isGrounded() then
+        sendGroundedDash(now)
+    elseif not pendingLanding
+        or not PhaseDashRules.landingInputActive(pendingLanding.deadline, now) then
+        local character = player.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if humanoid and root and root:IsA("BasePart") then
+            local deadline = PhaseDashRules.landingInput(
+                humanoid:GetState() == Enum.HumanoidStateType.Freefall,
+                root.AssemblyLinearVelocity.Y, now)
+            if deadline then
+                pendingLanding = {humanoid = humanoid, deadline = deadline}
+            end
+        end
+    end
+    refreshDash()
+end
+button.Activated:Connect(requestDash)
+UserInputService.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.Q then requestDash() end
+end)
+
+local floorConnection, childConnection
+local function bindDashCharacter(character)
+    pendingLanding = nil
+    if floorConnection then
+        floorConnection:Disconnect()
+        floorConnection = nil
+    end
+    if childConnection then
+        childConnection:Disconnect()
+        childConnection = nil
+    end
+    if not character then
+        refreshDash()
+        return
+    end
+    local function bindHumanoid(humanoid)
+        if not humanoid:IsA("Humanoid") or character ~= player.Character then return end
+        if floorConnection then floorConnection:Disconnect() end
+        floorConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+            local now = os.clock()
+            local pending = pendingLanding
+            if humanoid.FloorMaterial ~= Enum.Material.Air and pending
+                and pending.humanoid == humanoid and character == player.Character
+                and PhaseDashRules.landingInputActive(pending.deadline, now) then
+                sendGroundedDash(now)
+            end
+            refreshDash()
+        end)
+        refreshDash()
+    end
+    childConnection = character.ChildAdded:Connect(bindHumanoid)
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if humanoid then bindHumanoid(humanoid) end
+end
+player.CharacterAdded:Connect(bindDashCharacter)
+player.CharacterRemoving:Connect(function() bindDashCharacter(nil) end)
+if player.Character then bindDashCharacter(player.Character) end
+
 stateEvent.OnClientEvent:Connect(function(state)
-    local nextPhase = type(state) == "table"
-        and tostring(state.phase or "waiting") or "waiting"
-    -- The first-use hint begins only when Dash is actually usable, not
-    -- when the phase changes before the avatar has finished spawning.
-    phase = nextPhase
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
+    local incoming = tonumber(state.roundNumber)
+    if incoming and (incoming < 1 or incoming >= math.huge
+        or incoming ~= math.floor(incoming)) then incoming = nil end
+    if incoming and roundNumber and incoming < roundNumber then return end
+    if state.phase ~= phase or (incoming and incoming ~= roundNumber) then
+        pendingLanding = nil
+    end
+    if incoming then roundNumber = incoming end
+    phase = state.phase
     refreshDash()
 end)
 
@@ -388,7 +483,8 @@ end)
 -- now, not at the next countdown frame. The actual request gate above
 -- still checks the current server timestamp, phase and ground contact.
 for _, attribute in ipairs({
-    "RoundParticipant", "RoundEliminated", "PhaseDashReadyAt", "TeamDashReserve",
+    "RoundParticipant", "RoundEliminated", "PhaseDashReadyAt",
+    "PhaseDashCooldownSpan", "TeamDashReserve",
 }) do
     player:GetAttributeChangedSignal(attribute):Connect(refreshDash)
 end
