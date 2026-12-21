@@ -107,8 +107,8 @@ function PhaseDashService.start(remote, phaseProvider)
             relayReserve[player] = nil
             player:SetAttribute("TeamDashReserve", 0)
         end
-        nextAllowed[player] = shared
-            and (now + 0.85) or PhaseDashRules.nextReadyAt(now)
+        local cooldown = shared and PhaseDashRules.RelayRecovery or PhaseDashRules.Cooldown
+        nextAllowed[player] = now + cooldown
         -- The same server-validated heading drives movement and the
         -- replicated cosmetic shockwave (including sideways dashes).
         local heading = PhaseDashRules.direction(
@@ -117,8 +117,10 @@ function PhaseDashService.start(remote, phaseProvider)
         root.AssemblyLinearVelocity = PhaseDashRules.velocity(
             root.AssemblyLinearVelocity, heading, heading
         )
-        local readyAt = workspace:GetServerTimeNow()
-            + (shared and 0.85 or PhaseDashRules.Cooldown)
+        local readyAt = workspace:GetServerTimeNow() + cooldown
+        -- This is a HUD hint only. The server's private cooldown above
+        -- remains the sole source of truth for the next request.
+        player:SetAttribute("PhaseDashCooldownSpan", cooldown)
         player:SetAttribute("PhaseDashReadyAt", readyAt)
 
         -- Replicate the heading before the pulse so remote observers do
