@@ -355,38 +355,96 @@ function HazardWarningSignatureRules.labelBudget(tier)
     return LABEL_BUDGETS[tier] or LABEL_BUDGETS.Low
 end
 
-function HazardWarningSignatureRules.selectLabelWarnings(tracked, viewer, tier)
+-- BillboardGui uses fixed pixel offsets, so reserve the same projected
+-- rectangle that the client mounts. Ground rings never participate.
+function HazardWarningSignatureRules.labelSize(kind)
+    local global = kind == "Freeze" or kind == "JumpShock"
+    return global and 170 or 144, global and 34 or 32
+end
+
+function HazardWarningSignatureRules.labelOffset()
+    return Vector3.new(0, 2.66, 0)
+end
+
+function HazardWarningSignatureRules.selectLabelWarnings(tracked, viewer, tier, view)
     local selected = {}
     if type(tracked) ~= "table" or typeof(viewer) ~= "Vector3" then
         return selected
     end
     local candidates = {}
     for part, state in pairs(tracked) do
-        if typeof(part) == "Instance" and part:IsA("BasePart")
-            and part.Parent == workspace and type(state) == "table" then
-            local kind = state.kind
-            if kind == "JumpShock" or kind == "Freeze"
-                or kind == "Meteor" or kind == "Bomb" then
-                local distance = (viewer - part.Position).Magnitude
-                if distance == distance and distance < math.huge then
-                    local priority = kind == "JumpShock" and 0
-                        or (kind == "Freeze" and 1 or 2)
-                    candidates[#candidates + 1] = {
-                        part = part, priority = priority, distance = distance,
-                    }
+        if typeof(part) ~= "Instance" or not part:IsA("BasePart")
+            or part.Parent ~= workspace or type(state) ~= "table" then continue end
+        local kind = state.kind
+        local global = kind == "JumpShock" or kind == "Freeze"
+        if not global and kind ~= "Meteor" and kind ~= "Bomb" then continue end
+        local position = part.Position
+        local distance = (viewer - position).Magnitude
+        if distance ~= distance or distance >= math.huge then continue end
+        local priority = kind == "JumpShock" and 0 or (global and 1 or 3)
+        local imminentBucket, expiresAt = 0, 0
+        local screenX, screenY, width, height
+        if view then
+            if global and view.hideGlobal then continue end
+            expiresAt = state.startedAt + state.duration
+            local remaining = expiresAt - view.serverNow
+            if remaining <= 0 then continue end
+            local maxDistance = global and 180
+                or HazardWarningSignatureRules.labelDistance(tier)
+            -- Match BillboardGui.MaxDistance, which is camera-relative,
+            -- even when the survivor and camera are on opposite decks.
+            if (view.cameraPosition - position).Magnitude > maxDistance then continue end
+            local point, visible = view.project(position + HazardWarningSignatureRules.labelOffset())
+            if not visible or point.Z <= 0 then continue end
+            screenX, screenY = point.X, point.Y
+            width, height = HazardWarningSignatureRules.labelSize(kind)
+            if screenX < width / 2 + 6 or screenX > view.width - width / 2 - 6
+                or screenY < height / 2 + 6 or screenY > view.height - height / 2 - 6 then
+                continue
+            end
+            local inside = view.contestant and not global and distance <= state.endSize * 0.5
+            if inside then
+                -- Equal 120 ms buckets prioritize the nearest overlapping
+                -- center without a non-transitive pairwise "near tie".
+                priority, imminentBucket = 2, math.floor(remaining / 0.12)
+            elseif view.previous and view.previous[part] then
+                distance -= 1.1 -- mild hysteresis for nearby passing labels
+            end
+        end
+        candidates[#candidates + 1] = {
+            part = part, priority = priority, distance = distance, eta = imminentBucket,
+            x = screenX, y = screenY, width = width, height = height,
+            position = position, kind = kind, expiresAt = expiresAt,
+        }
+    end
+    table.sort(candidates, function(a, b)
+        if a.priority ~= b.priority then return a.priority < b.priority end
+        if a.eta ~= b.eta then return a.eta < b.eta end
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        if a.expiresAt ~= b.expiresAt then return a.expiresAt < b.expiresAt end
+        if a.kind ~= b.kind then return a.kind < b.kind end
+        if a.position.X ~= b.position.X then return a.position.X < b.position.X end
+        if a.position.Z ~= b.position.Z then return a.position.Z < b.position.Z end
+        return a.position.Y < b.position.Y
+    end)
+    local retained = {}
+    local limit = HazardWarningSignatureRules.labelBudget(tier)
+    for _, candidate in ipairs(candidates) do
+        local overlaps = false
+        if view then
+            for _, prior in ipairs(retained) do
+                if math.abs(candidate.x - prior.x) < (candidate.width + prior.width) * 0.5 + 6
+                    and math.abs(candidate.y - prior.y) < (candidate.height + prior.height) * 0.5 + 6 then
+                    overlaps = true
+                    break
                 end
             end
         end
-    end
-    table.sort(candidates, function(a, b)
-        if a.priority ~= b.priority then
-            return a.priority < b.priority
+        if not overlaps then
+            selected[candidate.part] = true
+            retained[#retained + 1] = candidate
+            if #retained >= limit then break end
         end
-        return a.distance < b.distance
-    end)
-    for index = 1, math.min(#candidates,
-        HazardWarningSignatureRules.labelBudget(tier)) do
-        selected[candidates[index].part] = true
     end
     return selected
 end

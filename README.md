@@ -708,6 +708,8 @@ The existing public place is running **v125**, published on 20 December 2026 at 
 
 **Landing preview:** [Local gravity, transition uncertainty and Studio checks](docs/PREVISUALISATION_ATTERRISSAGE_CHAOS_SURVIVAL_2026-12-21.md).
 
+**Double Chaos readability (source candidate):** Bomb and Meteor world labels show their own server-timed countdown; the screen-space layout gives slots to visible, separated markers and favors overlapping impacts that actually threaten the player. Floor contours and personal instructions are unchanged. [Validation checklist](docs/LISIBILITE_IMPACTS_CHAOS_SURVIVAL_2026-12-22.md).
+
 **Landing feel (source candidate):** the local camera and material imprint now share one measured landing. A hard drop kicks up a few surface-specific chips; low-gravity hang time alone cannot make a landing look heavy. Generic body-following blue dust has been removed. Low keeps a single mark and reduced motion fades it in place. [Studio verification checklist](docs/RESSENTI_CONTACT_ARENE_2026-12-22.md).
 
 **Speed Surge:** [Real-velocity feedback, veteran tempo and grounded braking](docs/RESSENTI_ACCELERATION_CHAOS_SURVIVAL_2026-12-21.md).
