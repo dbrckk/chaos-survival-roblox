@@ -25,6 +25,8 @@ tint.Parent = Lighting
 
 local activeHighlight = nil
 local humanoidConnection = nil
+local deathConnection = nil
+local frozenCharacter = nil
 local characterToken = 0
 local tintTween = nil
 local activeArmor = {}
@@ -69,10 +71,7 @@ local function applyFrozenVisual(character, frozen)
         tintTween = nil
     end
 
-    tintTween = TweenService:Create(
-        tint,
-        TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        frozen and {
+    local properties = frozen and {
             TintColor = Color3.fromRGB(232, 246, 255),
             Saturation = -0.045,
             Contrast = 0.015,
@@ -83,25 +82,37 @@ local function applyFrozenVisual(character, frozen)
             Contrast = 0,
             Brightness = 0,
         }
-    )
-    tintTween:Play()
+    if player:GetAttribute("ReduceMotion") == true then
+        -- The armor and status card still communicate freeze, without a
+        -- screen tint pulse or animated recovery in reduced motion.
+        tint.TintColor = Color3.new(1, 1, 1)
+        tint.Saturation, tint.Contrast, tint.Brightness = 0, 0, 0
+    else
+        tintTween = TweenService:Create(tint,
+            TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+        tintTween:Play()
+    end
+    frozenCharacter = frozen and character or nil
+end
+
+local function disconnectHumanoid()
+    if humanoidConnection then humanoidConnection:Disconnect() end
+    if deathConnection then deathConnection:Disconnect() end
+    humanoidConnection, deathConnection = nil, nil
 end
 
 local function bindCharacter(character)
+    if character ~= player.Character then return end
     characterToken += 1
     local token = characterToken
 
-    if humanoidConnection then
-        humanoidConnection:Disconnect()
-        humanoidConnection = nil
-    end
-
-    clearHighlight()
+    disconnectHumanoid()
     applyFrozenVisual(nil, false)
 
     local humanoid = character:FindFirstChildOfClass("Humanoid")
         or character:WaitForChild("Humanoid", 5)
-    if token ~= characterToken or not humanoid then
+    if token ~= characterToken or character ~= player.Character
+        or not humanoid or not humanoid:IsA("Humanoid") then
         return
     end
 
@@ -109,9 +120,13 @@ local function bindCharacter(character)
         if token ~= characterToken then
             return
         end
-        applyFrozenVisual(character, humanoid:GetAttribute("ChaosFrozen") == true)
+        local frozen = humanoid.Health > 0 and humanoid:GetAttribute("ChaosFrozen") == true
+        if frozen ~= (frozenCharacter == character) then
+            applyFrozenVisual(character, frozen)
+        end
     end
 
+    deathConnection = humanoid.Died:Connect(refresh)
     humanoidConnection = humanoid:GetAttributeChangedSignal("ChaosFrozen"):Connect(refresh)
     refresh()
 end
@@ -119,7 +134,8 @@ end
 local function refreshArmorQuality()
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if character and humanoid and humanoid:GetAttribute("ChaosFrozen") == true then
+    if character == frozenCharacter and humanoid and humanoid.Health > 0
+        and humanoid:GetAttribute("ChaosFrozen") == true then
         -- Retain the current tint/highlight and rebuild only the tiered
         -- crystal geometry, rather than restarting the freeze feedback tween.
         clearArmor()
@@ -131,17 +147,19 @@ local function refreshArmorQuality()
 end
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refreshArmorQuality)
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshArmorQuality)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if frozenCharacter then
+        applyFrozenVisual(frozenCharacter, true)
+    elseif player:GetAttribute("ReduceMotion") == true then
+        applyFrozenVisual(nil, false)
+    end
+end)
 
 player.CharacterAdded:Connect(bindCharacter)
 player.CharacterRemoving:Connect(function(character)
     if character == player.Character then
         characterToken += 1
-        if humanoidConnection then
-            humanoidConnection:Disconnect()
-            humanoidConnection = nil
-        end
-        clearHighlight()
+        disconnectHumanoid()
         applyFrozenVisual(nil, false)
     end
 end)

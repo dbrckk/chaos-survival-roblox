@@ -213,6 +213,24 @@ function HazardWarningSignatureRules.displayTenths(remaining)
     return math.ceil(remaining * 10)
 end
 
+-- An arena-wide pulse affects the entire active roster, not just
+-- avatars under the low decorative cylinder. Keep it as a faint wash:
+-- a growing opaque floor falsely reads as a spatial danger boundary.
+function HazardWarningSignatureRules.globalWashModifier(kind, reduced)
+    if kind == "Freeze" then return reduced == true and 0.94 or 0.89 end
+    if kind == "JumpShock" then return reduced == true and 0.96 or 0.91 end
+    return nil
+end
+
+function HazardWarningSignatureRules.pulseCue(cueMode, freezeRemaining, frozen)
+    -- Normally Freeze isn't paired with strikes or JumpShock. Keep a
+    -- verified emergency authoritative even if metadata briefly overlaps.
+    if cueMode ~= nil then return cueMode end
+    if frozen == true then return "frozen" end
+    if finitePositive(freezeRemaining, 0.021) then return "freeze" end
+    return nil
+end
+
 -- On touch, many translucent escape chevrons obscure moving hazards and
 -- the player's feet. Only the most actionable nearby strike gets arrows;
 -- desktop continues to show multiple strikes except at Low/final rush.

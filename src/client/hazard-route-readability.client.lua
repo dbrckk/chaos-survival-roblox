@@ -207,18 +207,21 @@ local SUPPORTED = {
     Meteor = true,
     Bomb = true,
     JumpShock = true,
+    Freeze = true,
 }
 
 local WARNING_NAMES = {
     MeteorWarning = true,
     BombWarning = true,
     JumpShockWarning = true,
+    FreezeWarning = true,
 }
 
 local KIND_COLORS = {
     Meteor = Color3.fromRGB(255, 175, 70),
     Bomb = Color3.fromRGB(255, 75, 75),
     JumpShock = Color3.fromRGB(100, 185, 255),
+    Freeze = Color3.fromRGB(164, 232, 241),
 }
 
 local KIND_DISASTER_IDS = {
@@ -230,6 +233,7 @@ local SOURCE_KEYS = {
     Meteor = "ALERT_METEOR",
     Bomb = "ALERT_BOMB",
     JumpShock = "ALERT_SHOCK",
+    Freeze = "ALERT_FREEZE",
     Harbor = "ALERT_SWEEP",
 }
 
@@ -237,6 +241,7 @@ local KIND_BADGES = {
     Meteor = "◆",
     Bomb = "▰",
     JumpShock = "↑",
+    Freeze = "✳",
     Harbor = "!",
 }
 
@@ -470,6 +475,7 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
     -- An incomplete nearby warning is not a clean bill of health.
     for warning in pairs(pendingWarnings) do
         if warning.Parent == workspace and warning.Name ~= "JumpShockWarning"
+            and warning.Name ~= "FreezeWarning"
             and (warning.Position - origin).Magnitude <= 32 then return nil end
     end
     local params = RaycastParams.new()
@@ -603,6 +609,14 @@ player.CharacterAdded:Connect(function(character)
     end
 end)
 
+local function frozenHumanoid()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.Health > 0
+        and humanoid:GetAttribute("ChaosFrozen") == true then return humanoid end
+    return nil
+end
+
 ensureRenderLoop = function()
     if loopStarted or not isParticipant() then
         return
@@ -611,7 +625,7 @@ ensureRenderLoop = function()
 
     task.spawn(function()
         while isParticipant() do
-            if next(warningStates) == nil and not harborWaveActive() then
+            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive() then
                 clearLocalGuidance()
                 task.wait(0.18)
                 continue
@@ -625,7 +639,7 @@ ensureRenderLoop = function()
             -- removed during the wait. Never revive stale escape arrows
             -- over the result screen or the next arena's onboarding.
             if not isParticipant() then break end
-            if next(warningStates) == nil and not harborWaveActive() then
+            if next(warningStates) == nil and not frozenHumanoid() and not harborWaveActive() then
                 clearLocalGuidance()
                 continue
             end
@@ -640,6 +654,8 @@ ensureRenderLoop = function()
             local serverNow = workspace:GetServerTimeNow()
             local shockRemaining = math.huge
             local shockWarning = nil
+            local freezeRemaining = math.huge
+            local freezeWarning = nil
             table.clear(threatCandidates)
             local sweepFolder, harborFloor = harborSweepFolder()
             local harborGuide = sweepFolder and harborFloor
@@ -664,6 +680,10 @@ ensureRenderLoop = function()
                             if remaining < shockRemaining then
                                 shockRemaining = remaining
                                 shockWarning = warning
+                            end
+                        elseif state.kind == "Freeze" then
+                            if remaining < freezeRemaining then
+                                freezeRemaining, freezeWarning = remaining, warning
                             end
                         else
                             local center = warning.Position + Vector3.new(0, 1, 0)
@@ -707,11 +727,13 @@ ensureRenderLoop = function()
             if cueMode == nil and harborGuide then
                 cueMode = "harbor"
             end
+            local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+            cueMode = WarningRules.pulseCue(cueMode, freezeRemaining,
+                humanoid and humanoid:GetAttribute("ChaosFrozen") == true)
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
             local showHarbor = cueMode == "harbor"
-            local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
             local escapeDirection, escapeSurfaceY
             if showCue and humanoid then
                 local direct = WarningRules.escapeDirection(
@@ -763,10 +785,16 @@ ensureRenderLoop = function()
                 renderAction("JumpShock", KIND_COLORS.JumpShock,
                     WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
                     shockRemaining)
+            elseif cueMode == "freeze" or cueMode == "frozen" then
+                local active = cueMode == "frozen"
+                renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId,
+                    active and "ALERT_FREEZE_ACTIVE" or "ALERT_FREEZE_INCOMING"),
+                    not active and freezeRemaining or nil)
             end
 
             displayedWarning = showShock and shockWarning
                 or (showCue and nearestWarning or nil)
+                or (cueMode == "freeze" and freezeWarning or nil)
             showUrgentCue(cueMode ~= nil)
 
             offscreenArrow.Visible = false
