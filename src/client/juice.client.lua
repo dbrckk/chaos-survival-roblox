@@ -116,6 +116,37 @@ damageGradient.Transparency = NumberSequence.new({
 damageGradient.Rotation = 90
 damageGradient.Parent = damageFlash
 
+local damageEdges = Instance.new("Frame")
+damageEdges.Name = "DamageEdgeMarks"
+damageEdges.BackgroundTransparency = 1
+damageEdges.Size = UDim2.fromScale(1, 1)
+damageEdges.Visible = false
+damageEdges.ZIndex = damageFlash.ZIndex
+damageEdges.Parent = gui
+local damageEdgeBars = {}
+for _, left in ipairs({true, false}) do
+    local bar = Instance.new("Frame")
+    bar.AnchorPoint = Vector2.new(left and 0 or 1, 0.5)
+    bar.Position = UDim2.new(left and 0 or 1, left and 3 or -3, 0.49, 0)
+    bar.Size = UDim2.new(0, 3, 0.20, 0)
+    bar.BorderSizePixel = 0
+    bar.ZIndex = damageEdges.ZIndex + 1
+    bar.Parent = damageEdges
+    UITheme.addCorner(bar, UITheme.Corners.Pill)
+    table.insert(damageEdgeBars, bar)
+end
+
+local function clearDamageVisuals()
+    damageHitSerial += 1
+    if damageFadeTween then
+        damageFadeTween:Cancel()
+        damageFadeTween = nil
+    end
+    damageEdges.Visible = false
+    damageFlash.BackgroundTransparency = 1
+    damageFovKick = 0
+end
+
 local criticalFrame = Instance.new("Frame")
 criticalFrame.Name = "CriticalHealthEdge"
 criticalFrame.Size = UDim2.fromScale(1, 1)
@@ -465,7 +496,8 @@ player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     if lastCameraFovTarget then
         baseFovValue.Value = lastCameraFovTarget
     end
-    damageFovKick = 0
+    clearDamageVisuals()
+    vignette.BackgroundTransparency = 1
     cancelBannerTweens()
     if banner.Visible then
         if bannerFadingOut then
@@ -723,17 +755,13 @@ stateEvent.OnClientEvent:Connect(function(state)
             and currentState.roundNumber ~= state.roundNumber) then
         resultPulseSerial += 1
     end
+    local newNumber = previousNumber and incomingNumber and previousNumber ~= incomingNumber
+    local enteredBlackout = ArenaLightingReadabilityRules.hasDarkness(state.disasterIds)
+        and not ArenaLightingReadabilityRules.hasDarkness(currentState and currentState.disasterIds)
     currentState = state
-    if state.phase ~= "round" then
-        -- A late health event/tween may not repaint the READY, victory
-        -- or lobby screen with combat-red after the authoritative phase.
-        damageHitSerial += 1
-        if damageFadeTween then
-            damageFadeTween:Cancel()
-            damageFadeTween = nil
-        end
-        damageFlash.BackgroundTransparency = 1
-        damageFovKick = 0
+    if state.phase ~= "round" or newNumber or enteredBlackout then
+        -- Never carry an in-flight hit between rounds or into Blackout.
+        clearDamageVisuals()
     end
     currentIntensity = math.clamp(tonumber(state.intensity) or 1, 0.85, 1.25)
     setMood(state)
@@ -741,7 +769,11 @@ stateEvent.OnClientEvent:Connect(function(state)
     local alive = tonumber(state.survivorsAlive)
     local total = tonumber(state.contestantCount)
 
-    if state.phase == "round" and total and total > 1 and alive == 1 then
+    -- The bot-only coda owns its spectator label; don't stack an old
+    -- human last-survivor banner over the new finale HUD.
+    local humanSurvivor = tonumber(state.lastSurvivorUserId)
+    if state.phase == "round" and total and total > 1 and alive == 1
+        and humanSurvivor and humanSurvivor > 0 and state.botShowdown ~= true then
         if not lastSurvivorAnnounced then
             lastSurvivorAnnounced = true
             showBanner(
@@ -1186,7 +1218,7 @@ RunService.RenderStepped:Connect(function(dt)
         and healthRatio > 0
         and healthRatio <= 0.30
 
-    if criticalHealth and not finalRushActive then
+    if criticalHealth then
         criticalStroke.Color = UITheme.Colors.Red
         criticalStroke.Transparency = reducedMotion and 0.60 or (0.54 + wave * 0.24)
         criticalStroke.Thickness = reducedMotion and 5 or (4 + wave * 2)
@@ -1194,6 +1226,7 @@ RunService.RenderStepped:Connect(function(dt)
         criticalStroke.Transparency += (1 - criticalStroke.Transparency) * math.min(1, dt * 10)
     end
 
+    if reducedMotion then targetTransparency = 1 end
     vignette.BackgroundTransparency += (targetTransparency - vignette.BackgroundTransparency) * math.min(1, dt * 10)
 end)
 
@@ -1227,13 +1260,7 @@ local healthBoundHumanoid = nil
 local healthBindSerial = 0
 
 local function resetDamagePresentation()
-    damageHitSerial += 1
-    if damageFadeTween then
-        damageFadeTween:Cancel()
-        damageFadeTween = nil
-    end
-    damageFlash.BackgroundTransparency = 1
-    damageFovKick = 0
+    clearDamageVisuals()
     healthRatio = 1
 end
 
@@ -1304,54 +1331,32 @@ local function bindDamageFeedback(character)
             end
             local damageRatio = humanoid.MaxHealth > 0
                 and math.clamp(lost / humanoid.MaxHealth, 0, 1) or 0
-            local criticalHit = damageRatio >= 0.22
-            damageFlash.BackgroundColor3 = criticalHit
-                and Color3.fromRGB(255, 74, 54)
-                or Color3.fromRGB(210, 35, 35)
-            damageGradient.Rotation = (damageGradient.Rotation + 37) % 360
-            if damageFadeTween then
-                damageFadeTween:Cancel()
-            end
-            damageFlash.BackgroundTransparency = math.clamp(
-                0.90 - damageRatio * 0.82, 0.58, 0.88
+            local recipe = RoundEventPresentation.hitProfile(
+                damageRatio, UserInputService.TouchEnabled, player:GetAttribute("ReduceMotion") == true,
+                vfxTier.Name, ArenaLightingReadabilityRules.hasDarkness(currentState.disasterIds)
             )
-            damageFadeTween = TweenService:Create(
-                damageFlash,
-                TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                {BackgroundTransparency = 1}
-            )
-            damageFadeTween:Play()
-
-            local fovKick = 1.4 + damageRatio * 4.6
-            if player:GetAttribute("ReduceMotion") == true then
-                fovKick *= 0.16
-            end
-            damageFovKick = math.max(
-                damageFovKick, math.min(6.0, fovKick)
-            )
-
-            damageHitSerial += 1
-            local hitSerial = damageHitSerial
-            if criticalHit and vfxTier.Name ~= "Low"
-                and player:GetAttribute("ReduceMotion") ~= true and currentState
-                and not ArenaLightingReadabilityRules.hasDarkness(currentState.disasterIds) then
-                -- A brief impact accent stays below the explosion glare
-                -- ceiling. The full-screen health feedback is separate.
-                bloom.Intensity = math.min(
-                    0.46, bloom.Intensity + 0.07 * vfxTier.Scale
-                )
-                task.delay(0.10, function()
-                    if hitSerial ~= damageHitSerial
-                        or not RoundEventPresentation.damageOwnerValid(
-                            serial, healthBindSerial, character, player.Character,
-                            humanoid, healthBoundHumanoid
-                        ) then
-                        return
-                    end
-                    if currentState then
-                        setMood(currentState)
-                    end
+            clearDamageVisuals()
+            local hitColor = recipe.Critical
+                and Color3.fromRGB(255, 115, 77) or Color3.fromRGB(248, 81, 87)
+            if recipe.EdgeOnly then
+                for _, bar in ipairs(damageEdgeBars) do
+                    bar.BackgroundColor3 = hitColor
+                    bar.BackgroundTransparency = recipe.Critical and 0.20 or 0.44
+                end
+                damageEdges.Visible = true
+                local hitSerial = damageHitSerial
+                task.delay(recipe.Hold, function()
+                    if hitSerial == damageHitSerial then damageEdges.Visible = false end
                 end)
+            else
+                -- No rotating gradient, added bloom, or stacking zoom.
+                damageFlash.BackgroundColor3 = hitColor
+                damageFlash.BackgroundTransparency = recipe.TintTransparency
+                damageFadeTween = TweenService:Create(
+                    damageFlash, TweenInfo.new(recipe.Hold, Enum.EasingStyle.Quad,
+                        Enum.EasingDirection.Out), {BackgroundTransparency = 1})
+                damageFadeTween:Play()
+                damageFovKick = recipe.FovKick
             end
         end)
     end
@@ -1375,6 +1380,17 @@ end
 if player.Character then
     task.defer(bindDamageFeedback, player.Character)
 end
+
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
+    if player:GetAttribute("VfxQualityTier") == "Low" then clearDamageVisuals() end
+end)
+
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then clearDamageVisuals() end
+end)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
+    if player:GetAttribute("RoundParticipant") ~= true then clearDamageVisuals() end
+end)
 
 player.CharacterAdded:Connect(bindDamageFeedback)
 player.CharacterRemoving:Connect(function(removingCharacter)

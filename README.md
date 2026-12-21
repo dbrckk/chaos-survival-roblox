@@ -1,3 +1,7 @@
+## Impacts lisibles et confort visuel
+
+Sur mobile, en qualité basse, en mouvement réduit ou pendant Blackout, un dégât s’indique par deux repères fixes sur les bords, sans zoom ni voile rouge. Sur PC, le voile et le recul de caméra restent brefs et atténués, sans ajout de bloom. Les explosions trop proches de la caméra utilisent des contours au sol ; les lumières décoratives ne s’empilent plus. Les dégâts et la zone dangereuse restent inchangés.
+
 ## Solo : une finale courte, sans faux suspense
 
 Après la chute du dernier humain en solo, les bots continuent au plus trois secondes avec les vrais dangers. S’il ne reste qu’un bot, la fenêtre se réduit à 1,25 seconde au maximum. Le compte à rebours spectateur n’imite plus une alerte de danger, et « Dernier bot debout » ne proclame pas un gagnant avant le résultat serveur. Le multijoueur garde sa durée et les récompenses ne changent pas.

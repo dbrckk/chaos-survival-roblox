@@ -86,7 +86,7 @@ end
 -- independent, long-lived pool for OPTIONAL geometry on touch clients.
 -- The flash, warning HUD and server damage are outside this cap.
 -- Zero explicitly disables sculpture in ReduceMotion; those clients
--- retain the existing compact central flash and critical danger cues.
+-- retain a modest ground outline and critical danger cues.
 function ImpactPulseRules.decorativeBundleCap(tier, reduced, simultaneous)
     if reduced == true then return 0 end
     local base = tier == "Low" and 2
@@ -118,11 +118,23 @@ end
 
 -- A camera inside the blast needs to see the landing, not a glowing
 -- volume. Keep the thin terrain pulse, with no sparks, light or flash.
-function ImpactPulseRules.ringOnly(reducedMotion, cameraDistance, radius, kind)
-    if reducedMotion == true or kind == "JumpShock" then return true end
+function ImpactPulseRules.ringOnly(reducedMotion, cameraDistance, radius, kind, touch, blackout)
+    if reducedMotion == true or blackout == true or kind == "JumpShock" then return true end
     return type(cameraDistance) == "number"
         and cameraDistance >= 0
-        and cameraDistance <= math.max(12, radius * 1.15)
+        and cameraDistance <= math.max(touch == true and 16 or 12,
+            radius * (touch == true and 1.55 or 1.15))
+end
+
+-- Do not put an extra light over a phone viewport or layer the first
+-- incandescent core with another blast. The terrain pulse is unchanged.
+function ImpactPulseRules.shellProfile(touch, concurrent, simultaneous)
+    local quiet = touch == true or simultaneous > 1 or concurrent > 1
+    return quiet and {
+        Scale = 0.78, ShellAlpha = 0.66, CoreAlpha = 0.36, Light = false,
+    } or {
+        Scale = 1, ShellAlpha = 0.36, CoreAlpha = 0.16, Light = true,
+    }
 end
 
 return ImpactPulseRules

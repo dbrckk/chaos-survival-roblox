@@ -128,6 +128,22 @@ function RoundEventPresentation.damageOwnerValid(
         and boundHumanoid == currentHumanoid
 end
 
+-- A hit should be clear without obscuring a mobile player's route or
+-- overriding Blackout. Reduced/Low uses only static peripheral marks.
+function RoundEventPresentation.hitProfile(damageRatio, touch, reduced, tier, blackout)
+    local ratio = type(damageRatio) == "number" and damageRatio == damageRatio
+        and math.abs(damageRatio) < math.huge and math.clamp(damageRatio, 0, 1) or 0
+    local edgeOnly = touch == true or reduced == true or tier == "Low" or blackout == true
+    local critical = ratio >= 0.22
+    return {
+        EdgeOnly = edgeOnly,
+        Critical = critical,
+        Hold = critical and 0.32 or 0.23,
+        TintTransparency = edgeOnly and 1 or math.clamp(0.94 - ratio * 0.25, 0.79, 0.94),
+        FovKick = edgeOnly and 0 or math.min(2.6, 0.6 + ratio * 2.4),
+    }
+end
+
 -- Escalation notifications belong only to living players mid-round.
 -- Cancel them immediately at result/READY/lobby boundaries so they never
 -- overlap the victory card or the next action prompt.
