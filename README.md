@@ -1,3 +1,7 @@
+## Dangers combinés : une seule consigne de saut
+
+En pleine Fusion, une explosion vraiment proche peut encore prendre la priorité, mais un impact dont on est déjà sorti ne masque plus inutilement le saut ou la montée face à la lave. L’onde reste visible avec son compte à rebours. Seul le bandeau personnel dit quand sauter ; si le personnage est déjà en l’air, il annonce simplement l’onde. Ni les impacts ni la fenêtre de saut serveur ne changent.
+
 ## Commandes tactiles : le dash réagit dès le contact
 
 Le dash tactile traite l’appui sans attendre le relâchement. Le bouton conserve son nom et affiche séparément l’état de préparation, d’envoi ou de recharge. Un appui ne part pas deux fois ; l’exécution, la réception au sol et le délai restent validés par le serveur.

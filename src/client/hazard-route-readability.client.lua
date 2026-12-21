@@ -291,7 +291,7 @@ local KIND_BADGES = {
     Lava = "▲",
 }
 
-local function renderAction(kind, color, action, remaining, duration)
+local function renderAction(kind, color, action, remaining, duration, passiveWave)
     local source = CoreLocalization.text(localeId, SOURCE_KEYS[kind])
     if cueSource.Text ~= source then cueSource.Text = source end
     if cueText.Text ~= action then cueText.Text = action end
@@ -301,8 +301,11 @@ local function renderAction(kind, color, action, remaining, duration)
         clockFill.BackgroundColor3 = color
     end
     -- Do not show the actual upward arrow until it is time to jump.
-    local badge = kind == "JumpShock" and not WarningRules.jumpActionWindow(remaining)
-        and "···" or KIND_BADGES[kind]
+    local badge = KIND_BADGES[kind]
+    if kind == "JumpShock" then
+        if passiveWave then badge = "≈"
+        elseif not WarningRules.jumpActionWindow(remaining) then badge = "···" end
+    end
     if cueBadge.Text ~= badge then cueBadge.Text = badge end
 
     local tenths = WarningRules.displayTenths(remaining)
@@ -778,10 +781,11 @@ ensureRenderLoop = function()
             trackedLava = flood
             -- Same emergency precedence on PC and mobile; the world-arrow
             -- and viewport budgets below remain device specific.
+            local airborne = not humanoid or humanoid.FloorMaterial == Enum.Material.Air
             local cueMode = WarningRules.foregroundCue(
                 nearestClearance, nearestRemaining, shockRemaining, harborGuide ~= nil,
                 freezeRemaining, humanoid and humanoid:GetAttribute("ChaosFrozen") == true,
-                lavaMode, tornadoExposed
+                lavaMode, tornadoExposed, airborne
             )
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
@@ -843,11 +847,11 @@ ensureRenderLoop = function()
                     not pulse and harborGuide.band:GetAttribute("HarborSweepWarningSeconds") or nil)
             elseif showShock then
                 local shockState = shockWarning and warningStates[shockWarning]
-                local color = WarningRules.jumpActionWindow(shockRemaining)
+                local color = not airborne and WarningRules.jumpActionWindow(shockRemaining)
                     and KIND_COLORS.JumpShock or Color3.fromRGB(116, 153, 183)
                 renderAction("JumpShock", color,
-                    WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
-                    shockRemaining, shockState and shockState.duration)
+                    WarningRules.waveInstruction(shockRemaining, airborne, localeId, CoreLocalization),
+                    shockRemaining, shockState and shockState.duration, airborne)
             elseif cueMode == "lava" then
                 local urgent = lavaMode == "urgent"
                 renderAction("Lava", urgent and UITheme.Colors.Red or Color3.fromRGB(255, 164, 75),

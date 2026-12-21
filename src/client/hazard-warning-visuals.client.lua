@@ -164,14 +164,12 @@ local function updatePulseLabel(state, alpha, reduced)
     local text = state.warningText
     local secondsLeft = math.max(0, state.duration * (1 - alpha))
     local tenths = HazardWarningSignatureRules.displayTenths(secondsLeft)
-    local jumpNow = state.kind == "JumpShock"
-        and secondsLeft <= HazardWarningSignatureRules.JumpNowWindow
-    if tenths and (tenths ~= state.pulseTenths or jumpNow ~= state.jumpNow) then
-        state.pulseTenths, state.jumpNow = tenths, jumpNow
-        local prefix = state.kind == "JumpShock"
-            and HazardWarningSignatureRules.jumpPrompt(
-                secondsLeft, player.LocaleId, CoreLocalization)
-            or CoreLocalization.text(player.LocaleId, "ALERT_FREEZE")
+    if tenths and tenths ~= state.pulseTenths then
+        state.pulseTenths = tenths
+        -- The world describes the wave; the personal banner alone gives
+        -- the timed jump instruction and handles overlapping hazards.
+        local prefix = CoreLocalization.text(player.LocaleId,
+            state.kind == "JumpShock" and "ALERT_SHOCK" or "ALERT_FREEZE")
         text.Text = prefix .. "   " .. CoreLocalization.text(
             player.LocaleId, "ALERT_SECONDS", tenths / 10)
     end
@@ -462,13 +460,9 @@ local function register(part, snapshot)
     warningText.BackgroundTransparency = 0.18
     warningText.BorderSizePixel = 0
     warningText.Font = Enum.Font.GothamBlack
-    local remainingWarning = snapshot.Duration * (1 - snapshot.Progress)
     warningText.Text = (kind == "JumpShock"
-        and HazardWarningSignatureRules.jumpPrompt(
-            remainingWarning, player.LocaleId, CoreLocalization
-        )) or HazardWarningSignatureRules.label(
-        kind, player.LocaleId, CoreLocalization
-    ) or string.upper(kind)
+        and CoreLocalization.text(player.LocaleId, "ALERT_SHOCK"))
+        or HazardWarningSignatureRules.label(kind, player.LocaleId, CoreLocalization) or string.upper(kind)
     warningText.TextColor3 = kind == "Bomb"
         and Color3.fromRGB(255, 120, 120)
         or (kind == "Meteor"

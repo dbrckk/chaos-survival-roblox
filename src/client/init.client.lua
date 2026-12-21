@@ -527,6 +527,12 @@ local function hazardGuidance(state, compact)
             copy = action or hazardHint
         end
 
+        -- Combo headers describe the tactic, not an instruction to jump
+        -- immediately. The personal countdown owns the actual timing.
+        if disasterId == "JumpShock" then
+            copy = CoreLocalization.text(localeId, "JUMP_SHOCK_AT_SIGNAL")
+        end
+
         if copy and copy ~= "" then
             table.insert(guidance, copy)
         end
@@ -3356,7 +3362,7 @@ local function localizedStateCopy(state)
             displayTitle
         )
         local primary = state.disasterIds and state.disasterIds[1]
-        if state.doubleChaos or (phase == "ready" and touchDevice) then
+        if state.doubleChaos or primary == "JumpShock" or (phase == "ready" and touchDevice) then
             displayHint = hazardGuidance(state, true) or displayHint
         else
             displayHint = CoreLocalization.hazardHint(localeId, primary) or displayHint

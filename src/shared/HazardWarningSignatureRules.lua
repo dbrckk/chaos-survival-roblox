@@ -258,25 +258,37 @@ function HazardWarningSignatureRules.pulseCue(cueMode, freezeRemaining, frozen)
     return nil
 end
 
--- Anticipation gives way to movement that can help the player now.
--- "Jump!" still takes precedence once it is truly actionable; a frozen
--- player never receives that command. No artificial deadline for lava.
+-- Keep a small margin around the actual blast footprint. A nearby
+-- marker is useful context but shouldn't suppress the real jump window
+-- or urgent lava once the player is already outside the blast.
 function HazardWarningSignatureRules.foregroundCue(
     clearance, strikeRemaining, shockRemaining, localSweep,
-    freezeRemaining, frozen, lavaMode, windExposed
+    freezeRemaining, frozen, lavaMode, windExposed, airborne
 )
-    local mode = HazardWarningSignatureRules.mobileActionCue(
-        clearance, strikeRemaining, not frozen and shockRemaining or nil, localSweep)
-    if mode == "escape" then return mode end
-    if mode == "shock" and HazardWarningSignatureRules.jumpActionWindow(shockRemaining) then
-        return mode
-    end
-    if lavaMode == "urgent" then return "lava" end
-    if mode == "harbor" then return mode end
     if frozen == true then return "frozen" end
+    local strike = type(clearance) == "number" and clearance == clearance
+        and math.abs(clearance) < math.huge and clearance <= 5
+        and finitePositive(strikeRemaining, 0.02)
+    local exposed = strike and clearance <= 0.75
+    if airborne ~= true and HazardWarningSignatureRules.jumpActionWindow(shockRemaining)
+        and (not exposed or strikeRemaining > shockRemaining + 0.06) then
+        return "shock"
+    end
+    if exposed then return "escape" end
+    if lavaMode == "urgent" then return "lava" end
+    if localSweep == true then return "harbor" end
     if windExposed == true then return "tornado" end
     if lavaMode == "climb" then return "lava" end
-    return HazardWarningSignatureRules.pulseCue(mode, freezeRemaining, false)
+    if strike then return "escape" end
+    if finitePositive(shockRemaining, 0.02) then return "shock" end
+    return HazardWarningSignatureRules.pulseCue(nil, freezeRemaining, false)
+end
+
+function HazardWarningSignatureRules.waveInstruction(remaining, airborne, localeId, localization)
+    if airborne == true then
+        return localization and localization.text(localeId, "ALERT_SHOCK") or "SHOCKWAVE"
+    end
+    return HazardWarningSignatureRules.jumpPrompt(remaining, localeId, localization)
 end
 
 -- On touch, many translucent escape chevrons obscure moving hazards and
