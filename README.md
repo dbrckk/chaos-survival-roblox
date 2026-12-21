@@ -1,3 +1,7 @@
+## Effondrements : moins de projections décoratives sur mobile
+
+Seules les six arches destructibles déclenchent un observateur de fracture. Sur mobile, une arche hors champ ou éloignée ne projette plus d’effets superflus ; à proximité, les éclats sont conservés avec un nombre réduit. L’arche se brise toujours, et ni les collisions ni les alertes ne changent.
+
 ## Rejouer : cinq arènes par rotation et des votes moins répétitifs
 
 Une rotation complète fait jouer les cinq arènes avant de recommencer. Les deux dernières restent écartées au début de la rotation suivante. Le vote garde la priorité à trois styles de danger différents et renouvelle autant de cartes que possible par rapport au dernier vote suivi d’une vraie manche. Une manche annulée ne consomme ni arène ni renouvellement. Le choix final appartient toujours aux joueurs.
