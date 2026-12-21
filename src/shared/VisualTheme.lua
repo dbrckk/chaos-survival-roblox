@@ -62,9 +62,9 @@ VisualTheme.Arenas = {
     Crossroads = {
         FloorMaterial = Enum.Material.Slate,
         StructureMaterial = Enum.Material.Metal,
-        -- Weathered intersection infrastructure; map accent stays distinct
-        -- from amber/red disaster telegraphs.
-        PanelMaterial = Enum.Material.CorrodedMetal,
+        -- Cast mineral deck, with worn steel reserved for the framework.
+        -- The tactile surface must remain concrete at every quality tier.
+        PanelMaterial = Enum.Material.Concrete,
         Surface = Color3.fromRGB(51, 46, 62),
         Structure = Color3.fromRGB(84, 72, 101),
         Accent = Color3.fromRGB(213, 86, 255),

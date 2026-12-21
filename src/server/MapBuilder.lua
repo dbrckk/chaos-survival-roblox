@@ -958,10 +958,10 @@ local function addArenaFoundation(decor, config, variant, theme)
     -- A broad neutral midtone keeps the REAL floor readable on mobile;
     -- subdued route paint and red/orange disaster telegraphs stay distinct.
     deckInset.Transparency = 0.03
-    -- Existing Harbor timber remains on smaller route panels. The enormous
-    -- working port deck uses actual salt-worn steel, not a default wooden
-    -- slab pretending to be a seaport floor.
-    if variant.Id == "Harbor" then
+    -- Retain the approved oxidized-steel large ground skin and route
+    -- mesh atlas. Harbor timber and Crossroads concrete are deliberately
+    -- reserved for the raised walking decks, not the industrial floor.
+    if variant.Id == "Harbor" or variant.Id == "Crossroads" then
         deckInset.Material = Enum.Material.CorrodedMetal
     end
     deckInset:SetAttribute("PremiumArchitecturalSurface", true)
@@ -1696,6 +1696,9 @@ local function addPlatformFinish(decor, platform, index, theme, variantId)
     -- Never alter the collidable platform Material used by disasters.
     if topPanel.Material ~= Enum.Material.WoodPlanks then
         topPanel:SetAttribute("PremiumArchitecturalSurface", true)
+    end
+    if topPanel.Material == Enum.Material.Concrete then
+        topPanel:SetAttribute("PreserveNativeMaterial", true)
     end
     local routeTier = tonumber(platform:GetAttribute("RouteTier"))
     local parkourGrade = tonumber(platform:GetAttribute("ParkourGrade"))

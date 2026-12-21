@@ -1182,13 +1182,14 @@ function PlatformFinishKit.build(parent, platform, variant, tier, theme,
     end
 
     if variant == "Classic" then
-        -- Datum plate and instrument hashes communicate an engineered radar grid.
-        piece(1, CFrame.new(-sx * 0.23, top, -sz * 0.26),
-            Vector3.new(sx * 0.38, 0.026, 0.36),
-            theme.Detail, Enum.Material.Metal, 0.24)
-        piece(2, CFrame.new(-sx * 0.23, top + 0.015, -sz * 0.23),
-            Vector3.new(0.12, 0.027, sz * 0.22),
-            theme.Secondary, Enum.Material.Metal, 0.25)
+        -- An offset calibration L, etched into the alloy instead of
+        -- another arrow across the run-up. The same two existing slots.
+        piece(1, CFrame.new(-sx * 0.23, top, -sz * 0.31),
+            Vector3.new(sx * 0.35, 0.026, sz * 0.030),
+            theme.Structure:Lerp(theme.Detail, 0.30), Enum.Material.Metal, 0.14)
+        piece(2, CFrame.new(-sx * 0.405, top + 0.006, -sz * 0.205),
+            Vector3.new(sx * 0.028, 0.027, sz * 0.20),
+            theme.Structure:Lerp(theme.Detail, 0.30), Enum.Material.Metal, 0.14)
         piece(3, CFrame.new(-sx * 0.43, -sy * 0.11, 0),
             Vector3.new(0.24, sy * 0.68, sz * 0.26),
             theme.Structure, Enum.Material.DiamondPlate, 0.08)
@@ -1206,18 +1207,18 @@ function PlatformFinishKit.build(parent, platform, variant, tier, theme,
             theme.Accent, Enum.Material.Neon, 0.53)
 
     elseif variant == "Crossroads" then
-        -- Routing chevrons, not free-floating light strips, direct the eye.
-        piece(1, CFrame.new(-sx * 0.19, top, -sz * 0.13)
-            * CFrame.Angles(0, math.rad(-34), 0),
-            Vector3.new(sx * 0.40, 0.026, 0.29),
-            theme.Detail, Enum.Material.Metal, 0.15)
-        piece(2, CFrame.new(sx * 0.16, top + 0.005, sz * 0.13)
-            * CFrame.Angles(0, math.rad(34), 0),
-            Vector3.new(sx * 0.32, 0.027, 0.20),
-            theme.Secondary, Enum.Material.Metal, 0.23)
-        piece(3, CFrame.new(sx * 0.37, top + 0.015, sz * 0.33),
-            Vector3.new(0.42, 0.028, 0.42),
-            theme.Accent, Enum.Material.Glass, 0.48)
+        -- Paired casting joints read as construction seams. Reserve
+        -- directional glyphs for verified routes.
+        local seam = theme.Structure:Lerp(Color3.fromRGB(105, 101, 112), 0.30)
+        piece(1, CFrame.new(0, top, -sz * 0.27),
+            Vector3.new(sx * 0.76, 0.026, sz * 0.020),
+            seam, Enum.Material.Concrete, 0.13)
+        piece(2, CFrame.new(0, top, sz * 0.27),
+            Vector3.new(sx * 0.76, 0.026, sz * 0.020),
+            seam, Enum.Material.Concrete, 0.13)
+        piece(3, CFrame.new(sx * 0.33, top + 0.005, sz * 0.32),
+            Vector3.new(sx * 0.08, 0.028, sz * 0.08),
+            theme.Structure, Enum.Material.Metal, 0.13)
 
     elseif variant == "Harbor" then
         -- Every 90-degree cargo switchback gets distinct wood-and-steel
@@ -1229,9 +1230,11 @@ function PlatformFinishKit.build(parent, platform, variant, tier, theme,
         local hardware = theme.Structure:Lerp(theme.Detail, 0.34)
         local nominal = harborLashingWidth(platform,variant)
         local scale = nominal and sx/nominal or 1
-        piece(1, CFrame.new(-sx * 0.16, top, -sz * 0.18),
-            Vector3.new(math.max(2.2, (nominal or sx) * 0.52) * scale, 0.028, 0.34 * scale),
-            timber, Enum.Material.WoodPlanks, 0.16)
+        -- A seam across the boards reads as a salt-worn splice, not a
+        -- glossy steel strip spanning the gap to the next deck.
+        piece(1, CFrame.new(0, top, -sz * 0.30),
+            Vector3.new(sx * 0.72, 0.028, sz * 0.028),
+            timber, Enum.Material.WoodPlanks, 0.12)
         if nominal then
             piece(2, CFrame.new(0, top, harborLashingOffset(platform)),
                 Vector3.new(math.min(nominal*.55,6.2)*scale,.028,.24*scale),
@@ -1247,16 +1250,18 @@ function PlatformFinishKit.build(parent, platform, variant, tier, theme,
             hardware, Enum.Material.Metal, 0.10)
 
     elseif variant == "Orbital" then
-        -- An arc-segment tangent to the route + a non-flashing telemetry lens.
-        piece(1, CFrame.new(0, top, -sz * 0.29),
-            Vector3.new(sx * 0.58, 0.028, 0.26),
-            theme.Detail, Enum.Material.Metal, 0.12)
-        piece(2, CFrame.new(0, top + 0.008, -sz * 0.21),
-            Vector3.new(sx * 0.34, 0.027, 0.13),
-            theme.Secondary, Enum.Material.Glass, 0.40)
-        piece(3, CFrame.new(sx * 0.33, top + 0.017, -sz * 0.29),
-            Vector3.new(0.39, 0.045, 0.39),
-            theme.Accent, Enum.Material.Glass, 0.35, Enum.PartType.Ball)
+        -- Two offset gasket segments and a recessed service tile.
+        -- Hard ceramic silhouette, no glass bead posing as a pick-up.
+        local gasket = theme.Structure:Lerp(theme.Surface, 0.45)
+        piece(1, CFrame.new(-sx * 0.13, top, -sz * 0.29),
+            Vector3.new(sx * 0.49, 0.028, sz * 0.032),
+            gasket, Enum.Material.Metal, 0.15)
+        piece(2, CFrame.new(sx * 0.21, top, -sz * 0.20),
+            Vector3.new(sx * 0.27, 0.027, sz * 0.028),
+            gasket, Enum.Material.Metal, 0.15)
+        piece(3, CFrame.new(sx * 0.33, top + 0.006, -sz * 0.31),
+            Vector3.new(sx * 0.08, 0.040, sz * 0.08),
+            theme.Detail, Enum.Material.CeramicTiles, 0.24)
     end
 
     return built

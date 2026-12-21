@@ -72,7 +72,7 @@ describe("Chaos Survival engine", function()
             -- rather than bright chrome Foil on Android Low. Its approved
             -- high-tier PBR MaterialVariant still owns eligible surfaces.
             Towers = Enum.Material.Metal,
-            Crossroads = Enum.Material.CorrodedMetal,
+            Crossroads = Enum.Material.Concrete,
             Orbital = Enum.Material.CeramicTiles,
             Harbor = Enum.Material.WoodPlanks,
         }
