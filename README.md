@@ -1,3 +1,7 @@
+## Storm Harbor : contourner un chemin bloqué
+
+Quand le bord le plus proche de la voie de fret est impraticable, le chevron cherche une autre sortie atteignable avant le balayage. Il ne valide ni un passage au-dessus du vide, ni un trajet traversant une autre alerte. Faute de sortie vérifiée, le HUD prévient toujours du danger sans afficher de flèche. Sur mobile, les chevrons de secours restent fixes et leur teinte crème les sépare des marqueurs de danger.
+
 ## Impacts lisibles et confort visuel
 
 Sur mobile, en qualité basse, en mouvement réduit ou pendant Blackout, un dégât s’indique par deux repères fixes sur les bords, sans zoom ni voile rouge. Sur PC, le voile et le recul de caméra restent brefs et atténués, sans ajout de bloom. Les explosions trop proches de la caméra utilisent des contours au sol ; les lumières décoratives ne s’empilent plus. Les dégâts et la zone dangereuse restent inchangés.

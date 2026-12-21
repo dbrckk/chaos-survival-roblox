@@ -377,29 +377,27 @@ local function hideHarborArrows()
     end
 end
 
-local function drawHarborExit(guide, characterRoot, tier, now, surfaceY)
+local ESCAPE_INK = Color3.fromRGB(255, 242, 170)
+
+local function drawHarborExit(direction, characterRoot, tier, now, surfaceY)
     if not harborArrows or not harborArrows[1].Parent
         or not harborArrows[2].Parent then
         harborArrows = {
-            makeArrowPart("LocalHarborExitLeft", UITheme.Colors.Orange),
-            makeArrowPart("LocalHarborExitRight", UITheme.Colors.Orange),
+            makeArrowPart("LocalHarborExitLeft", ESCAPE_INK),
+            makeArrowPart("LocalHarborExitRight", ESCAPE_INK),
         }
     end
-    local direction = guide.direction
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
     local rootPosition = characterRoot.Position
     local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
         + direction * 3.0
     local yaw = math.atan2(-direction.X, -direction.Z)
-    local color = guide.phase == "Pulse" and UITheme.Colors.Red
-        or Color3.fromRGB(255, 186, 76)
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local pulse = reduced and 0.5 or (math.sin(now * 7.5) + 1) * 0.5
+    local fixed = UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true
+    local pulse = fixed and 0 or (math.sin(now * 5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.35 or 0.22)
         + pulse * 0.16
     for index, part in ipairs(harborArrows) do
         local side = index == 1 and -1 or 1
-        part.Color = color
         part.CFrame = CFrame.new(origin + lateral * side * 0.52)
             * CFrame.Angles(0, yaw - side * math.rad(43), 0)
         part.Size = Vector3.new(
@@ -548,8 +546,8 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
     local down = Vector3.new(0, -math.clamp(
         humanoid.HipHeight + root.Size.Y * 0.5 + 2, 4, 6), 0)
     local foot = workspace:Raycast(origin, down, params)
-    if not foot or not foot.Instance:IsA("BasePart") or foot.Normal.Y < 0.6
-        or foot.Instance:GetAttribute("CollapsePhase") ~= nil then return nil end
+    if not foot or foot.Normal.Y < 0.6
+        or not JumpRouteCueRules.safeLandingSurface(foot.Instance) then return nil end
     table.clear(sweepBands)
     JumpRouteHazards.readSweeps(arena, sweepBands)
     return function(direction, distance)
@@ -577,11 +575,10 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
 end
 
 local function drawBlastExit(state, root, direction, tier, now, surfaceY)
-    local color = KIND_COLORS[state.kind] or UITheme.Colors.Red
     if not blastArrows or not blastArrows[1].Parent or not blastArrows[2].Parent then
         blastArrows = {
-            makeArrowPart("HazardEscapeLeft", color),
-            makeArrowPart("HazardEscapeRight", color),
+            makeArrowPart("HazardEscapeLeft", ESCAPE_INK),
+            makeArrowPart("HazardEscapeRight", ESCAPE_INK),
         }
     end
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
@@ -589,8 +586,8 @@ local function drawBlastExit(state, root, direction, tier, now, surfaceY)
     local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
         + direction * 3.1
     local yaw = math.atan2(-direction.X, -direction.Z)
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local pulse = reduced and 0.5 or (math.sin(now * 7.5) + 1) * 0.5
+    local fixed = UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true
+    local pulse = fixed and 0 or (math.sin(now * 5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.42 or 0.28) + pulse * 0.20
         + (finalRush and 0.10 or 0)
     local isBomb = state.kind == "Bomb"
@@ -598,7 +595,6 @@ local function drawBlastExit(state, root, direction, tier, now, surfaceY)
     local arrowAngle = isBomb and 56 or 38
     for index, part in ipairs(blastArrows) do
         local side = index == 1 and -1 or 1
-        part.Color = color
         part.Size = Vector3.new(tier.Name == "High" and 1.9 or 1.6,
             0.06, isBomb and 0.26 or 0.18)
         part.CFrame = CFrame.new(origin + lateral * side * spread)
@@ -813,17 +809,23 @@ ensureRenderLoop = function()
                 hideBlastArrows()
             end
 
-            local harborPath, harborSurfaceY
-            if showHarbor and humanoid and (harborGuide.phase == "Pulse"
-                or harborGuide.distance <= humanoid.WalkSpeed * math.max(0, harborGuide.remaining - 0.08))
-                and EmergencyEscapeRules.canFollow(root.Position, harborGuide.direction,
-                    humanoid.WalkSpeed, threatCandidates, harborGuide.distance) then
+            local harborDirection, harborSurfaceY
+            if showHarbor and humanoid then
                 local probe, surfaceY = makeWalkProbe(root, humanoid, harborGuide.band)
-                harborPath = probe and probe(harborGuide.direction, harborGuide.distance)
-                harborSurfaceY = surfaceY
+                if probe then
+                    harborDirection = HarborSweepGuidance.findWalkExit(
+                        harborGuide, humanoid.WalkSpeed,
+                        function(direction, distance)
+                            return EmergencyEscapeRules.canFollow(root.Position, direction,
+                                humanoid.WalkSpeed, threatCandidates, distance)
+                        end,
+                        probe, tier.Name == "Low" and 2 or 3
+                    )
+                    harborSurfaceY = surfaceY
+                end
             end
-            if harborPath then
-                drawHarborExit(harborGuide, root, tier, now, harborSurfaceY)
+            if harborDirection then
+                drawHarborExit(harborDirection, root, tier, now, harborSurfaceY)
             else
                 hideHarborArrows()
             end

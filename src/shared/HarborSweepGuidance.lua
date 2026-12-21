@@ -66,38 +66,60 @@ function HarborSweepGuidance.read(band, playerPosition, arenaCenter, serverNow)
     if not HarborSweepVolume.contains(localPoint, size) then return nil end
     local halfX, halfZ = size.X * 0.5, size.Z * 0.5
     local centerLocal = band.CFrame:PointToObjectSpace(arenaCenter)
-    local toX = halfX - math.abs(localPoint.X)
-    local toZ = halfZ - math.abs(localPoint.Z)
-    local localDirection
-    if toX <= toZ then
-        localDirection = Vector3.new(
-            exitSign(localPoint.X, centerLocal.X), 0, 0
-        )
-    else
-        localDirection = Vector3.new(
-            0, 0, exitSign(localPoint.Z, centerLocal.Z)
-        )
-    end
-
-    local exitDistance
-    if localDirection.X ~= 0 then
-        exitDistance = halfX - localPoint.X * localDirection.X
-    else
-        exitDistance = halfZ - localPoint.Z * localDirection.Z
-    end
-    local direction = band.CFrame:VectorToWorldSpace(localDirection)
-    direction = Vector3.new(direction.X, 0, direction.Z)
-    if direction.Magnitude < 0.2 then return nil end
-    direction = direction.Unit
+    -- Order the four real edges by walking distance. At a tie, prefer
+    -- the side facing the centre, then the original X-first convention.
+    -- The range check and actual floor probe are done only for the
+    -- selected band, so overlap does not multiply the raycast budget.
+    local xSign = exitSign(localPoint.X, centerLocal.X)
+    local zSign = exitSign(localPoint.Z, centerLocal.Z)
+    local edges = {
+        {x = xSign, z = 0, distance = halfX - localPoint.X * xSign, rank = 1},
+        {x = 0, z = zSign, distance = halfZ - localPoint.Z * zSign, rank = 2},
+        {x = -xSign, z = 0, distance = halfX + localPoint.X * xSign, rank = 3},
+        {x = 0, z = -zSign, distance = halfZ + localPoint.Z * zSign, rank = 4},
+    }
+    table.sort(edges, function(a, b)
+        if a.distance == b.distance then return a.rank < b.rank end
+        return a.distance < b.distance
+    end)
 
     return {
         phase = phase,
         remaining = remaining,
-        direction = direction,
-        position = band.Position,
+        frame = band.CFrame,
+        edges = edges,
         band = band,
-        distance = math.max(4.5, exitDistance + 1.2),
     }
+end
+
+-- Some exits are geometrically close but lead into a wall, the sea, or
+-- another hazard. Try alternate sides before dropping the world arrow.
+-- A fast timing/danger rejection does not consume a physical probe.
+function HarborSweepGuidance.findWalkExit(guide, speed, canFollow, probe, maxProbes)
+    if not guide or not finite(speed) or speed < 1
+        or type(canFollow) ~= "function" or type(probe) ~= "function" then return nil end
+    local usableSpeed = math.min(speed, 36)
+    local timeLimit = usableSpeed * math.max(0, guide.remaining - 0.08)
+    local limit = math.clamp(maxProbes or 2, 1, 3)
+    local probes = 0
+    for _, edge in ipairs(guide.edges) do
+        -- At least 4.5 studs keep the whole ground chevron on the verified
+        -- path. A pulse has already started: keep offering an escape.
+        local distance = math.max(4.5, edge.distance + 1.65)
+        if distance <= 18 and (guide.phase == "Pulse" or distance <= timeLimit) then
+            local world = guide.frame:VectorToWorldSpace(Vector3.new(edge.x, 0, edge.z))
+            local flat = Vector3.new(world.X, 0, world.Z)
+            if flat.Magnitude >= 0.2 then
+                local direction = flat.Unit
+                if canFollow(direction, distance) then
+                    probes += 1
+                    if probe(direction, distance) then return direction end
+                    if probes >= limit then break end
+                end
+            end
+        end
+    end
+    return nil
 end
 
 function HarborSweepGuidance.select(folder, playerPosition, arenaCenter, serverNow)
