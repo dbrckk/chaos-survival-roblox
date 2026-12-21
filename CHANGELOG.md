@@ -1,5 +1,49 @@
 # Changelog
 
+## 2026-12-21 — Distinct bomb and meteor warnings and impact geometry (candidate)
+
+- Anchor the hollow warning to the final authoritative diameter and distinguish the two hazards with diamonds versus bars, even in Low and reduced motion.
+- Use a lighter fill when the outline is visible. Reuse the same impact budget for radial meteor fractures and tangent bomb pressure.
+- [French visual behavior and verification](docs/LECTURE_BOMBES_METEORES_2026-12-21.md).
+
+## 2026-12-21 — Arena-ready choreography and visual production inventory (candidate)
+
+- Replace repeated arena-wide neon discs with small, distinct READY accents tied to the five arena identities.
+- One intro per READY round; cancellation, streaming and accessibility settings immediately clear pending effects. Low and reduced motion use a single static fade.
+- [French inventory and visual priorities](docs/INVENTAIRE_VISUEL_CHAOS_SURVIVAL_2026-12-21.md).
+
+## 2026-12-21 — Tower access lifts and readable Harbor transfers (candidate)
+
+- Four Tower Run pads now lead into the actual first landings. Players and NPCs share a bounded impulse based on live geometry and gravity.
+- Harbor pads show the second checkpoint and eligible bonus pad. Repeat contact on the charging pad cannot spend that same charge.
+- Optional pad housings follow shrinking arenas; no new world parts or interface layers.
+- [French map mechanics and verification](docs/MECANIQUES_TOWER_HARBOR_2026-12-21.md).
+
+## 2026-12-21 — More forgiving tower jumps and emergency retreat routes (candidate)
+
+- Enlarge four Tower Run transfers and four Crossroads final landings without changing elevations, endpoints, spawn positions or platform IDs.
+- The player guide can propose a checked retreat from a collapsing deck when the forward landing is gone or dangerous. Reuse the same sign and leave progression rewards unchanged.
+- [French map changes and validation](docs/PARCOURS_ET_REPLI_ARENES_2026-12-21.md).
+
+## 2026-12-21 — Legible landings and inlaid map navigation (candidate)
+
+- Fix spawn chevron direction, clarify real ascent approaches, and separate the painted Crossroads lanes from their hub.
+- Lay Orbital’s corrected radial badge flat, separate Harbor’s metal quay inlays, and keep remaining inlays attached to the solid arena during shrink.
+- Give near landings five distinct material tones; Harbor’s detailed tread and native fallback now match. No new parts, lights, purchases or physics changes.
+- [French map notes and validation](docs/REPERES_ET_SOLS_ARENES_2026-12-21.md).
+
+## 2026-12-21 — Harbor crane silhouettes and Orbital containment assets (candidate)
+
+- Four Harbor native gantry fallback models use angled support legs, beveled counterweights, and a connected cab/hoist assembly. Approved moving meshes and their sensors are untouched.
+- Orbital uses ceramic containment petals and a rounded collar. The north torus keeps its sixteen authentic mount positions and the native piece count is unchanged.
+- [Asset notes and verification](docs/ASSETS_HARBOR_ORBITAL_2026-12-21.md). No Roblox upload or native frame-rate claim.
+
+## 2026-12-20 — Five arena art directions during live rounds (source candidate)
+
+- Retain distinct arena skies and distance colors during the same disaster. Keep near surfaces more neutral and lower full-scene glare on small screens and during fusions.
+- Preserve the original Blackout grade, including secondary Darkness; do not replay opening banners for a mid-round title change.
+- [French art direction, roadmap and visual acceptance](docs/PLAN_GRAPHIQUE_CHAOS_SURVIVAL_2026-12-20.md). No new lighting instances or native render certification.
+
 ## 2026-12-20 — More varied rounds and fairer optional objectives (candidate)
 
 - Vote slates favor different playstyles, and fresh, compatible Chaos Fusions usually avoid repeating the last round.

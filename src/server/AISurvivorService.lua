@@ -49,6 +49,10 @@ local AnimationCatalog = if script
     then require(ReplicatedStorage.Shared.AnimationCatalog)
     else require("../shared/AnimationCatalog")
 
+local AISurvivorAnimationController = if script
+    then require(script.Parent.AISurvivorAnimationController)
+    else require("./AISurvivorAnimationController")
+
 local AISurvivorService = {}
 
 -- Server-only diagnostics, not replicated to clients and not used for
@@ -334,7 +338,7 @@ local function loadTrack(animator, animationId, priority, looped)
     return track
 end
 
-local function attachAnimations(record, humanoid)
+local function attachAnimations(record, humanoid, root)
     local animator = humanoid:FindFirstChildOfClass("Animator")
     if not animator then
         animator = Instance.new("Animator")
@@ -350,96 +354,8 @@ local function attachAnimations(record, humanoid)
     }
     record.tracks = tracks
 
-    local airborne = false
-    local locomotionKind = nil
-
-    local function stopTrack(name, fade)
-        local track = tracks[name]
-        if track and track.IsPlaying then
-            track:Stop(fade or 0.10)
-        end
-    end
-
-    local function playLocomotion(speed)
-        local kind, playbackSpeed = AISurvivorRules.locomotionAnimation(
-            speed,
-            airborne,
-            record.gaitScale
-        )
-
-        if kind ~= locomotionKind then
-            local previousKind = locomotionKind
-            local fade = AISurvivorRules.locomotionTransition(previousKind, kind)
-
-            for _, name in ipairs({"idle", "walk", "run", "fall"}) do
-                if name ~= kind then
-                    stopTrack(name, fade)
-                end
-            end
-
-            local track = tracks[kind]
-            if track and not track.IsPlaying then
-                track:Play(fade)
-            end
-            locomotionKind = kind
-        end
-
-        local track = tracks[kind]
-        if track then
-            track:AdjustSpeed(
-                AISurvivorRules.animationPlaybackScale(
-                    kind,
-                    playbackSpeed,
-                    record.gaitScale
-                )
-            )
-        end
-    end
-
-    playLocomotion(0)
-
-    table.insert(record.connections, humanoid.Running:Connect(function(speed)
-        if not airborne then
-            playLocomotion(speed)
-        end
-    end))
-
-    table.insert(record.connections, humanoid.StateChanged:Connect(function(_, state)
-        if state == Enum.HumanoidStateType.Jumping then
-            airborne = true
-            locomotionKind = nil
-            stopTrack("walk", 0.06)
-            stopTrack("run", 0.06)
-            stopTrack("idle", 0.06)
-            stopTrack("fall", 0.04)
-            if tracks.jump then
-                tracks.jump:AdjustSpeed(
-                    AISurvivorRules.animationPlaybackScale(
-                        "jump",
-                        1,
-                        record.gaitScale
-                    )
-                )
-                tracks.jump:Play(0.04)
-            end
-        elseif state == Enum.HumanoidStateType.Freefall then
-            airborne = true
-            stopTrack("jump", 0.07)
-            locomotionKind = nil
-            playLocomotion(0)
-        elseif state == Enum.HumanoidStateType.Landed
-            or state == Enum.HumanoidStateType.Running
-            or state == Enum.HumanoidStateType.RunningNoPhysics
-        then
-            airborne = false
-            stopTrack("jump", 0.06)
-            stopTrack("fall", 0.08)
-            locomotionKind = nil
-            playLocomotion(
-                humanoid.MoveDirection.Magnitude * humanoid.WalkSpeed
-            )
-        end
-    end))
+    AISurvivorAnimationController.bind(
+        tracks, AISurvivorRules, record.gaitScale, humanoid, root, record.connections)
 end
 
 
@@ -856,7 +772,7 @@ local function createRig(record)
     addPrimitiveAccessory(record, model)
     addCosmeticTrail(record, root)
     addNameplate(record, model)
-    attachAnimations(record, humanoid)
+    attachAnimations(record, humanoid, root)
 
     -- Physics assembly formation can lag one simulation step behind parenting.
     -- Retry a fixed number of times without retaining a replaced/dead rig.
@@ -4348,12 +4264,19 @@ local function tryPadImpulse(record, root, now)
 
     local overdrive = currentState.overdrive == true
     local variant = arenaVariantId()
+    local liftVelocity
+    if variant == "Towers" then
+        liftVelocity = ArenaMechanics.towerLiftVelocity(
+            record.targetPart, root, workspace.Gravity, overdrive)
+        if not liftVelocity then return end
+    end
+    local padIndex = record.targetPart:GetAttribute("ArenaMobilityPadIndex")
     -- NPC and human Harbor transfer chains use the SAME two distinct
     -- physical pad rule. No teleport or fabricated touch event.
     if variant == "Harbor" and record.model then
         local nextState, completed = ArenaMechanics.advanceHarborTransfer(
             record.harborTransferState,
-            record.targetPart:GetAttribute("ArenaMobilityPadIndex"), now)
+            padIndex, now)
         record.harborTransferState = nextState
         if completed
             and record.model:GetAttribute("HarborTransferEarned") ~= true then
@@ -4366,10 +4289,11 @@ local function tryPadImpulse(record, root, now)
     local circuitBoost = variant == "Classic" and not overdrive
         and record.model
         and record.model:GetAttribute("GridCircuitBoostReady") == true
-    local harborBoost = variant == "Harbor" and not overdrive
-        and record.model
+    local harborBoost = variant == "Harbor" and record.model
         and record.model:GetAttribute("HarborTransferReady") == true
-    root.AssemblyLinearVelocity = ArenaMechanics.safeVelocity(
+        and ArenaMechanics.canSpendHarborTransfer(
+            record.harborTransferState, padIndex, overdrive)
+    root.AssemblyLinearVelocity = liftVelocity or ArenaMechanics.safeVelocity(
         root.AssemblyLinearVelocity,
         ArenaMechanics.impulseFor(
             impulse, overdrive or circuitBoost or harborBoost)

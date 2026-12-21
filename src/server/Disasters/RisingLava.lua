@@ -153,7 +153,6 @@ function D.start(ctx)
     lava.CastShadow = false
     lava.Material = Enum.Material.Neon
     lava.Color = Color3.fromRGB(255, 85, 0)
-    lava.Parent = workspace
 
     lava.Touched:Connect(function(hit)
         if not ctx.Active() then return end
@@ -198,6 +197,10 @@ function D.start(ctx)
     local riseDistance = D.safeRiseDistance(
         startY + lava.Size.Y * 0.5, platformTops, 25
     )
+    -- Replicate the real ceiling atomically with the source volume. No
+    -- client guesses about map height, surge timing or device frame rate.
+    lava:SetAttribute("Round", ctx.RoundNumber)
+    lava:SetAttribute("FinalSurfaceY", startY + lava.Size.Y * 0.5 + riseDistance)
     local duration = math.max(
         0.1,
         tonumber(ctx.RoundSeconds or ctx.Config.RoundSeconds) or 1
@@ -205,6 +208,8 @@ function D.start(ctx)
     local surgeEnabled = ctx.EnableLavaSurge == true
     local started = tonumber(ctx.RoundStartedAt) or os.clock()
     ctx.LavaStage = surgeEnabled and "Climb" or nil
+    lava:SetAttribute("LavaStage", ctx.LavaStage)
+    lava.Parent = workspace
 
     ctx.Cleanup[#ctx.Cleanup+1] = lava
     if type(ctx.OnCleanup) == "table" then
@@ -231,6 +236,7 @@ function D.start(ctx)
             end
             if stage ~= lastStage then
                 ctx.LavaStage = stage
+                lava:SetAttribute("LavaStage", stage)
                 lastStage = stage
                 -- Distinct but restrained color language for a real hazard
                 -- rate change; all warnings and the floor remain visible.

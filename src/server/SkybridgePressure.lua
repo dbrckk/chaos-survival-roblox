@@ -102,9 +102,11 @@ function SkybridgePressure.setPhase(state, phase, now)
     if phase == "Warning" then
         -- Write the start timestamp BEFORE the phase for clients which bind
         -- phase changes and compute a visible, synchronized warning interval.
-        part:SetAttribute("CollapseWarningStartedAt", now)
-        part.Color = Color3.fromRGB(255, 187, 56)
-        part.Material = Enum.Material.Neon
+        local startedAt = now or workspace:GetServerTimeNow()
+        part:SetAttribute("CollapseWarningStartedAt", startedAt)
+        part:SetAttribute("CollapseWarningEndsAt", startedAt + SkybridgePressure.WarningSeconds)
+        part.Color = Color3.fromRGB(193, 113, 24)
+        part.Material = Enum.Material.Metal
         part.Transparency = math.min(state.transparency, 0.16)
         part.CanCollide = state.canCollide
     elseif phase == "Gone" then
@@ -116,6 +118,7 @@ function SkybridgePressure.setPhase(state, phase, now)
         part.Transparency = state.transparency
         part.CanCollide = state.canCollide
         part:SetAttribute("CollapseWarningStartedAt", nil)
+        part:SetAttribute("CollapseWarningEndsAt", nil)
     end
     for _, entry in ipairs(state.details) do
         if entry.part.Parent then

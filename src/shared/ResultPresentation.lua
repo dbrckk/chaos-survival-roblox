@@ -111,12 +111,47 @@ function ResultPresentation.feedbackEliminationCause(survived, cause)
     return normalized
 end
 
+-- A plain fall can still teach a useful map-specific habit without
+-- claiming one of the active hazards caused it.
+local ARENA_FALL_TIPS = {
+    Classic = {
+        en = "Land in the middle of each deck before jumping again",
+        fr = "Vise le milieu du palier avant de sauter à nouveau",
+    },
+    Towers = {
+        en = "Climb one platform at a time",
+        fr = "Monte un palier à la fois, sans sauter d’étage",
+    },
+    Crossroads = {
+        en = "Turn on the deck, then jump straight toward the next",
+        fr = "Tourne au sol, puis saute droit vers le palier suivant",
+    },
+    Orbital = {
+        en = "Take an outer ramp before crossing to the raised ring",
+        fr = "Suis une rampe extérieure avant de traverser vers l’anneau",
+    },
+    Harbor = {
+        en = "Aim for the middle of the timber platforms",
+        fr = "Vise le milieu des plateformes en bois",
+    },
+}
+
+function ResultPresentation.playedSeconds(survived, roundElapsed, eliminationElapsed)
+    local value
+    if survived == true then value = roundElapsed else value = eliminationElapsed end
+    if type(value) ~= "number" or value ~= value or value < 0 or value == math.huge then
+        return nil
+    end
+    return math.floor(value)
+end
+
 function ResultPresentation.eliminationCopy(feedback, localeId)
     feedback = type(feedback) == "table" and feedback or {}
     local source = french(localeId) and ELIMINATION_COPY_FR or ELIMINATION_COPY
     local copy = source[tostring(feedback.eliminationCause or "")]
     if copy then
-        return copy.title, copy.tip
+        local arenaTips = feedback.eliminationCause == "Fall" and ARENA_FALL_TIPS[feedback.arenaId]
+        return copy.title, arenaTips and (french(localeId) and arenaTips.fr or arenaTips.en) or copy.tip
     end
 
     if french(localeId) then
@@ -171,17 +206,44 @@ end
 
 -- The same short action as the results card, but only when the server
 -- supplied a reason for THIS round while the local contestant is out.
-function ResultPresentation.spectatorReplayTip(stamp, roundNumber, localeId)
+function ResultPresentation.eliminationStamp(stamp, roundNumber)
     if type(stamp) ~= "string" or type(roundNumber) ~= "number"
         or roundNumber < 1 or roundNumber >= math.huge
         or roundNumber ~= math.floor(roundNumber) then
         return nil
     end
-    local tagged, cause = string.match(stamp, "^(%d+):([A-Za-z]+)$")
-    if tonumber(tagged) ~= roundNumber then
+    local tagged, cause, seconds = string.match(stamp, "^(%d+):([A-Za-z]+):(%d+)$")
+    if not tagged then tagged, cause = string.match(stamp, "^(%d+):([A-Za-z]+)$") end
+    if tonumber(tagged) ~= roundNumber or (not ELIMINATION_COPY[cause] and cause ~= "Unknown") then
         return nil
     end
-    return replayAction(cause, localeId)
+    return cause, ResultPresentation.playedSeconds(false, nil, tonumber(seconds))
+end
+
+function ResultPresentation.spectatorReplayTip(stamp, roundNumber, localeId)
+    local cause = ResultPresentation.eliminationStamp(stamp, roundNumber)
+    return cause and replayAction(cause, localeId) or nil
+end
+
+-- Merge personal evidence only into a confirmed participant's loss.
+-- Never overwrite evidence already present on a full result receipt.
+function ResultPresentation.withEliminationStamp(feedback, stamp)
+    if type(feedback) ~= "table" or feedback.survived ~= false or feedback.spectating == true then
+        return feedback
+    end
+    local cause, elapsed = ResultPresentation.eliminationStamp(stamp, tonumber(feedback.roundNumber))
+    if not cause then return feedback end
+    local nextCause = feedback.eliminationCause
+    if nextCause == nil or nextCause == "Unknown" then nextCause = cause end
+    local nextElapsed = feedback.elapsedSeconds
+    if nextElapsed == nil then nextElapsed = elapsed end
+    if nextCause == feedback.eliminationCause and nextElapsed == feedback.elapsedSeconds then
+        return feedback
+    end
+    local copy = table.clone(feedback)
+    copy.eliminationCause = nextCause
+    copy.elapsedSeconds = nextElapsed
+    return copy
 end
 
 function ResultPresentation.lobbyReplayCue(feedback, localeId)
@@ -226,7 +288,7 @@ end
 -- arrive late or be missed; recover a truthful, non-reward-claiming result
 -- card from the authoritative participant/survivor roster instead of
 -- leaving an empty screen. Never infer victory for a spectator.
-function ResultPresentation.fallbackFeedback(state, userId, participating)
+function ResultPresentation.fallbackFeedback(state, userId, participating, stamp)
     if type(state) ~= "table" or state.phase ~= "result" then return nil end
     local id = tonumber(userId)
     local function inRoster(roster)
@@ -249,11 +311,12 @@ function ResultPresentation.fallbackFeedback(state, userId, participating)
     local played = won
         or (hasParticipants and inRoster(state.participantUserIds))
         or (not hasParticipants and participating == true)
-    return {
+    return ResultPresentation.withEliminationStamp({
         survived = won,
         soleSurvivor = won and tonumber(state.soleSurvivorUserId) == id,
         spectating = not played,
         pendingRewards = played,
+        elapsedSeconds = won and ResultPresentation.playedSeconds(true, state.elapsedSeconds) or nil,
         roundNumber = state.roundNumber,
         arenaId = state.arenaId,
         arenaName = state.arenaName,
@@ -261,7 +324,7 @@ function ResultPresentation.fallbackFeedback(state, userId, participating)
         doubleChaos = state.doubleChaos == true,
         fusionName = state.fusionName,
         soloMode = state.soloMode == true,
-    }
+    }, stamp)
 end
 
 -- The receipt may legitimately arrive during the final ROUND tick, before

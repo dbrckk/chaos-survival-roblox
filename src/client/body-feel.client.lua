@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local BodyMotionRules = require(ReplicatedStorage.Shared.BodyMotionRules)
 local LocomotionDynamics = require(ReplicatedStorage.Shared.LocomotionDynamics)
+local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local CharacterReactionRules = require(ReplicatedStorage.Shared.CharacterReactionRules)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
@@ -26,11 +27,15 @@ local waist = nil
 local rootJoint = nil
 local leftHip = nil
 local rightHip = nil
+local leftKnee = nil
+local rightKnee = nil
 local leftShoulder = nil
 local rightShoulder = nil
 local landing = 0
 local landingRecoveryStrength = 0
 local landingRecoveryClock = 0
+local landingSide = 0
+local airborneSide = 0
 local celebrationKind = nil
 local celebrationWeight = 0
 local celebrationUntil = 0
@@ -43,6 +48,7 @@ local peakFallSpeed = 0
 local previouslyGrounded = false
 local hasMotionBaseline = false
 local speedSurgeActive = false
+local speedSurgeTempo = false
 local lowGravityActive = false
 local roundPhase = "waiting"
 local lastRoundNumber = nil
@@ -53,16 +59,13 @@ local impactSide = 0
 local impactForward = 0
 local jumpWeight = 0
 local fallWeight = 0
-local strideClock = 0
 local lastSpeed = 0
 local lastMoveDirection = Vector3.zero
 local brakePose = 0
 local turnPose = 0
-local turnSeverityPose = 0
 local startPose = 0
 local skidPose = 0
 local cutPose = 0
-local footPlantPose = 0
 local ascentReachPose = 0
 local descentBracePose = 0
 local lastGroundCueAt = -math.huge
@@ -72,11 +75,15 @@ local humanoidStateConnection = nil
 local rigDescendantConnection = nil
 local rigPoseScale = 0
 local emoteBlend = 1
+local nativeExclusive = false
+local drive = 0
+local H = Enum.HumanoidStateType
 
 local function jointReferences()
     return {
         waist = waist, rootJoint = rootJoint,
         leftHip = leftHip, rightHip = rightHip,
+        leftKnee = leftKnee, rightKnee = rightKnee,
         leftShoulder = leftShoulder, rightShoulder = rightShoulder,
     }
 end
@@ -99,6 +106,34 @@ local function rememberBaseC0(joint)
     if joint and not baseC0[joint] then
         baseC0[joint] = joint.C0
     end
+end
+
+local function clearContact()
+    airborne, peakFallSpeed, airborneSide, landingSide = false, 0, 0, 0
+    airborneStartedAt, lastAirSampleAt = -math.huge, -math.huge
+    landing, landingRecoveryStrength, landingRecoveryClock = 0, 0, 0
+end
+
+local function yieldToNative()
+    if nativeExclusive then return end
+    nativeExclusive = true
+    clearContact()
+    for _, joint in ipairs(BodyMotionRules.activeJoints(jointReferences())) do
+        local original = baseC0[joint]
+        if original and joint.Parent and joint.C0 ~= original then joint.C0 = original end
+    end
+    hasMotionBaseline = false
+    lastMoveDirection = Vector3.zero
+    drive, readyPose, startPose, skidPose, cutPose, turnPose, brakePose = 0, 0, 0, 0, 0, 0, 0
+    jumpWeight, fallWeight, impactWeight, launchWeight = 0, 0, 0, 0
+    impactSide, impactForward = 0, 0
+    ascentReachPose, descentBracePose = 0, 0
+end
+
+local function exclusiveState(state)
+    return state == H.Dead or state == H.Seated or state == H.Climbing
+        or state == H.Swimming or state == H.Physics or state == H.Ragdoll
+        or state == H.FallingDown or state == H.GettingUp
 end
 
 -- Idempotent joint repair: when an R6 or R15 joint arrives later,
@@ -127,15 +162,11 @@ local function attachRig(nextCharacter, serial)
         hasMotionBaseline = false
         humanoidStateConnection = humanoid.StateChanged:Connect(function(_, state)
             if serial ~= bindSerial then return end
+            if exclusiveState(state) then yieldToNative() return end
             if state == Enum.HumanoidStateType.Jumping then
                 -- A new takeoff cannot inherit the preceding landing.
-                airborne = false
-                peakFallSpeed = 0
-                airborneStartedAt = -math.huge
-                lastAirSampleAt = -math.huge
+                clearContact()
                 jumpWeight = math.max(jumpWeight, 1)
-                landingRecoveryStrength = 0
-                landingRecoveryClock = 0
             elseif state == Enum.HumanoidStateType.Freefall then
                 if not airborne then
                     airborne = true
@@ -164,11 +195,10 @@ local function attachRig(nextCharacter, serial)
                 local fallSpeed = LocomotionDynamics.verifiedLandingSpeed(
                     peakFallSpeed, now - airborneStartedAt, now - lastAirSampleAt
                 )
-                airborne = false
-                peakFallSpeed = 0
-                airborneStartedAt = -math.huge
-                lastAirSampleAt = -math.huge
+                local lateral = airborneSide
+                clearContact()
                 if fallSpeed > 20 then
+                    landingSide = lateral
                     landing = math.max(landing,
                         math.clamp((fallSpeed - 20) / 60, 0.08, 0.65))
                     -- One impulse captured from the *real* fall speed.
@@ -195,6 +225,8 @@ local function attachRig(nextCharacter, serial)
     rootJoint = refresh(rootJoint, joints.rootJoint)
     leftHip = refresh(leftHip, joints.leftHip)
     rightHip = refresh(rightHip, joints.rightHip)
+    leftKnee = refresh(leftKnee, joints.leftKnee)
+    rightKnee = refresh(rightKnee, joints.rightKnee)
     leftShoulder = refresh(leftShoulder, joints.leftShoulder)
     rightShoulder = refresh(rightShoulder, joints.rightShoulder)
 end
@@ -222,20 +254,18 @@ local function bind(nextCharacter)
     rootJoint = nil
     leftHip = nil
     rightHip = nil
+    leftKnee = nil
+    rightKnee = nil
     leftShoulder = nil
     rightShoulder = nil
-    landing = 0
-    landingRecoveryStrength = 0
-    landingRecoveryClock = 0
+    clearContact()
+    nativeExclusive = false
+    drive = 0
     celebrationKind = nil
     celebrationWeight = 0
     celebrationUntil = 0
     lastCelebrationRound = nil
     lastCelebrationKind = nil
-    airborne = false
-    airborneStartedAt = -math.huge
-    lastAirSampleAt = -math.huge
-    peakFallSpeed = 0
     previouslyGrounded = false
     hasMotionBaseline = false
     launchWeight = 0
@@ -244,16 +274,13 @@ local function bind(nextCharacter)
     impactForward = 0
     jumpWeight = 0
     fallWeight = 0
-    strideClock = 0
     lastSpeed = 0
     lastMoveDirection = Vector3.zero
     brakePose = 0
     turnPose = 0
-    turnSeverityPose = 0
     startPose = 0
     skidPose = 0
     cutPose = 0
-    footPlantPose = 0
     ascentReachPose = 0
     descentBracePose = 0
     lastGroundCueAt = -math.huge
@@ -304,6 +331,8 @@ player.CharacterRemoving:Connect(function(removingCharacter)
     rootJoint = nil
     leftHip = nil
     rightHip = nil
+    leftKnee = nil
+    rightKnee = nil
     leftShoulder = nil
     rightShoulder = nil
     rigPoseScale = 0
@@ -342,11 +371,15 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
     roundPhase = nextPhase
     speedSurgeActive = surge
+    speedSurgeTempo = surge and (state.speedTempoPhase == "Surge" or state.speedTempoPhase == "Recover")
     lowGravityActive = lowGravity
     -- Ground decals and skid cues are short-lived. Repeated RoundState
     -- heartbeats must not destroy them; only actual phase/round changes
     -- invalidate the previous match's cosmetics and cue cooldown.
     if oldPhase ~= roundPhase or newRound then
+        clearContact()
+        hasMotionBaseline = false
+        lastMoveDirection = Vector3.zero
         GroundFx.clear()
         lastGroundCueAt = -math.huge
         if newRound or roundPhase == "ready"
@@ -498,24 +531,27 @@ RunService:BindToRenderStep(
         dt = math.min(rawDt, 1 / 15)
         if player.Character ~= character
             or not root or root.Parent ~= character
-            or not humanoid or humanoid.Parent ~= character
-            or humanoid.Health <= 0 then
+            or not humanoid or humanoid.Parent ~= character then
             return
         end
         if rigPoseScale == 0 or (not waist and not rootJoint) then
             return
         end
 
+        local nativeState = humanoid:GetState()
+        if humanoid.Health <= 0 or exclusiveState(nativeState) then
+            yieldToNative()
+            return
+        end
+        nativeExclusive = false
         local velocity = root.AssemblyLinearVelocity
+        local localVelocity = root.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
         local nowSample = os.clock()
-        local isFreefall = humanoid:GetState() == Enum.HumanoidStateType.Freefall
+        local isFreefall = nativeState == H.Freefall
             and humanoid.FloorMaterial == Enum.Material.Air
         if interrupted then
             -- A suspended Android app must not replay an old impact.
-            airborne = false
-            peakFallSpeed = 0
-            airborneStartedAt = -math.huge
-            lastAirSampleAt = -math.huge
+            clearContact()
         end
         if isFreefall then
             if not airborne then
@@ -524,9 +560,12 @@ RunService:BindToRenderStep(
                 peakFallSpeed = 0
             end
             peakFallSpeed = math.max(peakFallSpeed, math.max(0, -velocity.Y))
+            if velocity.Y < -6 then
+                local target = math.clamp(localVelocity.X / 16, -1, 1)
+                airborneSide += (target - airborneSide) * expAlpha(14, dt)
+            end
             lastAirSampleAt = nowSample
         end
-        local localVelocity = root.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
         local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
         local moving = humanoid.MoveDirection.Magnitude > 0.05 and speed > 2.5
         local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
@@ -575,12 +614,10 @@ RunService:BindToRenderStep(
             previousMoveDirection,
             moveDirection
         )
-        if interrupted then
+        if interrupted or not settledGroundContact then
             signedTurn, turnSeverity = 0, 0
         end
-        if moveDirection.Magnitude > 0.05 then
-            lastMoveDirection = moveDirection
-        end
+        lastMoveDirection = moveDirection.Magnitude > 0.05 and moveDirection or Vector3.zero
 
         local brakeTarget = BodyMotionRules.brakeWeight(acceleration, moving)
         brakePose += (brakeTarget - brakePose) * expAlpha(10, dt)
@@ -611,7 +648,6 @@ RunService:BindToRenderStep(
         end
         local turnTarget = signedTurn * turnSeverity
         turnPose += (turnTarget - turnPose) * expAlpha(9, dt)
-        turnSeverityPose += (turnSeverity - turnSeverityPose) * expAlpha(8, dt)
 
         local readyTarget = BodyMotionRules.readyStance(
             roundPhase,
@@ -623,19 +659,14 @@ RunService:BindToRenderStep(
             dt
         )
 
-        local strideWeight, strideFrequency = BodyMotionRules.stride(
-            speed,
-            grounded,
-            speedSurgeActive
-        )
-        if strideFrequency > 0 then
-            strideClock += dt * strideFrequency
-        end
-        local strideWave = math.sin(strideClock) * strideWeight * scale
-        local plantTarget = LocomotionDynamics.footPlant(
-            strideClock, strideWeight, grounded
-        )
-        footPlantPose += (plantTarget - footPlantPose) * expAlpha(13, dt)
+        -- Native walk/run clips alone own the foot cadence. Do not mix
+        -- in an independent sinusoid that drifts against every avatar pack.
+        -- Intentional movement governs upper body weight, not a phase clock.
+        local heading = speed > 1 and (moveDirection.X * velocity.X
+            + moveDirection.Z * velocity.Z) / speed or 0
+        local driveTarget = LocomotionDynamics.driveWeight(
+            heading, speed, moving, grounded)
+        drive += (driveTarget - drive) * expAlpha(12, dt)
         local ascentTarget, descentTarget = LocomotionDynamics.flight(
             velocity.Y, grounded, lowGravityActive
         )
@@ -662,7 +693,7 @@ RunService:BindToRenderStep(
         end
         local forward = math.clamp(-localVelocity.Z / 42, -1, 1)
         local side = math.clamp(localVelocity.X / 38, -1, 1)
-        local moveWeight = moving and math.min(1, speed / 17) or 0
+        local moveWeight = drive
 
         if celebrationKind then
             if os.clock() <= celebrationUntil then
@@ -689,14 +720,21 @@ RunService:BindToRenderStep(
             landingRecoveryClock += dt
             landingCompression, landingRebound = LocomotionDynamics.landingRecovery(
                 landingRecoveryStrength, landingRecoveryClock)
-            if landingRecoveryClock >= 0.75 then
+            if landingRecoveryClock >= 0.36 then
                 landingRecoveryStrength = 0
+                landingSide = 0
             end
         end
         landingCompression *= dynamicScale
         landingRebound *= dynamicScale
 
-        local surgeLean = speedSurgeActive and math.min(4.2, speed * 0.12) or 0
+        local surgeBonus = speedSurgeActive and LocomotionDynamics.footworkEligible(
+            roundPhase, player:GetAttribute("RoundParticipant"),
+            player:GetAttribute("RoundEliminated"), humanoid.Health
+        ) and SpeedSurgeFeedback.appliedBonus(humanoid:GetAttribute("SpeedSurgeProfile"),
+            lastRoundNumber, humanoid.WalkSpeed, speedSurgeTempo) or 0
+        local surgeLean = 3.1 * SpeedSurgeFeedback.drive(
+            surgeBonus, speed, heading, grounded, moving, reduced)
         local moonFloat = lowGravityActive and not grounded
             and math.sin(os.clock() * 2.0) * 1.4
             or 0
@@ -732,14 +770,13 @@ RunService:BindToRenderStep(
                 -3.8 * side * moveWeight
                 - turnPose * 1.6
             ) * scale + actionRoll
-                + math.rad(cutPose * 5.5) * dynamicScale
+                + math.rad(cutPose * 5.5 - landingSide * landingCompression * 4.5) * dynamicScale
         ) * celebrationWaist
         local rootTarget = CFrame.new(
             0,
             grounded and (
                 -0.035 * moveWeight - landing * 0.075
-                - landingCompression * 0.060 + landingRebound * 0.025
-                - footPlantPose * 0.022
+                - landingCompression * 0.085 + landingRebound * 0.025
                 - skidPose * 0.025
             ) * scale or (-0.03 * jumpWeight + 0.025 * fallWeight) * scale,
             0
@@ -773,17 +810,15 @@ RunService:BindToRenderStep(
             + (readyPose * 3.6)
         ) * scale + math.rad(landingCompression * 4.5
             - landingRebound * 2.2)
-        local strideTurnScale = 1 - turnSeverityPose * 0.28
-        local strideHip = math.rad(3.4) * strideWave * strideTurnScale
         local pivotHip = math.rad(cutPose * 3.0) * dynamicScale
         local brakeKnee = math.rad(skidPose * 4.2) * dynamicScale
         local leftTarget = CFrame.Angles(
-            moonLeg + tuck + strideHip + brakeKnee,
+            moonLeg + tuck + brakeKnee,
             0,
             hipCounter + pivotHip
         ) * celebrationLeftHip
         local rightTarget = CFrame.Angles(
-            -moonLeg + tuck - strideHip + brakeKnee,
+            -moonLeg + tuck + brakeKnee,
             0,
             hipCounter - pivotHip
         ) * celebrationRightHip
@@ -798,7 +833,6 @@ RunService:BindToRenderStep(
             - landingRebound * 4.0)
         local impactArmRoll = math.rad(impactWeight * 11) * scale
         local impactAsymmetry = math.rad(impactSide * impactWeight * 9) * scale
-        local strideArm = math.rad(4.6) * strideWave * strideTurnScale
         local turnArm = math.rad(turnPose * 4.0) * scale
         local reachArm = math.rad(
             ascentReachPose * 8.0 - descentBracePose * 10.5
@@ -806,12 +840,12 @@ RunService:BindToRenderStep(
         ) * dynamicScale
         local cutArm = math.rad(cutPose * 5.5) * dynamicScale
         local leftActionShoulder = CFrame.Angles(
-            actionArmPitch - strideArm + reachArm,
+            actionArmPitch + reachArm,
             turnArm,
             -impactArmRoll - cutArm - impactAsymmetry
         )
         local rightActionShoulder = CFrame.Angles(
-            actionArmPitch + strideArm + reachArm,
+            actionArmPitch + reachArm,
             -turnArm,
             impactArmRoll + cutArm - impactAsymmetry
         )
@@ -826,7 +860,8 @@ RunService:BindToRenderStep(
                 local addition = rigPoseScale == 1 and offset
                     or CFrame.identity:Lerp(offset, rigPoseScale)
                 local layered = CFrame.identity:Lerp(addition, emoteBlend)
-                joint.C0 = joint.C0:Lerp(original * layered, alpha)
+                local target = BodyMotionRules.motorTarget(original, layered)
+                if joint.C0 ~= target then joint.C0 = joint.C0:Lerp(target, alpha) end
             end
         end
 
@@ -834,6 +869,14 @@ RunService:BindToRenderStep(
         applyOffset(rootJoint, rootTarget)
         applyOffset(leftHip, leftTarget)
         applyOffset(rightHip, rightTarget)
+        -- Only R15 has knees. Flex once at contact, with a small lateral
+        -- bias from the verified descent, and no looping knee swing.
+        if leftKnee or rightKnee then
+            local bend = math.rad(10.5 * landingCompression)
+            local bias = landingSide * 0.23
+            applyOffset(leftKnee, CFrame.Angles(-bend * (1 - bias), 0, 0))
+            applyOffset(rightKnee, CFrame.Angles(-bend * (1 + bias), 0, 0))
+        end
         applyOffset(
             leftShoulder,
             leftActionShoulder * celebrationLeftShoulder

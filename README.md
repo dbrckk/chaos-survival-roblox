@@ -620,6 +620,19 @@ The existing public place is running **v125**, published on 20 December 2026 at 
 
 **Next source candidate (not live):** [More varied rounds, fair goals and safer pickups](docs/VARIETE_MANCHES_2026-12-20.md). A green source or engine check alone never establishes live publication.
 
+**Visual development plan:** [Five arena art directions, staged improvements and actual comparison criteria](docs/PLAN_GRAPHIQUE_CHAOS_SURVIVAL_2026-12-20.md). The first grading pass is source only, not a verified Android render or public release.
+
+**Tornado readability:** [Wind boundary, altitude-dependent HUD and Studio acceptance notes](docs/LISIBILITE_TORNADE_CHAOS_SURVIVAL_2026-12-21.md).
+
+**Blackout readability:** [Local platform edge markings and Studio acceptance notes](docs/LISIBILITE_BLACKOUT_CHAOS_SURVIVAL_2026-12-21.md).
+
+**Lava readability:** [Local climb cues, final-height refuge markings and manual checks](docs/LISIBILITE_LAVE_CHAOS_SURVIVAL_2026-12-21.md).
+
+**Landing preview:** [Local gravity, transition uncertainty and Studio checks](docs/PREVISUALISATION_ATTERRISSAGE_CHAOS_SURVIVAL_2026-12-21.md).
+
+**Speed Surge:** [Real-velocity feedback, veteran tempo and grounded braking](docs/RESSENTI_ACCELERATION_CHAOS_SURVIVAL_2026-12-21.md).
+**Boucliers et bilan :** [Lisibilité de la coopération](docs/COOPERATION_BOUCLIERS_CHAOS_SURVIVAL_2026-12-21.md) · [Évaluation du jeu](docs/EVALUATION_JEU_CHAOS_SURVIVAL_2026-12-21.md).
+
 **Visual audit in progress (source only):** the [existing 15-frame Studio bot-view pipeline](docs/AI_VISUAL_QA_15_FRAMES.md) now supports **all five real arena variants**, rejecting lobby, wrong-arena or forged PNG manifest identity. The [Android/temporary Windows workflow](docs/AI_VISUAL_QA_REMOTE_ANDROID.md) can capture **75 real PNGs / five 15-frame reports using one authenticated Studio session** (`arena=All`), while the persistent Studio runner selects any one arena. This functionality is prepared in code **but has not produced certified screenshots**. Official signed, interactively rendered and authenticated Roblox Studio is still required; it does **not** constitute actual Android FPS certification or automatically publish the public game.
 
 **Public page visual update (20 October 2026):** the owner shared a screenshot from the Roblox Android game page showing a **custom Chaos Survival icon now visible**. The larger experience detail-page thumbnail still displays Roblox's default placeholder. The public game-media API also returned an empty list on 20 October. **Do not re-upload or replace the working icon just to clear an outdated checklist.** A real gameplay-based 16:9 thumbnail is still needed; existing Canva graphics are promotional concepts, not native game captures. Creator's Experience Detail Page image upload requires an authenticated creator session and a local media file. Thumbnail Personalization Open Cloud concerns Home Page thumbnails, not the main icon or detail-page gallery. Avoid changing API keys to bypass access checks.

@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local LandingImprintKit = require(script.Parent.LandingImprintKit)
+local LandingSurfaceResolver = require(script.Parent.LandingSurfaceResolver)
 local RigRegistry = require(script.Parent.CharacterReactionRigRegistry)
 
 local localPlayer = Players.LocalPlayer
@@ -38,10 +39,11 @@ local function registerPart(part)
     activePieces[part] = true
 end
 
-local function surfaceFrame(position, normal)
+local function surfaceFrame(position, normal, grain)
     local up = normal.Magnitude > 0.01 and normal.Unit or Vector3.yAxis
-    local guide = math.abs(up:Dot(Vector3.zAxis)) > 0.95
-        and Vector3.xAxis or Vector3.zAxis
+    local preferred = grain or Vector3.zAxis
+    local guide = math.abs(up:Dot(preferred)) > 0.95
+        and Vector3.xAxis or preferred
     local right = guide:Cross(up).Unit
     local back = up:Cross(right).Unit
     return CFrame.fromMatrix(position, right, up, back)
@@ -64,22 +66,25 @@ local function observerPosition()
         active, followsAvatar)
 end
 
-local function sampleSurface(root)
+local sampleParams = RaycastParams.new()
+sampleParams.FilterType = Enum.RaycastFilterType.Include
+sampleParams.IgnoreWater = true
+sampleParams.RespectCanCollide = true
+
+local function sampleSurface(root, humanoid)
     local generated = workspace:FindFirstChild("GeneratedMap")
-    if not generated then
-        return nil
-    end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Include
-    params.FilterDescendantsInstances = {generated}
-    params.IgnoreWater = true
-
-    return workspace:Raycast(
-        root.Position + Vector3.new(0, 1.5, 0),
-        Vector3.new(0, -7, 0),
-        params
+    local arena = generated and generated:FindFirstChild("Arena")
+    if not arena then return nil end
+    sampleParams.FilterDescendantsInstances = {arena}
+    -- Probe at foot depth, not from above the head. Otherwise the
+    -- underside of a passing upper deck can fake a landing on its roof.
+    local length = math.clamp(humanoid.HipHeight + root.Size.Y * 0.5 + 1.0, 4.1, 8)
+    local hit = workspace:Raycast(
+        root.Position + Vector3.new(0, 0.10, 0),
+        Vector3.new(0, -length, 0),
+        sampleParams
     )
+    return hit, arena
 end
 
 local function emitLanding(model, root, airtime)
@@ -123,28 +128,25 @@ local function emitLanding(model, root, airtime)
         return
     end
 
-    local hit = sampleSurface(root)
+    local hit, arena = sampleSurface(root, humanoid)
     if not hit then return end
+    local material, color, offset, fit, grain = LandingSurfaceResolver.resolve(
+        arena, hit.Instance, hit.Position, hit.Normal, hit.Material)
+    if not material then return end
     lastContact[model] = now
-    local materialStyle = GroundContactRules.materialStyle(hit.Material)
+    local style = material == Enum.Material.CeramicTiles and "Ceramic"
+        or GroundContactRules.materialStyle(material)
 
     local strength = math.clamp((airtime - 0.28) / 1.15, 0.18, 1)
-    if reduced then
-        strength *= 0.45
-    end
+    if reduced then strength *= 0.45 end
 
-    local color = hit.Instance:IsA("BasePart")
-        and hit.Instance.Color:Lerp(Color3.new(1, 1, 1), 0.12)
-        or Color3.fromRGB(150, 160, 175)
-
-    -- A material-aware, paper-thin imprint replaces the old filled disc.
-    -- Build exactly the existing 1/3/4/6-part device budget; keep one
-    -- shared active-piece registry for all human and AI survivors.
-    local contactFrame = surfaceFrame(hit.Position + hit.Normal * 0.04,
-        hit.Normal)
+    local lift = (style == "Timber" or style == "Mechanical") and 0.17 or 0.12
+    local tint = color:Lerp(Color3.new(1, 1, 1), lift)
+    local contactFrame = surfaceFrame(hit.Position + hit.Normal * offset,
+        hit.Normal, style == "Timber" and grain or nil)
     local pieces = LandingImprintKit.build(
-        folder, contactFrame, color, materialStyle, hit.Material,
-        count, strength, reduced
+        folder, contactFrame, tint, style, material,
+        count, strength, reduced, fit
     )
     for _, piece in ipairs(pieces) do
         registerPart(piece)

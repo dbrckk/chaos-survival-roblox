@@ -67,6 +67,8 @@ function RoundResultState.snapshot(context)
             and (tostring(context.fusionName) .. " complete • Back to lobby, then vote")
             or "Returning to lobby • Vote and play again automatically",
         seconds = nonnegativeInt(context.seconds),
+        elapsedSeconds = context.elapsedSeconds ~= nil
+            and nonnegativeInt(context.elapsedSeconds) or nil,
         doubleChaos = context.doubleChaos == true,
         fusionName = context.fusionName,
         soloMode = context.soloMode == true,

@@ -22,35 +22,21 @@ describe("Elimination cause rules", function()
         }, 12, 2.25)).toBe(nil)
     end)
 
-    it("does not credit impulse hazards merely because they are active", function()
-        expect(EliminationCauseRules.fallbackFallCause({
-            Tornado = true,
-        })).toBe("Fall")
-
-        expect(EliminationCauseRules.fallbackFallCause({
-            JumpShock = true,
-        })).toBe("Fall")
-
-        expect(EliminationCauseRules.fallbackFallCause({
-            Tornado = true,
-            JumpShock = true,
-        })).toBe("Fall")
+    it("requires a real impulse before attributing a fall", function()
+        local struck = {impulse = {kind = "Tornado", at = 10}}
+        expect(EliminationCauseRules.resolve(struck, 12, true)).toBe("Tornado")
+        expect(EliminationCauseRules.resolve(struck, 12.26, true)).toBe("Fall")
+        expect(EliminationCauseRules.resolve(struck, 12, false)).toBe("Unknown")
     end)
 
-    it("keeps structural and continuous fall fallbacks", function()
-        expect(EliminationCauseRules.fallbackFallCause({
-            LowGravity = true,
-        })).toBe("LowGravity")
-
-        expect(EliminationCauseRules.fallbackFallCause({
-            DisappearingPlatforms = true,
-        })).toBe("DisappearingPlatforms")
-
-        expect(EliminationCauseRules.fallbackFallCause({
-            ShrinkingArena = true,
-        })).toBe("ShrinkingArena")
-
-        expect(EliminationCauseRules.fallbackFallCause({})).toBe("Fall")
+    it("does not confuse an active map hazard with a proven death cause", function()
+        expect(EliminationCauseRules.resolve({
+            LowGravity = true, DisappearingPlatforms = true, ShrinkingArena = true,
+        }, 12, true)).toBe("Fall")
+        expect(EliminationCauseRules.resolve({
+            impulse = {kind = "JumpShock", at = 11},
+            fatal = {kind = "Lava", at = 11.99},
+        }, 12, true)).toBe("Lava")
     end)
 end)
 

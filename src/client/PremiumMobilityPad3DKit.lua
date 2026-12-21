@@ -80,6 +80,8 @@ local function removePad(pad)
     mounted[pad] = nil
     if entry.connection then entry.connection:Disconnect() end
     if entry.meshConnection then entry.meshConnection:Disconnect() end
+    if entry.positionConnection then entry.positionConnection:Disconnect() end
+    if entry.sizeConnection then entry.sizeConnection:Disconnect() end
     if entry.model.Parent then entry.model:Destroy() end
 end
 
@@ -150,6 +152,20 @@ local function mount(pad, source)
     mounted[pad] = entry
     entry.connection = pad.AncestryChanged:Connect(function()
         if not genuinePad(pad) then removePad(pad) end
+    end)
+    -- The native pad can move each shrink tick; an optional rigid shell
+    -- must follow or disappear, never remain as a false second pad.
+    local localPivot = pad.CFrame:ToObjectSpace(copy:GetPivot())
+    entry.positionConnection = pad:GetPropertyChangedSignal("CFrame"):Connect(function()
+        if mounted[pad] ~= entry then return end
+        if not genuinePad(pad) then
+            removePad(pad)
+        else
+            copy:PivotTo(pad.CFrame * localPivot)
+        end
+    end)
+    entry.sizeConnection = pad:GetPropertyChangedSignal("Size"):Connect(function()
+        if mounted[pad] == entry and not genuinePad(pad) then removePad(pad) end
     end)
     -- A streamed/externally removed piece cannot leave a half-finished
     -- metal shell hiding the gameplay marker; discard the broken clone.

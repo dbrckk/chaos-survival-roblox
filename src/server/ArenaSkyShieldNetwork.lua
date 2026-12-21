@@ -15,6 +15,11 @@ local VisualTheme = if visualThemeModule
     then require(visualThemeModule)
     else require("../shared/VisualTheme")
 
+local presentationModule = shared and shared:FindFirstChild("ShieldPresentation")
+local ShieldPresentation = if presentationModule
+    then require(presentationModule)
+    else require("../shared/ShieldPresentation")
+
 local Shield = {}
 Shield.Radius = 24
 Shield.Height = 24
@@ -134,6 +139,30 @@ local function visual(parent, name, size, frame, color, material, alpha)
     return p
 end
 
+-- Reserve a separate, local time row: server protection copy can still
+-- report damage saved without being overwritten by client countdowns.
+local CLOCK_TAG = "ChaosBlastShieldClock"
+local function createTimer(banner, palette)
+    local label = Instance.new("TextLabel")
+    label.Name = "TimeRemaining"
+    label.AnchorPoint = Vector2.new(0.5, 0)
+    label.Position = UDim2.new(0.5, 0, 1, -16)
+    label.Size = UDim2.fromOffset(98, 16)
+    label.BackgroundColor3 = Color3.fromRGB(15, 29, 41)
+    label.BackgroundTransparency = 0.18
+    label.BorderSizePixel = 0
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 11
+    label.TextColor3 = palette
+    label.AutoLocalize = false
+    label.Visible = false
+    label.Parent = banner
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 4)
+    corner.Parent = label
+    CollectionService:AddTag(label, CLOCK_TAG)
+end
+
 -- Four large defensive machines can create up to SIX real, temporary
 -- corridors as teammates coordinate. These are world-scaled volumetric
 -- links, not fullscreen HUD tricks. All sections are anchored and inert.
@@ -158,19 +187,19 @@ local function makeLink(folder, from, to, variant)
     for side = -1, 1, 2 do
         sections[#sections + 1] = visual(
             model, "ProtectiveGroundRail" .. side,
-            Vector3.new(0.38, 0.24, span),
-            frame * CFrame.new(side * Shield.LinkHalfWidth, 0, 0),
+            Vector3.new(0.32, 0.14, span),
+            frame * CFrame.new(side * (Shield.LinkHalfWidth - 0.19), 0, 0),
             theme.Accent, Enum.Material.Neon, 1)
         sections[#sections + 1] = visual(
             model, "ProtectiveUpperRail" .. side,
-            Vector3.new(0.22, 0.22, span),
-            frame * CFrame.new(side * Shield.LinkHalfWidth, 11, 0),
+            Vector3.new(0.20, 0.16, span * 0.32),
+            frame * CFrame.new(side * (Shield.LinkHalfWidth - 0.14), Shield.Height - 0.6, 0),
             theme.Secondary, Enum.Material.Neon, 1)
     end
     for quarter = 1, 3 do
         sections[#sections + 1] = visual(
             model, "CrossingBeacon" .. quarter,
-            Vector3.new(Shield.LinkHalfWidth * 2, 0.14, 0.36),
+            Vector3.new(Shield.LinkHalfWidth * 1.74, 0.09, 0.30),
             frame * CFrame.new(0, 0, (quarter - 2) * span * 0.25),
             theme.Detail, Enum.Material.Neon, 1)
     end
@@ -180,15 +209,15 @@ local function makeLink(folder, from, to, variant)
     local banner = Instance.new("BillboardGui")
     banner.Name = "CooperativeLinkStatus"
     banner.Adornee = marker
-    banner.Size = UDim2.fromOffset(154, 38)
+    banner.Size = UDim2.fromOffset(146, 50)
     banner.StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0)
-    banner.MaxDistance = 55
+    banner.MaxDistance = 45
     banner.AlwaysOnTop = false
     banner.Enabled = false
     banner.Parent = marker
     local label = Instance.new("TextLabel")
     label.Name = "Protection"
-    label.Size = UDim2.fromScale(1, 1)
+    label.Size = UDim2.new(1, 0, 1, -16)
     label.BackgroundColor3 = Color3.fromRGB(14, 28, 42)
     label.BackgroundTransparency = 0.18
     label.BorderSizePixel = 0
@@ -202,6 +231,7 @@ local function makeLink(folder, from, to, variant)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = label
+    createTimer(banner, Color3.fromRGB(218, 249, 255))
     model.Parent = folder
     return {from = from, to = to, model = model, sections = sections,
         banner = banner, label = label,
@@ -222,23 +252,29 @@ local function build(folder, ground, index, variant)
     model:SetAttribute("ShieldProtections", 0)
     model:SetAttribute("ShieldActivatedByBot", false)
     local base = CFrame.new(ground)
-    local structure = theme.Structure:Lerp(theme.Detail, 0.35)
-    visual(model, "Foundation", Vector3.new(8, 0.28, 8),
-        base * CFrame.new(0, 0.14, 0), structure, Enum.Material.DiamondPlate)
+    local armor = if variant == "Orbital" then Enum.Material.CeramicTiles
+        elseif variant == "Harbor" then Enum.Material.CorrodedMetal
+        else Enum.Material.Metal
+    local structure = theme.Structure:Lerp(theme.Detail, 0.42)
+    visual(model, "Foundation", Vector3.new(10, 0.34, 6.4),
+        base * CFrame.new(0, 0.17, 0), structure, Enum.Material.DiamondPlate)
+    local buses = {}
     for side = -1, 1, 2 do
-        visual(model, "LoadPier" .. side, Vector3.new(1.5, 9.3, 2.1),
-            base * CFrame.new(side * 4.0, 4.75, 0),
-            structure, Enum.Material.Metal)
-        visual(model, "EnergyBus" .. side, Vector3.new(0.5, 6, 0.7),
-            base * CFrame.new(side * 4.25, 5.0, -1.2),
-            theme.Secondary, Enum.Material.Neon, 0.30)
+        visual(model, "LoadPier" .. side, Vector3.new(1.25, 9.65, 2.35),
+            base * CFrame.new(side * 3.3, 4.95, 0)
+                * CFrame.Angles(0, 0, math.rad(side * 11)),
+            structure, armor)
+        buses[#buses + 1] = visual(model, "EnergyBus" .. side, Vector3.new(0.28, 6.5, 0.38),
+            base * CFrame.new(side * 3.3, 4.95, -1.23)
+                * CFrame.Angles(0, 0, math.rad(side * 11)),
+            theme.Secondary, Enum.Material.Neon, 0.54)
     end
     local core = visual(model, "ShieldGeneratorCore",
         Vector3.new(3.7, 3.7, 3.7), base * CFrame.new(0, 4.3, 0),
         theme.Accent, Enum.Material.Glass, 0.18)
     core.Shape = Enum.PartType.Ball
-    visual(model, "OverheadCrossbeam", Vector3.new(8.5, 1.1, 2.0),
-        base * CFrame.new(0, 9.9, 0), structure, Enum.Material.Metal)
+    visual(model, "OverheadCrossbeam", Vector3.new(6.6, 0.88, 2.45),
+        base * CFrame.new(0, 9.9, 0), structure, armor)
     visual(model, "SkylineAntenna", Vector3.new(0.42, 5.0, 0.42),
         base * CFrame.new(0, 12.85, 0),
         theme.Detail, Enum.Material.Metal)
@@ -247,33 +283,34 @@ local function build(folder, ground, index, variant)
     -- original, physical player interaction point.
     if variant == "Classic" then
         local dish = visual(model, "RadarDish", Vector3.new(0.5, 5.8, 5.8),
-            base * CFrame.new(0, 15.3, 0) * CFrame.Angles(0, 0, 0.25),
+            base * CFrame.new(0, 15.3, 0) * CFrame.Angles(0, math.rad(25), math.rad(53)),
             theme.Secondary, Enum.Material.Metal, 0.12)
         dish.Shape = Enum.PartType.Cylinder
     elseif variant == "Towers" then
-        visual(model, "FreightShuttle", Vector3.new(5.8, 2.5, 3.5),
-            base * CFrame.new(0, 15.4, 0), theme.Secondary,
-            Enum.Material.CorrodedMetal)
+        local shuttle = visual(model, "FreightShuttle", Vector3.new(3.0, 3.8, 4.7),
+            base * CFrame.new(0, 14.5, 0) * CFrame.Angles(0, math.pi / 4, 0),
+            theme.Secondary, armor)
+        shuttle.Shape = Enum.PartType.Wedge
     elseif variant == "Crossroads" then
         for side = -1, 1, 2 do
-            visual(model, "SwitchFin" .. side, Vector3.new(3.5, 2.2, 0.75),
+            visual(model, "SwitchFin" .. side, Vector3.new(3.25, 1.2, 0.58),
                 base * CFrame.new(side * 2.7, 15.2, 0)
-                    * CFrame.Angles(0, 0, math.rad(side * 25)),
+                    * CFrame.Angles(0, 0, math.rad(side * 38)),
                 theme.Secondary, Enum.Material.Metal)
         end
     elseif variant == "Orbital" then
-        local halo = visual(model, "ContainmentHalo", Vector3.new(0.5, 7.5, 7.5),
-            base * CFrame.new(0, 15.7, 0)
-                * CFrame.Angles(0, 0, math.pi * 0.5),
+        local halo = visual(model, "ContainmentHalo", Vector3.new(0.35, 7.2, 7.2),
+            base * CFrame.new(0, 14.9, 0)
+                * CFrame.Angles(math.rad(18), math.rad(24), math.rad(67)),
             theme.Secondary, Enum.Material.CeramicTiles, 0.2)
         halo.Shape = Enum.PartType.Cylinder
     elseif variant == "Harbor" then
-        visual(model, "FreightCrane", Vector3.new(8.3, 0.9, 2.1),
-            base * CFrame.new(1.2, 15.3, 0),
+        visual(model, "FreightCrane", Vector3.new(8.1, 0.72, 1.45),
+            base * CFrame.new(1.2, 15.1, 0) * CFrame.Angles(0, 0, math.rad(9)),
             theme.Secondary, Enum.Material.CorrodedMetal)
-        visual(model, "SuspendedLoad", Vector3.new(2.2, 2.4, 2.4),
-            base * CFrame.new(4.0, 12.6, 0),
-            theme.Detail, Enum.Material.WoodPlanks)
+        visual(model, "SuspensionCable", Vector3.new(0.32, 3.0, 0.32),
+            base * CFrame.new(4.5, 14.15, 0),
+            theme.Detail, Enum.Material.Metal)
     end
 
     -- The translucent protective volume is genuinely large, but doesn't
@@ -298,15 +335,17 @@ local function build(folder, ground, index, variant)
     -- Eight thin perimeter edges instead of a floor-covering warning disc.
     -- Shield effects never obscure real meteor impact circles.
     local boundary = {}
+    local length, width = 13.2, 0.32
+    local perimeter = ShieldPresentation.perimeterInset(Shield.Radius, length, width, 0.04)
     for sector = 1, 8 do
         local angle = (sector - 1) * math.pi * 0.25
-        local x = math.cos(angle) * Shield.Radius
-        local z = math.sin(angle) * Shield.Radius
+        local x = math.cos(angle) * perimeter
+        local z = math.sin(angle) * perimeter
         local tangent = Vector3.new(-math.sin(angle), 0, math.cos(angle))
         local point = ground + Vector3.new(x, 0.25, z)
         boundary[#boundary + 1] = visual(
             model, "ShieldPerimeter" .. sector,
-            Vector3.new(0.34, 0.32, 17.5),
+            Vector3.new(width, 0.11, length),
             CFrame.lookAt(point, point + tangent),
             theme.Accent:Lerp(theme.Secondary, 0.28),
             Enum.Material.Neon, 1
@@ -326,14 +365,14 @@ local function build(folder, ground, index, variant)
     local tag = Instance.new("BillboardGui")
     tag.Name = "EmergencyShieldLabel"
     tag.Adornee = core
-    tag.Size = UDim2.fromOffset(154, 40)
+    tag.Size = UDim2.fromOffset(146, 52)
     tag.StudsOffsetWorldSpace = Vector3.new(0, 3.4, 0)
-    tag.MaxDistance = 55
+    tag.MaxDistance = 45
     tag.AlwaysOnTop = false
     tag.Parent = core
     local label = Instance.new("TextLabel")
     label.Name = "State"
-    label.Size = UDim2.fromScale(1, 1)
+    label.Size = UDim2.new(1, 0, 1, -16)
     label.BackgroundColor3 = Color3.fromRGB(15, 29, 41)
     label.BackgroundTransparency = 0.22
     label.BorderSizePixel = 0
@@ -347,10 +386,11 @@ local function build(folder, ground, index, variant)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = label
+    createTimer(tag, Color3.fromRGB(218, 249, 255))
     model.Parent = folder
     return {
         index = index, model = model, core = core, dome = dome, ring = ring,
-        boundary = boundary, prompt = prompt, label = label, center = ground,
+        boundary = boundary, buses = buses, prompt = prompt, label = label, center = ground,
         activeUntil = 0, readyAt = 0, generation = 0,
         theme = theme, groundY = ground.Y,
         floorValid = true, guard = false,
@@ -549,13 +589,14 @@ function Shield.activate(entry, actor, fromBot)
     entry.label.TextColor3 = entry.theme.Secondary
     entry.dome.Transparency = 1
     entry.ring.Transparency = 1
+    entry.ring.Size = Vector3.new(0.2, 8, 8)
     for _, segment in ipairs(entry.boundary) do
-        segment.Transparency = 0.22
+        segment.Transparency = 0.31
     end
     if entry.domeTween then entry.domeTween:Cancel() end
     if entry.crownTween then entry.crownTween:Cancel() end
     entry.domeTween = TweenService:Create(entry.dome, TweenInfo.new(0.30),
-        {Transparency = 0.91})
+        {Transparency = 0.975})
     entry.crownTween = TweenService:Create(entry.ring, TweenInfo.new(0.30),
         {Transparency = 0.54})
     entry.domeTween:Play()
@@ -609,6 +650,18 @@ function Shield.activateBot(model, now, preferred)
     return false
 end
 
+-- Reuse the two inset conduits. State transitions only, never a pulse or
+-- another light source competing with the disaster on low-quality clients.
+local function setPhase(entry, phase)
+    if entry.phase == phase then return end
+    entry.phase = phase
+    local alpha = if phase == "Protected" then 0.16
+        elseif phase == "Ready" then 0.54
+        elseif phase == "Recharging" then 0.85 else 1
+    for _, bus in ipairs(entry.buses) do bus.Transparency = alpha end
+    entry.model:SetAttribute("ShieldPhase", phase)
+end
+
 function Shield.start(ctx)
     if not Shield.enabled(ctx) or not ctx.Active() then return nil end
     local generated = workspace:FindFirstChild("GeneratedMap")
@@ -648,7 +701,7 @@ function Shield.start(ctx)
             entry.generation += 1
             entry.prompt.Enabled = false
             if entry.model.Parent then
-                entry.model:SetAttribute("ShieldPhase", "Offline")
+                setPhase(entry, "Offline")
             end
         end
     end
@@ -689,17 +742,16 @@ function Shield.start(ctx)
                     segment.Transparency = 1
                 end
                 entry.prompt.Enabled = false
-                entry.model:SetAttribute("ShieldPhase", "Offline")
+                setPhase(entry, "Offline")
             elseif now < entry.activeUntil then
                 entry.prompt.Enabled = false
-                entry.model:SetAttribute("ShieldPhase", "Protected")
+                setPhase(entry, "Protected")
             elseif now < entry.readyAt then
                 entry.prompt.Enabled = false
-                entry.model:SetAttribute("ShieldPhase", "Recharging")
+                setPhase(entry, "Recharging")
             else
                 entry.prompt.Enabled = ctx.Active()
-                entry.model:SetAttribute("ShieldPhase",
-                    ctx.Active() and "Ready" or "Offline")
+                setPhase(entry, ctx.Active() and "Ready" or "Offline")
             end
             -- Re-evaluate every living corridor immediately whenever a
             -- generator changes phase or a shrinking floor moves away.
@@ -764,7 +816,7 @@ function Shield.start(ctx)
                             link.label.Text = "TEAM LINK ACTIVE\nLESS BLAST DAMAGE"
                             for _, section in ipairs(link.sections) do
                                 section.Transparency = section.Name:find("Upper")
-                                    and 0.52 or 0.18
+                                    and 0.74 or 0.34
                             end
                         end
                         if math.abs(link.deadline - deadline) > 0.01 then

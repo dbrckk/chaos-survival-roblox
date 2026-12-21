@@ -13,6 +13,7 @@ local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Round
 local visuals = {}
 local overdriveActive = false
 local roundActive = false
+local lastLinkDeadline = 0
 
 -- Only server-awarded, personal movement charges that are SPENT on
 -- these real pads (Classic/Harbor) change their local appearance.
@@ -28,9 +29,18 @@ local function masteryState(pad)
     if variant == "Classic"
         and player:GetAttribute("RoundGridCircuitBoostReady") == true
     then return "CIRCUIT", "GRID" end
-    if variant == "Harbor"
-        and player:GetAttribute("RoundHarborTransferReady") == true
-    then return "SQUALL", "READY" end
+    if variant == "Harbor" then
+        local origin = tonumber(player:GetAttribute("RoundHarborTransferPad")) or 0
+        local index = pad:GetAttribute("ArenaMobilityPadIndex")
+        if origin >= 1 and origin <= 4 and type(index) == "number"
+            and index ~= origin then
+            if player:GetAttribute("RoundHarborTransferReady") == true
+                and not overdriveActive then return "SQUALL", "READY" end
+            if player:GetAttribute("RoundHarborTransferStep") == 1
+                and (tonumber(player:GetAttribute("RoundHarborTransferDeadline")) or 0)
+                    > workspace:GetServerTimeNow() then return "LINK", "NEXT" end
+        end
+    end
     return nil
 end
 
@@ -50,7 +60,7 @@ local function topPlate(pad)
     local variant = arena and arena:GetAttribute("VariantId") or "Classic"
     local word = ({
         Classic = french and "ÉVASION" or "ESCAPE",
-        Towers = french and "ASCENSION" or "UPDRAFT",
+        Towers = french and "PALIER 1" or "LANDING 1",
         Crossroads = french and "VOIE" or "LANE",
         Orbital = french and "ORBITE" or "ORBIT",
         Harbor = french and "TRANSFERT" or "TRANSFER",
@@ -137,6 +147,9 @@ local function topPlate(pad)
 end
 
 local function refreshRates()
+    local deadline = tonumber(player:GetAttribute("RoundHarborTransferDeadline")) or 0
+    lastLinkDeadline = roundActive and deadline > workspace:GetServerTimeNow()
+        and deadline or 0
     local tier = profile()
     currentRate = 6 * tier.ParticleScale * (overdriveActive and 1.75 or 1)
     if tier.Name == "Low" then
@@ -160,7 +173,8 @@ local function refreshRates()
             end
         else
             local chargeKind = masteryState(pad)
-            local mastered = chargeKind ~= nil
+            local linking = chargeKind == "LINK"
+            local mastered = chargeKind ~= nil and not linking
             local personalColor = Color3.fromRGB(255, 227, 145)
             -- A private, subtle cyan-gold edge makes the charged *real*
             -- pads stand out. Overdrive and hazard orange always win.
@@ -182,9 +196,11 @@ local function refreshRates()
                 state.surfaceBar.BackgroundColor3 =
                     mastered and not overdriveActive and personalColor or tint
                 if state.surfaceCharge then
-                    state.surfaceCharge.Visible = mastered
-                    state.surfaceCharge.Text = mastered and (
-                        french and "BONUS PRÊT" or "BONUS READY") or ""
+                    state.surfaceCharge.Visible = mastered or linking
+                    state.surfaceCharge.Text = linking and (
+                        french and "2e DALLE" or "SECOND PAD")
+                        or (mastered and (french and "BONUS PRÊT"
+                            or "BONUS READY") or "")
                 end
                 if state.surfaceLabel then
                     state.surfaceLabel.TextColor3 = mastered
@@ -443,6 +459,7 @@ player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(refreshRates)
 for _, attribute in ipairs({
     "RoundParticipant", "RoundEliminated",
     "RoundGridCircuitBoostReady", "RoundHarborTransferReady",
+    "RoundHarborTransferPad", "RoundHarborTransferStep", "RoundHarborTransferDeadline",
 }) do
     player:GetAttributeChangedSignal(attribute):Connect(refreshRates)
 end
@@ -490,7 +507,8 @@ stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
     local nextRound = state.phase == "round"
     local nextOverdrive = nextRound and state.overdrive == true
-    if nextOverdrive ~= overdriveActive or nextRound ~= roundActive then
+    if nextOverdrive ~= overdriveActive or nextRound ~= roundActive
+        or (lastLinkDeadline > 0 and workspace:GetServerTimeNow() >= lastLinkDeadline) then
         roundActive = nextRound
         overdriveActive = nextOverdrive
         refreshRates()

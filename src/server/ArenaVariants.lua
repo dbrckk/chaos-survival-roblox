@@ -114,7 +114,9 @@ ArenaVariants.Definitions = {
                 -- bridge underpasses and the terminal deck's footprint.
                 table.insert(result, {
                     offset = Vector3.new(x * 16, 8, z * 16),
-                    size = Vector3.new(9, 2, 9),
+                    -- Keep a positive gap from the entry even at 45%
+                    -- arena size, but ease the diagonal transfer above it.
+                    size = Vector3.new(10, 2, 10),
                     RouteTier = 2,
                 })
             end
@@ -246,12 +248,12 @@ ArenaVariants.Definitions = {
             {offset=Vector3.new(25,13,12),size=Vector3.new(10,2,10),RouteTier=3},
             {offset=Vector3.new(-12,13,25),size=Vector3.new(10,2,10),RouteTier=3},
 
-            -- Finish each branch with a true three-stud horizontal jump
-            -- and four-stud vertical rise, not an unlandable roof.
-            {offset=Vector3.new(-12,17,-12),size=Vector3.new(10,2,10),RouteTier=4},
-            {offset=Vector3.new(12,17,-12),size=Vector3.new(10,2,10),RouteTier=4},
-            {offset=Vector3.new(12,17,12),size=Vector3.new(10,2,10),RouteTier=4},
-            {offset=Vector3.new(-12,17,12),size=Vector3.new(10,2,10),RouteTier=4},
+            -- Retain the four-stud ascent, but offer a wider landing
+            -- and trim the final horizontal gap to 2.5 studs.
+            {offset=Vector3.new(-12,17,-12),size=Vector3.new(11,2,11),RouteTier=4},
+            {offset=Vector3.new(12,17,-12),size=Vector3.new(11,2,11),RouteTier=4},
+            {offset=Vector3.new(12,17,12),size=Vector3.new(11,2,11),RouteTier=4},
+            {offset=Vector3.new(-12,17,12),size=Vector3.new(11,2,11),RouteTier=4},
         },
     },
 }

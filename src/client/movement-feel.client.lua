@@ -8,6 +8,7 @@ local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresen
 local SpectatorTargetRules = require(ReplicatedStorage.Shared.SpectatorTargetRules)
 local CameraFeelBus = require(script.Parent.CameraFeelBus)
 local LocomotionDynamics = require(ReplicatedStorage.Shared.LocomotionDynamics)
+local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local CharacterReactionRules = require(ReplicatedStorage.Shared.CharacterReactionRules)
 local JumpLandingPreviewKit = require(script.Parent.JumpLandingPreviewKit)
 
@@ -42,7 +43,9 @@ local lastHorizontalSpeed = 0
 local accelerationKick = 0
 local speedFovOffset = 0
 local speedSurgeActive = false
+local speedSurgeTempo = false
 local lowGravityActive = false
+local currentArenaId = nil
 local tornadoModel = nil
 local presentationKick = 0
 local presentationKickTarget = 0
@@ -422,7 +425,9 @@ stateEvent.OnClientEvent:Connect(function(state)
         presentationKickTarget = math.max(presentationKickTarget, kick)
     end
     speedSurgeActive = surge
+    speedSurgeTempo = surge and (state.speedTempoPhase == "Surge" or state.speedTempoPhase == "Recover")
     lowGravityActive = lowGravity
+    currentArenaId = type(state.arenaId) == "string" and state.arenaId or nil
     previousPhase = phase
     lastFinalRush = finalRush
     lastOverdrive = overdrive
@@ -473,7 +478,7 @@ RunService:BindToRenderStep(
 
         -- One existing render owner performs a bounded 10Hz collision
         -- sample while descending. All other frames only check state.
-        landingPreview.update(previousPhase, root, humanoid)
+        landingPreview.update(previousPhase, root, humanoid, lowGravityActive, currentArenaId)
         local nowSample = os.clock()
         local verticalSpeed = root.AssemblyLinearVelocity.Y
         local inFreefall = humanoid:GetState() == Enum.HumanoidStateType.Freefall
@@ -516,8 +521,19 @@ RunService:BindToRenderStep(
             rawAcceleration / 420, -0.030, 0.030
         ) * precisionFactor
         local reducedMotion = player:GetAttribute("ReduceMotion") == true
+        local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+        local direction = humanoid.MoveDirection
+        local moving = direction.Magnitude > 0.08 and speed > 3
+        local heading = speed > 1 and direction:Dot(horizontalVelocity) / speed or 0
         local speedExcess = math.max(0, speed - 16)
-        local surgeFovBonus = speedSurgeActive and math.clamp(speedExcess * 0.16 + 0.8, 0, 2.2) or 0
+        local surgeBonus = speedSurgeActive and LocomotionDynamics.footworkEligible(
+            previousPhase, player:GetAttribute("RoundParticipant"),
+            player:GetAttribute("RoundEliminated"), humanoid.Health
+        ) and SpeedSurgeFeedback.appliedBonus(humanoid:GetAttribute("SpeedSurgeProfile"),
+            lastRoundNumber, humanoid.WalkSpeed, speedSurgeTempo) or 0
+        local surgeDrive = SpeedSurgeFeedback.drive(surgeBonus, speed, heading, grounded,
+            moving, reducedMotion)
+        local surgeFovBonus = 1.25 * surgeDrive
         local targetFovOffset = reducedMotion and 0
             or math.clamp(speedExcess * 0.12 + surgeFovBonus, 0, 4.2)
                 * precisionFactor
@@ -541,8 +557,6 @@ RunService:BindToRenderStep(
         ) * precisionFactor
         lean = exponential(lean, targetLean, 8.5, dt)
 
-        local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
-        local moving = humanoid.MoveDirection.Magnitude > 0.08 and speed > 3
         local targetBob = grounded and moving and math.min(1, speed / 18) or 0
         bob = exponential(bob, targetBob, moving and 7 or 11, dt)
 
@@ -558,10 +572,8 @@ RunService:BindToRenderStep(
         )
         shakeClock += dt * (18 + impactKick * 10)
 
-        local surgeWave = speedSurgeActive and math.sin(shakeClock * 0.92) * 0.006 * math.clamp(speed / 24, 0, 1) or 0
-        local lowGravityDrift = lowGravityActive and not grounded
-            and math.sin(shakeClock * 0.28) * 0.010 * precisionFactor
-            or 0
+        -- Lunar suspension already comes from the actual jump. Keep the
+        -- contact bracket readable without adding an artificial camera bob.
         local tornadoRoll = 0
         local tornadoLift = 0
         if tornadoModel and tornadoModel.Parent then
@@ -579,15 +591,15 @@ RunService:BindToRenderStep(
             end
         end
 
-        local walkWave = math.sin(shakeClock * 0.62) * 0.010 * bob + surgeWave
-        local walkLift = math.abs(math.cos(shakeClock * 0.62)) * 0.015 * bob + lowGravityDrift + tornadoLift
+        local walkWave = math.sin(shakeClock * 0.62) * 0.010 * bob
+        local walkLift = math.abs(math.cos(shakeClock * 0.62)) * 0.015 * bob + tornadoLift
 
         local pitch =
             (landingKick * 0.026)
             - (mechanicKick * 0.018)
             - (presentationKick * 0.010)
             - accelerationKick
-            - (speedSurgeActive and math.clamp(speedExcess / 520, 0, 0.010) or 0)
+            - surgeDrive * 0.006
             + (math.sin(shakeClock * 1.91) * impactKick * 0.018)
         local roll =
             lean

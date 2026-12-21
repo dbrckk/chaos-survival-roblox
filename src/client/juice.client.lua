@@ -11,6 +11,7 @@ local Stats = game:GetService("Stats")
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLightingReadabilityRules)
+local ArenaRoundArtRules = require(ReplicatedStorage.Shared.ArenaRoundArtRules)
 local VisualBudgetRules = require(ReplicatedStorage.Shared.VisualBudgetRules)
 local PerformancePulseRules = require(ReplicatedStorage.Shared.PerformancePulseRules)
 local FramePacingRules = require(ReplicatedStorage.Shared.FramePacingRules)
@@ -244,7 +245,7 @@ Instance.new("UICorner", streak).CornerRadius = UDim.new(1, 0)
 
 local bannerTweens = {}
 local lastPhase = nil
-local lastRoundTitle = nil
+local lastMoodRound = nil
 local pulseClock = 0
 local roundDanger = false
 local activeAccent = Color3.fromRGB(115, 15, 160)
@@ -483,7 +484,7 @@ end)
 -- Never infer the PBR finish from a player-controlled field. Read only
 -- the currently generated server arena; a missing/streamed map retains
 -- the previous neutral material curve in shared lighting rules.
-local function activeRoundArenaVariant()
+local function activeRoundArenaVariant(expectedVariant)
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
     if not generated or generated.Parent ~= workspace
@@ -491,7 +492,9 @@ local function activeRoundArenaVariant()
         or arena.Name ~= "Arena" or arena.Parent ~= generated then
         return nil
     end
-    return arena:GetAttribute("VariantId")
+    local replicated = arena:GetAttribute("VariantId")
+    if type(expectedVariant) == "string" and expectedVariant ~= replicated then return nil end
+    return replicated
 end
 
 local function setMood(state)
@@ -500,37 +503,35 @@ local function setMood(state)
     local ids = state.disasterIds or {}
     local primaryId = ids[1]
 
-    if phase == "round" or phase == "ready" then
+    local variant = activeRoundArenaVariant(state.arenaId)
+    local ownsRoundLook = phase == "round" or phase == "ready"
+    local profile = ownsRoundLook and DisasterVisuals.combine(ids) or nil
+    local darknessMode = ArenaLightingReadabilityRules.hasDarkness(ids)
+    local grade = ArenaRoundArtRules.grade(
+        variant, profile, vfxTier.Name, doubleChaos,
+        player:GetAttribute("ReduceMotion") == true, darknessMode, phase
+    )
+    if ownsRoundLook then
         clouds.Enabled = vfxTier.Name ~= "Low"
+        local cover, density, cloudColor
         if primaryId == "Tornado" then
-            clouds.Cover = 0.72
-            clouds.Density = 0.58
-            clouds.Color = Color3.fromRGB(145, 175, 185)
+            cover, density, cloudColor = 0.72, 0.58, Color3.fromRGB(145, 175, 185)
         elseif primaryId == "Darkness" then
-            clouds.Cover = 0.82
-            clouds.Density = 0.66
-            clouds.Color = Color3.fromRGB(78, 88, 118)
+            cover, density, cloudColor = 0.82, 0.66, Color3.fromRGB(78, 88, 118)
         elseif primaryId == "RisingLava" then
-            clouds.Cover = 0.42
-            clouds.Density = 0.38
-            clouds.Color = Color3.fromRGB(225, 165, 125)
+            cover, density, cloudColor = 0.42, 0.38, Color3.fromRGB(225, 165, 125)
         elseif primaryId == "Freeze" then
-            clouds.Cover = 0.50
-            clouds.Density = 0.42
-            clouds.Color = Color3.fromRGB(190, 220, 238)
+            cover, density, cloudColor = 0.50, 0.42, Color3.fromRGB(190, 220, 238)
         elseif primaryId == "Meteors" or primaryId == "Bombs" then
-            clouds.Cover = 0.46
-            clouds.Density = 0.44
-            clouds.Color = Color3.fromRGB(195, 150, 140)
+            cover, density, cloudColor = 0.46, 0.44, Color3.fromRGB(195, 150, 140)
         elseif doubleChaos then
-            clouds.Cover = 0.58
-            clouds.Density = 0.50
-            clouds.Color = Color3.fromRGB(165, 145, 205)
+            cover, density, cloudColor = 0.58, 0.50, Color3.fromRGB(165, 145, 205)
         else
-            clouds.Cover = 0.32
-            clouds.Density = 0.34
-            clouds.Color = Color3.fromRGB(205, 215, 235)
+            cover, density, cloudColor = 0.32, 0.34, Color3.fromRGB(205, 215, 235)
         end
+        cover, density, cloudColor = ArenaRoundArtRules.cloudWeather(
+            grade, cover, density, cloudColor, primaryId == "Tornado")
+        clouds.Cover, clouds.Density, clouds.Color = cover, density, cloudColor
     end
 
     -- The disaster controller OWNS exposure/diffuse/specular during
@@ -540,8 +541,7 @@ local function setMood(state)
     -- its negative hazard ColorCorrection brightness is NOT modified.
     local exposure, diffuse, specular, darkness =
         ArenaLightingReadabilityRules.disasterLighting(
-            phase, vfxTier.Name, doubleChaos, ids,
-            activeRoundArenaVariant())
+            phase, vfxTier.Name, doubleChaos, ids, variant)
     if exposure then
         if Lighting.ExposureCompensation ~= exposure then
             Lighting.ExposureCompensation = exposure
@@ -565,21 +565,20 @@ local function setMood(state)
         end
     end
 
-    if phase == "round" or phase == "ready" then
+    if ownsRoundLook then
         rays.Enabled = phase == "ready" and vfxTier.RaysEnabled
         rays.Intensity = phase == "ready" and (0.018 * vfxTier.Scale) or 0
         rays.Spread = 0.78
 
         bloom.Enabled = true
-        bloom.Size = 22
-        bloom.Threshold = phase == "round" and 1.22 or 1.26
+        bloom.Size = grade and grade.BloomSize or 22
+        bloom.Threshold = grade and grade.Threshold or (phase == "round" and 1.22 or 1.26)
 
         atmosphere.Glare = 0
         atmosphere.Offset = 0.08
 
         roundDanger = phase == "round" and (tonumber(state.seconds) or 99) <= 5
 
-        local profile = DisasterVisuals.combine(ids)
         local primaryProfile = ids[1] and DisasterVisuals.get(ids[1])
         local secondaryProfile = ids[2] and DisasterVisuals.get(ids[2])
 
@@ -587,10 +586,10 @@ local function setMood(state)
             activeAccent = profile.Accent
             secondaryAccent = secondaryProfile and secondaryProfile.Accent or nil
             activeDoubleChaos = doubleChaos
-            atmosphere.Density = profile.Density
-            atmosphere.Haze = profile.Haze
-            atmosphere.Color = profile.Atmosphere
-            bloom.Intensity = profile.Bloom * vfxTier.Scale
+            atmosphere.Density = grade and grade.Density or profile.Density
+            atmosphere.Haze = grade and grade.Haze or profile.Haze
+            atmosphere.Color = grade and grade.Atmosphere or profile.Atmosphere
+            bloom.Intensity = grade and grade.Bloom or profile.Bloom * vfxTier.Scale
             local roundParticipant = player:GetAttribute("RoundParticipant") == true
             local roundEliminated = player:GetAttribute("RoundEliminated") == true
             local targetBrightness = (roundParticipant and not roundEliminated)
@@ -607,9 +606,9 @@ local function setMood(state)
                     and -0.14 or -0.08
             end
             setHazardBrightness(targetBrightness, blackoutWindow)
-            color.Contrast = profile.Contrast
-            color.Saturation = profile.Saturation
-            color.TintColor = profile.Tint
+            color.Contrast = grade and grade.Contrast or profile.Contrast
+            color.Saturation = grade and grade.Saturation or profile.Saturation
+            color.TintColor = grade and grade.Tint or profile.Tint
             vignette.BackgroundColor3 = profile.Accent
             local targetFov = profile.Fov
             if phase == "ready" then
@@ -659,7 +658,8 @@ local function setMood(state)
             end
         end
 
-        if phase ~= lastPhase or state.title ~= lastRoundTitle then
+        if phase ~= lastPhase or (state.roundNumber ~= nil
+            and state.roundNumber ~= lastMoodRound) then
             local localizedTitle = CoreLocalization.hazardTitle(
                 localeId,
                 state.disasterIds,
@@ -680,7 +680,7 @@ local function setMood(state)
                     or (profile and profile.Accent or UITheme.Colors.Blue),
                 phase == "ready" and 1.15 or 1.6
             )
-            lastRoundTitle = state.title
+            lastMoodRound = state.roundNumber
         end
     elseif phase == "result" then
         setHazardBrightness(0, false)
@@ -710,9 +710,13 @@ end
 
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refreshParticipantMood)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refreshParticipantMood)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshParticipantMood)
 
 stateEvent.OnClientEvent:Connect(function(state)
     if type(state) ~= "table" then return end
+    local previousNumber = currentState and tonumber(currentState.roundNumber)
+    local incomingNumber = tonumber(state.roundNumber)
+    if previousNumber and incomingNumber and incomingNumber < previousNumber then return end
     if not currentState or currentState.phase ~= state.phase
         or (currentState.roundNumber ~= nil
             and state.roundNumber ~= nil
@@ -1328,9 +1332,13 @@ local function bindDamageFeedback(character)
 
             damageHitSerial += 1
             local hitSerial = damageHitSerial
-            if criticalHit and vfxTier.Name ~= "Low" then
+            if criticalHit and vfxTier.Name ~= "Low"
+                and player:GetAttribute("ReduceMotion") ~= true and currentState
+                and not ArenaLightingReadabilityRules.hasDarkness(currentState.disasterIds) then
+                -- A brief impact accent stays below the explosion glare
+                -- ceiling. The full-screen health feedback is separate.
                 bloom.Intensity = math.min(
-                    1.15, bloom.Intensity + 0.22 * vfxTier.Scale
+                    0.46, bloom.Intensity + 0.07 * vfxTier.Scale
                 )
                 task.delay(0.10, function()
                     if hitSerial ~= damageHitSerial

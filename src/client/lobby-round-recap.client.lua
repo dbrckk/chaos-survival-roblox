@@ -292,10 +292,8 @@ local function refresh()
         title.Text = ResultPresentation.lobbyReplayCue(feedback, localeId)
             or CoreLocalization.text(localeId, "LAST_CHAOS")
 
-        accent.BackgroundColor3 = UITheme.disasterAccent(
-            ids[1],
-            UITheme.Colors.Cyan
-        )
+        local recapHazard = feedback and ResultPresentation.visualHazardOrder(feedback) or ids[1]
+        accent.BackgroundColor3 = UITheme.disasterAccent(recapHazard, UITheme.Colors.Cyan)
         meta.TextColor3 = accent.BackgroundColor3
         if nextStep then
             -- The server selects the arena independently. Only offer a
@@ -313,7 +311,7 @@ local function refresh()
             nextStep.Text = CoreLocalization.text(localeId, action, intermissionSeconds or 0)
         end
 
-        renderGlyph(glyphCanvas, ids[1], accent.BackgroundColor3)
+        renderGlyph(glyphCanvas, recapHazard, accent.BackgroundColor3)
         local ratio = contestants > 0 and math.clamp(survivors / contestants, 0, 1) or 0
         if survivorFill then
             survivorFill.Size = UDim2.fromScale(ratio, 1)
@@ -363,7 +361,8 @@ stateEvent.OnClientEvent:Connect(function(state)
             roundNumber = incomingRound,
             personalFeedback = ResultPresentation.fallbackFeedback(
                 state, player.UserId,
-                player:GetAttribute("RoundParticipant") == true
+                player:GetAttribute("RoundParticipant") == true,
+                player:GetAttribute("RoundEliminationHint")
             ),
         }
     end
@@ -392,8 +391,23 @@ feedbackEvent.OnClientEvent:Connect(function(feedback)
         return
     end
     personalReceiptRound = number
-    personalReceipt = feedback
+    personalReceipt = ResultPresentation.withEliminationStamp(
+        feedback, player:GetAttribute("RoundEliminationHint"))
     if latestRecap and number == latestRecap.roundNumber then
+        refresh()
+    end
+end)
+
+player:GetAttributeChangedSignal("RoundEliminationHint"):Connect(function()
+    if not latestRecap then return end
+    local stamp = player:GetAttribute("RoundEliminationHint")
+    local previous = latestRecap.personalFeedback
+    latestRecap.personalFeedback = ResultPresentation.withEliminationStamp(previous, stamp)
+    if personalReceiptRound == latestRecap.roundNumber then
+        local previousReceipt = personalReceipt
+        personalReceipt = ResultPresentation.withEliminationStamp(previousReceipt, stamp)
+        if previousReceipt ~= personalReceipt then refresh() end
+    elseif previous ~= latestRecap.personalFeedback then
         refresh()
     end
 end)

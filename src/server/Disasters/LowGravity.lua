@@ -143,6 +143,7 @@ function D.start(ctx)
 
     task.spawn(function()
         local lastPullStage = nil
+        local tideGoal = nil
         while ctx.Active() do
             if tidesEnabled then
                 local stage, remaining
@@ -150,6 +151,10 @@ function D.start(ctx)
                     os.clock() - startedAt, true
                 )
                 ctx.GravityTideStage = stage
+                -- Presentation-only; the current VectorForce remains the
+                -- actual gravity. The goal bounds a near-term preview.
+                tideGoal = stage == "PullRising" and D.PullGravity
+                    or (stage == "FloatReturning" and D.FloatGravity or nil)
                 if beacon and beacon.Parent then
                     local pullStage = stage == "Pull" or stage == "PullRising"
                     if pullStage ~= lastPullStage then
@@ -170,6 +175,9 @@ function D.start(ctx)
                     and force.Parent
                     and (not ctx.IsContestantActive or ctx.IsContestantActive(player))
                 then
+                    if force:GetAttribute("MoonGravityTideGoal") ~= tideGoal then
+                        force:SetAttribute("MoonGravityTideGoal", tideGoal)
+                    end
                     force.Force = Vector3.new(
                         0,
                         D.compensationForce(root.AssemblyMass, workspace.Gravity, targetGravity),

@@ -48,10 +48,14 @@ function TornadoSpiralRules.segment(center, index, count, elapsed, reducedMotion
     local perArm = count / 2
     local arm = (index - 1) % 2
     local step = math.floor((index - 1) / 2)
+    -- Keep every strip on the outside of the funnel. With only 2–3
+    -- strips per arm, the full high-tier sweep made chords run through
+    -- the core (or wrap backwards) instead of outlining wind flow.
+    local sweep = math.min(math.pi * 3.8, perArm * 1.28)
     local function point(fraction)
         local y = 1.6 + fraction * 14.6
         local radius = 3.5 + fraction * 6.3
-        local phase = fraction * math.pi * 3.8 + 0.37
+        local phase = fraction * sweep + 0.37
             + arm * math.pi + time * (arm == 0 and 1.55 or 1.35)
         return center + Vector3.new(
             math.cos(phase) * radius,
@@ -60,8 +64,8 @@ function TornadoSpiralRules.segment(center, index, count, elapsed, reducedMotion
         )
     end
 
-    local t0 = step / perArm
-    local t1 = (step + 1) / perArm
+    local t0 = (step + 0.08) / perArm
+    local t1 = (step + 0.92) / perArm
     local startPosition = point(t0)
     local endPosition = point(t1)
     local midpoint = (startPosition + endPosition) * 0.5

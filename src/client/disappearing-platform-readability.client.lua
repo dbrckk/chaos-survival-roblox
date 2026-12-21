@@ -14,7 +14,6 @@ folder.Name = "DisappearingPlatformReadabilityLocal"
 folder.Parent = workspace
 
 local tracked = {}
-local clock = 0
 local lastCollapseWarningCueAt = -math.huge
 
 local function profile()
@@ -75,99 +74,58 @@ local function ensureState(part)
         east = east,
         crossA = crossA,
         crossB = crossB,
-        phase = nil,
-        goneAt = nil,
     }
     tracked[part] = state
     return state
 end
 
-local function layout(part, state, phase, now)
-    local tier = profile()
-    local low = tier.Name == "Low"
-    local halfX = part.Size.X * 0.5
-    local halfZ = part.Size.Z * 0.5
-    local thickness = low and 0.12 or 0.16
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local pulse = reduced and 0.5
-        or (math.sin(now * (phase == "Gone" and 4.2 or 7.2)) + 1) * 0.5
-    local baseAlpha = phase == "Gone" and 0.62 or (low and 0.48 or 0.28)
-    local alpha = math.clamp(baseAlpha + pulse * (phase == "Gone" and 0.18 or 0.24), 0, 0.9)
-    if phase == "Gone" then
-        -- Collision has already been removed by the server. Keep a brief
-        -- receding outline to communicate the *loss* of the deck, then
-        -- reveal empty air. A permanent amber rectangle on a nonexistent
-        -- platform looked like another safe ledge.
-        local age = math.max(0, os.clock() - (state.goneAt or os.clock()))
-        local fade = math.clamp(age / 0.42, 0, 1)
-        alpha = alpha + (1 - alpha) * fade
-    end
+local function place(piece, size, cf, alpha)
+    if piece.Size ~= size then piece.Size = size end
+    if piece.CFrame ~= cf then piece.CFrame = cf end
+    if piece.Transparency ~= alpha then piece.Transparency = alpha end
+end
 
-    state.north.Size = Vector3.new(part.Size.X + 0.35, 0.06, thickness)
-    state.south.Size = state.north.Size
-    state.west.Size = Vector3.new(thickness, 0.06, part.Size.Z + 0.35)
-    state.east.Size = state.west.Size
-
-    -- Warning contour must clear the opaque server-authored deck panel.
-    -- At +0.08 its six thin bars were mostly inside the top panel and
-    -- barely visible even while the platform itself was flashing amber.
-    local topFrame = part.CFrame * CFrame.new(
+local function layout(part, state, now, low, reduced)
+    local thickness = low and 0.19 or 0.23
+    local remaining = PlatformVisualRules.remaining(now,
+        part:GetAttribute("CollapseWarningStartedAt"),
+        part:GetAttribute("CollapseWarningEndsAt"))
+    local x, z, progress, bridge, alongX, diagonal, angle =
+        PlatformVisualRules.layout(part.Size.X, part.Size.Z, remaining, reduced, thickness)
+    local top = part.CFrame * CFrame.new(
         0, PlatformFinishKit.surfacePaintOffset(part, 0.06), 0
     )
-    state.north.CFrame = topFrame * CFrame.new(0, 0, -halfZ)
-    state.south.CFrame = topFrame * CFrame.new(0, 0, halfZ)
-    state.west.CFrame = topFrame * CFrame.new(-halfX, 0, 0)
-    state.east.CFrame = topFrame * CFrame.new(halfX, 0, 0)
-
-    for _, edge in ipairs({state.north, state.south, state.west, state.east}) do
-        edge.Transparency = alpha
-    end
-
-    if part:GetAttribute("ChaosSkybridge") == true then
-        -- A 49x4.5 Skybridge cannot use the square-platform diagonal X:
-        -- that would draw floating warning bars far beyond the walkable deck.
-        -- Two transverse warning stripes remain entirely on the actual span.
-        local alongX = part.Size.X >= part.Size.Z
-        local length = math.max(part.Size.X, part.Size.Z)
-        local width = math.min(part.Size.X, part.Size.Z)
-        local stripeOffset = math.min(5, length * 0.18)
-        local stripe = alongX
-            and Vector3.new(0.22, 0.055, width * 0.85)
-            or Vector3.new(width * 0.85, 0.055, 0.22)
-        state.crossA.Size = stripe
-        state.crossB.Size = stripe
-        state.crossA.CFrame = topFrame * CFrame.new(
-            alongX and -stripeOffset or 0, 0,
-            alongX and 0 or -stripeOffset
-        )
-        state.crossB.CFrame = topFrame * CFrame.new(
-            alongX and stripeOffset or 0, 0,
-            alongX and 0 or stripeOffset
-        )
+    local xSize = Vector3.new(2 * x * progress, 0.055, thickness)
+    local zSize = Vector3.new(thickness, 0.055, 2 * z * progress)
+    -- Bars contract toward the midpoint on each edge. The X remains
+    -- visible after zero to avoid a false OK if replication is late.
+    place(state.north, xSize, top * CFrame.new(0, 0, -z), 0.12)
+    place(state.south, xSize, top * CFrame.new(0, 0,  z), 0.12)
+    place(state.west,  zSize, top * CFrame.new(-x, 0, 0), 0.12)
+    place(state.east,  zSize, top * CFrame.new( x, 0, 0), 0.12)
+    local line = math.min(thickness * 1.18, math.min(x,z) * 0.4)
+    if bridge then
+        -- Two crosswise gates instead of giant diagonals on skinny spans.
+        local stripe = alongX and Vector3.new(line, 0.055, 2 * z * 0.82)
+            or Vector3.new(2 * x * 0.82, 0.055, line)
+        local direction = alongX and Vector3.new(x * 0.31, 0, 0)
+            or Vector3.new(0, 0, z * 0.31)
+        place(state.crossA, stripe, top * CFrame.new(direction), 0.08)
+        place(state.crossB, stripe, top * CFrame.new(-direction), 0.08)
     else
-        local diagonal = math.sqrt(part.Size.X * part.Size.X + part.Size.Z * part.Size.Z) * 0.86
-        state.crossA.Size = Vector3.new(diagonal, 0.055, low and 0.11 or 0.14)
-        state.crossB.Size = state.crossA.Size
-        state.crossA.CFrame = topFrame * CFrame.Angles(0, math.rad(45), 0)
-        state.crossB.CFrame = topFrame * CFrame.Angles(0, math.rad(-45), 0)
-    end
-
-    if phase == "Warning" then
-        local crossAlpha = math.clamp((low and 0.56 or 0.34) + pulse * 0.20, 0, 0.88)
-        state.crossA.Transparency = crossAlpha
-        state.crossB.Transparency = math.clamp(crossAlpha + 0.08, 0, 0.9)
-    else
-        state.crossA.Transparency = 1
-        state.crossB.Transparency = 1
+        local stripe = Vector3.new(diagonal, 0.055, line)
+        place(state.crossA, stripe, top * CFrame.Angles(0, angle, 0), 0.08)
+        place(state.crossB, stripe, top * CFrame.Angles(0, -angle, 0), 0.08)
     end
 end
 
 local loopStarted = false
 local ensureRenderLoop
 
--- Each active platform has one owned attribute connection. Clearing the
--- active folder disconnects every listener and releases all six local parts.
+-- Idle decks keep one cheap phase listener. Watch collision/opacity
+-- only during Warning, including when those properties replicate late.
 local bound = {}
+local physicalConnections = {}
 local activePlatforms = nil
 local platformsAddedConnection = nil
 local platformsRemovedConnection = nil
@@ -178,14 +136,14 @@ local function refreshPart(part)
         return
     end
     local firstVisibleWarning = tracked[part] == nil
-        and part:GetAttribute("CollapsePhase") == "Warning"
     local state = ensureState(part)
-    local phase = part:GetAttribute("CollapsePhase")
-    if state.phase ~= phase then
-        state.phase = phase
-        state.goneAt = phase == "Gone" and os.clock() or nil
-    end
-    if firstVisibleWarning and player:GetAttribute("AudioMuted") ~= true then
+    local now = workspace:GetServerTimeNow()
+    layout(part, state, now, profile().Name == "Low",
+        player:GetAttribute("ReduceMotion") == true)
+    if firstVisibleWarning and player:GetAttribute("AudioMuted") ~= true
+        and PlatformVisualRules.remaining(now,
+            part:GetAttribute("CollapseWarningStartedAt"),
+            part:GetAttribute("CollapseWarningEndsAt")) > 0.1 then
         local camera = workspace.CurrentCamera
         local rig = player.Character
         local root = rig and rig:FindFirstChild("HumanoidRootPart")
@@ -221,25 +179,44 @@ local function refreshPart(part)
     end
 end
 
+local function disconnectPhysical(part)
+    local connections = physicalConnections[part]
+    if connections then
+        for _, connection in ipairs(connections) do connection:Disconnect() end
+        physicalConnections[part] = nil
+    end
+end
+
 local function releasePart(part)
     local connection = bound[part]
     if connection then
         connection:Disconnect()
         bound[part] = nil
     end
+    disconnectPhysical(part)
     clearState(part)
 end
 
 local function bindPart(part)
     if not PlatformVisualRules.ownsPart(part, activePlatforms)
-        or bound[part] then
-        return
-    end
+        or bound[part] then return end
 
-    bound[part] = part:GetAttributeChangedSignal("CollapsePhase"):Connect(function()
+    local function phaseChanged()
+        if part:GetAttribute("CollapsePhase") == "Warning" then
+            if not physicalConnections[part] then
+                local function refresh() refreshPart(part) end
+                physicalConnections[part] = {
+                    part:GetPropertyChangedSignal("CanCollide"):Connect(refresh),
+                    part:GetPropertyChangedSignal("Transparency"):Connect(refresh),
+                }
+            end
+        else
+            disconnectPhysical(part)
+        end
         refreshPart(part)
-    end)
-    refreshPart(part)
+    end
+    bound[part] = part:GetAttributeChangedSignal("CollapsePhase"):Connect(phaseChanged)
+    phaseChanged()
 end
 
 local function bindPlatformsFolder(platforms)
@@ -335,32 +312,20 @@ ensureRenderLoop = function()
     loopStarted = true
 
     task.spawn(function()
-        while true do
-            if next(tracked) == nil then
-                task.wait(0.18)
-                continue
-            end
-
+        while next(tracked) ~= nil do
             local tier = profile()
-            local cadence = math.max(tier.UpdateInterval, tier.Name == "Low" and 0.12 or 0.075)
-            local dt = task.wait(cadence)
-            clock += dt
-
+            task.wait(tier.Name == "Low" and 0.12 or 0.075)
+            local now = workspace:GetServerTimeNow()
+            local reduced = player:GetAttribute("ReduceMotion") == true
             for part, state in pairs(tracked) do
-                if not PlatformVisualRules.shouldDisplay(part, activePlatforms) then
-                    clearState(part)
-                elseif state.phase == "Gone" and state.goneAt
-                    and os.clock() - state.goneAt >= 0.42 then
-                    -- Remove six temporary pieces once the deck is truly
-                    -- gone. The phase listener stays bound for the next
-                    -- Warning/restore, so there are no orphaned contours
-                    -- or permanent per-frame draws in an empty gap.
-                    clearState(part)
+                if PlatformVisualRules.shouldDisplay(part, activePlatforms) then
+                    layout(part, state, now, tier.Name == "Low", reduced)
                 else
-                    layout(part, state, part:GetAttribute("CollapsePhase"), clock)
+                    clearState(part)
                 end
             end
         end
+        loopStarted = false
     end)
 end
 

@@ -19,15 +19,18 @@ function D.scaledImpulse(originalImpulse, scale)
     return Vector3.new(impulse.X * safeScale, impulse.Y, impulse.Z * safeScale)
 end
 
-function D.scaledEdgeTransform(originalSize, localPosition, scale)
-    local safeScale = math.clamp(tonumber(scale) or 1, 0.05, 1)
-    local size = typeof(originalSize) == "Vector3" and originalSize or Vector3.one
-    local offset = typeof(localPosition) == "Vector3" and localPosition or Vector3.zero
-
-    local scaledX = size.X > 1 and (size.X * safeScale) or size.X
-    local scaledZ = size.Z > 1 and (size.Z * safeScale) or size.Z
-
-    return Vector3.new(scaledX, size.Y, scaledZ), D.scaledLocalPosition(offset, safeScale)
+-- In base-local space: the exterior face reaches the real support
+-- boundary. Shorten the east/west edges to avoid four stacked corners.
+function D.boundaryEdgeTransform(baseSize, alongX, side)
+    local x, z = baseSize.X, baseSize.Z
+    local width = math.min(0.48, x * 0.25, z * 0.25)
+    local y = baseSize.Y * 0.5 + 0.11
+    if alongX then
+        return Vector3.new(x, 0.12, width),
+            Vector3.new(0, y, side * (z - width) * 0.5)
+    end
+    return Vector3.new(width, 0.12, z - 2 * width),
+        Vector3.new(side * (x - width) * 0.5, y, 0)
 end
 
 -- Towers' four permanent skybridges originally span the inner edges of
@@ -37,9 +40,15 @@ end
 -- Flat decals and panel insets are decoration, not collision geometry.
 -- Scale their footprint with the base so they never show a ghost floor
 -- beyond the shrinking walkable surface.
-function D.scaledFloorTransform(originalSize, localPosition, scale)
+function D.scaledFloorTransform(originalSize, localPosition, scale, verticalCylinder)
     local safeScale = math.clamp(tonumber(scale) or 1, 0.05, 1)
     local size = typeof(originalSize) == "Vector3" and originalSize or Vector3.one
+    if verticalCylinder then
+        -- World height is local X on the horizontal Orbital badge.
+        return Vector3.new(size.X, math.max(0.05, size.Y * safeScale),
+            math.max(0.05, size.Z * safeScale)),
+            D.scaledLocalPosition(localPosition, safeScale)
+    end
     return Vector3.new(
         math.max(0.05, size.X * safeScale),
         size.Y,
@@ -74,9 +83,13 @@ function D.start(ctx)
                     part = edge,
                     size = edge.Size,
                     cframe = edge.CFrame,
-                    localCFrame = originalCFrame:ToObjectSpace(edge.CFrame),
-                    localPosition = originalCFrame:PointToObjectSpace(edge.Position),
+                    color = edge.Color,
+                    transparency = edge.Transparency,
+                    alongX = name == "EdgeNorth" or name == "EdgeSouth",
+                    side = (name == "EdgeNorth" or name == "EdgeWest") and -1 or 1,
                 }
+                edge.Color = Color3.fromRGB(255, 119, 234)
+                edge.Transparency = 0.14
             end
         end
     end
@@ -96,6 +109,10 @@ function D.start(ctx)
                     or name:match("^TowerAscentChevron%d+_%-?%d+$")
                     or name:match("^CrossroadLaneFill%d+$")
                     or name:match("^FluxRouteChevron%d+_%d+_%-?%d+$")
+                    or name == "CrossroadHubMark" or name == "OrbitalCoreMark"
+                    or name:match("^OrbitalSpoke%d+$")
+                    or name:match("^HarborQuayInlay%d+$")
+                    or name:match("^FloorMaintenancePanel%d+$")
                     -- Keep 320-stud district navigation markings on the
                     -- contracting floor, not floating beyond lethal edges.
                     -- All original thin floor panels, recessed seams,
@@ -108,6 +125,7 @@ function D.start(ctx)
                 if floorArt then
                     floorDetails[#floorDetails+1] = {
                         part = item,
+                        verticalCylinder = name == "OrbitalCoreMark",
                         size = item.Size,
                         cframe = item.CFrame,
                         localCFrame = originalCFrame:ToObjectSpace(item.CFrame),
@@ -276,6 +294,8 @@ function D.start(ctx)
                     cframe = item.CFrame,
                     localCFrame = originalCFrame:ToObjectSpace(item.CFrame),
                     localPosition = originalCFrame:PointToObjectSpace(item.Position),
+                    compactRoute = item:GetAttribute("TowerLiftPlatform") ~= nil,
+                    size = item.Size,
                     impulse = Vector3.new(
                         tonumber(item:GetAttribute("ImpulseX")) or 0,
                         tonumber(item:GetAttribute("ImpulseY")) or 0,
@@ -313,6 +333,7 @@ function D.start(ctx)
         tonumber(ctx.RoundSeconds or ctx.Config.RoundSeconds) or 1
     )
 
+    base:SetAttribute("ShrinkBoundaryActive", true)
     task.spawn(function()
         local started = os.clock()
         while ctx.Active() and base.Parent do
@@ -325,14 +346,13 @@ function D.start(ctx)
             for _, state in ipairs(edges) do
                 local edge = state.part
                 if edge.Parent then
-                    local size, localPosition = D.scaledEdgeTransform(
-                        state.size,
-                        state.localPosition,
-                        scale
-                    )
-                    edge.Size = size
-                    local rotationOnly = state.localCFrame - state.localCFrame.Position
-                    edge.CFrame = (originalCFrame * CFrame.new(localPosition)) * rotationOnly
+                    -- Draw a contact line on the real floor rather than
+                    -- a floating rail: its outer face is the current drop.
+                    local size, offset = D.boundaryEdgeTransform(
+                        base.Size, state.alongX, state.side)
+                    if edge.Size ~= size then edge.Size = size end
+                    local frame = originalCFrame * CFrame.new(offset)
+                    if edge.CFrame ~= frame then edge.CFrame = frame end
                 end
             end
 
@@ -342,7 +362,7 @@ function D.start(ctx)
                 local floorArt = state.part
                 if floorArt.Parent then
                     local size, position = D.scaledFloorTransform(
-                        state.size, state.localPosition, scale
+                        state.size, state.localPosition, scale, state.verticalCylinder
                     )
                     local rotationOnly = state.localCFrame - state.localCFrame.Position
                     floorArt.Size = size
@@ -437,6 +457,7 @@ function D.start(ctx)
     ctx.OnCleanup[#ctx.OnCleanup+1] = function()
         OrbitalHelix.restore(helixSnapshot)
         if base and base.Parent then
+            base:SetAttribute("ShrinkBoundaryActive", nil)
             base.Size = originalSize
             base.CFrame = originalCFrame
         end
@@ -448,6 +469,8 @@ function D.start(ctx)
             if edge and edge.Parent then
                 edge.Size = state.size
                 edge.CFrame = state.cframe
+                edge.Color = state.color
+                edge.Transparency = state.transparency
             end
         end
 

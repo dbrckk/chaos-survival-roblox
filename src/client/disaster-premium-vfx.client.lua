@@ -32,8 +32,16 @@ end
 -- keep its color/transparency consistent through quality switches.
 -- No custom texture, extra mesh, emitter, or additional render pass.
 local function lavaSurfaceAlpha(tierName, reduced, pulse)
-    local base = tierName == "Low" and 0.23 or 0.13
-    return base + (reduced and 0 or math.clamp(pulse, 0, 1) * 0.08)
+    local base = tierName == "Low" and 0.12 or 0.05
+    return base + (reduced and 0 or math.clamp(pulse, 0, 1) * 0.035)
+end
+
+-- Read the same stage as the replicated collision surface, not a local
+-- time estimate. Steady color distinguishes surge even in reduced motion.
+local function lavaSurfaceColor(lava, pulse)
+    local surge = lava:GetAttribute("LavaStage") == "Surge"
+    return if surge then Color3.fromRGB(213, 67 + math.floor(pulse * 7), 32)
+        else Color3.fromRGB(193, 91 + math.floor(pulse * 8), 46)
 end
 
 local function localPart(name, size, color, material, className)
@@ -81,18 +89,20 @@ local function bindLava(lava)
 
     local surface = localPart(
         "LavaSurfaceLocal",
-        Vector3.new(math.max(1, lava.Size.X - 1.2), 0.12, math.max(1, lava.Size.Z - 1.2)),
-        Color3.fromRGB(235, 104, 40),
+        Vector3.new(math.max(1, lava.Size.X - 1.2), 0.075, math.max(1, lava.Size.Z - 1.2)),
+        lavaSurfaceColor(lava, 0.5),
         Enum.Material.CrackedLava
     )
     -- Place the overlay immediately: the dormant renderer may be sleeping
     -- when a new lava part replicates, and must never show a piece at (0,0,0).
-    surface.CFrame = lava.CFrame * CFrame.new(0, lava.Size.Y * 0.5 + 0.08, 0)
+    surface.CFrame = lava.CFrame * CFrame.new(0, lava.Size.Y * 0.5 + 0.025, 0)
     surface.Transparency = lavaSurfaceAlpha(tier.Name, reduced, 0.5)
     table.insert(instances, surface)
 
     local attachment = Instance.new("Attachment")
     attachment.Name = "LavaHeatLocal"
+    -- Birth at the actual contact plane, not under four studs of lava.
+    attachment.Position = Vector3.new(0, lava.Size.Y * 0.5 + 0.16, 0)
     attachment.Parent = lava
     table.insert(instances, attachment)
 
@@ -433,25 +443,15 @@ player:GetAttributeChangedSignal("VfxQualityTier"):Connect(rebuildQuality)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(rebuildQuality)
 
 ensureRenderLoop = function()
-    if loopStarted then
-        return
-    end
+    if loopStarted or (not lavaState and next(freezeStates) == nil) then return end
     loopStarted = true
 
     task.spawn(function()
-        while true do
-            -- The warning/lava renderer should not wake at 30 Hz in the
-            -- lobby or between hazards on Android devices.
-            if not lavaState and next(freezeStates) == nil then
-                task.wait(0.16)
-                continue
-            end
+        while lavaState or next(freezeStates) ~= nil do
             local tier = quality()
             local dt = task.wait(VfxQuality.decorativeInterval(tier.Name,
                 player:GetAttribute("ReduceMotion") == true))
-            if not lavaState and next(freezeStates) == nil then
-                continue
-            end
+            if not lavaState and next(freezeStates) == nil then break end
 
             local reduceMotion = player:GetAttribute("ReduceMotion") == true
             if not reduceMotion then
@@ -461,123 +461,128 @@ ensureRenderLoop = function()
                 clock += math.clamp(tonumber(dt) or 0, 0, 0.22)
             end
 
-    if lavaState and lavaState.lava and lavaState.lava.Parent then
-        local lava = lavaState.lava
-        local surface = lavaState.surface
-        if surface and surface.Parent then
-            local pulse = reduceMotion and 0.5
-                or (math.sin(clock * 2.8) + 1) * 0.5
-            local nextSize = Vector3.new(
-                math.max(1, lava.Size.X - 1.2),
-                0.12,
-                math.max(1, lava.Size.Z - 1.2)
-            )
-            local nextFrame = lava.CFrame
-                * CFrame.new(0, lava.Size.Y * 0.5 + 0.08, 0)
-            -- The server can raise lava during ReduceMotion. Retain
-            -- positional tracking but skip identical GPU property writes.
-            if surface.Size ~= nextSize then surface.Size = nextSize end
-            if surface.CFrame ~= nextFrame then surface.CFrame = nextFrame end
-            local nextColor = Color3.fromRGB(
-                235, 92 + math.floor(pulse * 32), 40
-            )
-            if surface.Color ~= nextColor then surface.Color = nextColor end
-            local nextAlpha = lavaSurfaceAlpha(tier.Name, reduceMotion, pulse)
-            if surface.Transparency ~= nextAlpha then
-                surface.Transparency = nextAlpha
-            end
-        end
-        if lavaState.embers and lavaState.embers.Parent then
-            local rate = DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, reduceMotion, activeDisasterCount)
-            if lavaState.embers.Rate ~= rate then
-                lavaState.embers.Rate = rate
-            end
-        end
-        if lavaState.light and lavaState.light.Parent then
-            local brightness = (
-                1.0 + math.sin(clock * 3.1)
-                    * (reduceMotion and 0 or 0.22)
-            ) * tier.Scale
-            if lavaState.light.Brightness ~= brightness then
-                lavaState.light.Brightness = brightness
-            end
-        end
-    end
-
-    local serverNow = workspace:GetServerTimeNow()
-    for warning, state in pairs(freezeStates) do
-        if not warning.Parent then
-            clearFreeze(warning)
-            continue
-        end
-
-        -- Server warning timing owns the cosmetic deadline. After the
-        -- actual impact, do not continue drawing static ice for a lingering
-        -- replicated warning Part. Keep metadata listeners available if
-        -- that same Part is ever re-armed by the server.
-        if serverNow >= state.startedAt + state.duration then
-            clearFreeze(warning)
-            if warning.Parent == workspace then tryBindFreeze(warning) end
-            continue
-        end
-
-        if not DisasterCosmeticRules.reusableFreeze(state, warning) then
-            clearFreeze(warning)
-            tryBindFreeze(warning)
-            continue
-        end
-        local count = #state.segments
-        local position = warning.Position
-        local previous = state.staticPose
-        -- Under ReduceMotion the final ice footprint is static. Only
-        -- recompute it if the warning moved, its tier/size changed, or
-        -- a fragment was lost (reusableFreeze validated the children).
-        local reusePose = reduceMotion and previous
-            and previous.position == position
-            and previous.diameter == state.diameter
-            and previous.tier == tier.Name
-            and previous.count == count
-        if not reusePose then
-            local alpha = math.clamp(
-                (serverNow - state.startedAt) / state.duration, 0, 1)
-            local frame = HazardWarningSignatureRules.frame(position, state.deck)
-            for i, segment in ipairs(state.segments) do
-                if segment.Parent then
-                    local design = HazardWarningSignatureRules.recipe(
-                        "Freeze", i, count, state.diameter,
-                        reduceMotion and 0 or alpha
+            if lavaState and lavaState.lava and lavaState.lava.Parent then
+                local lava = lavaState.lava
+                local surface = lavaState.surface
+                if surface and surface.Parent then
+                    local pulse = reduceMotion and 0.5
+                        or (math.sin(clock * 2.8) + 1) * 0.5
+                    local nextSize = Vector3.new(
+                        math.max(1, lava.Size.X - 1.2),
+                        0.075,
+                        math.max(1, lava.Size.Z - 1.2)
                     )
-                    local transform = frame * CFrame.new(design.Offset)
-                        * design.Rotation
-                    if segment.CFrame ~= transform then
-                        segment.CFrame = transform
+                    local nextFrame = lava.CFrame
+                        * CFrame.new(0, lava.Size.Y * 0.5 + 0.025, 0)
+                    -- The server can raise lava during ReduceMotion. Retain
+                    -- positional tracking but skip identical GPU property writes.
+                    if surface.Size ~= nextSize then surface.Size = nextSize end
+                    if surface.CFrame ~= nextFrame then surface.CFrame = nextFrame end
+                    local nextColor = lavaSurfaceColor(lava, pulse)
+                    if surface.Color ~= nextColor then surface.Color = nextColor end
+                    local nextAlpha = lavaSurfaceAlpha(tier.Name, reduceMotion, pulse)
+                    if surface.Transparency ~= nextAlpha then
+                        surface.Transparency = nextAlpha
                     end
-                    if segment.Size ~= design.Size then
-                        segment.Size = design.Size
+                end
+                if lavaState.attachment.Parent == lava then
+                    local emissionPoint = Vector3.new(0, lava.Size.Y * 0.5 + 0.16, 0)
+                    if lavaState.attachment.Position ~= emissionPoint then
+                        lavaState.attachment.Position = emissionPoint
                     end
-                    local transparency = reduceMotion and 0.66
-                        or design.Transparency
-                    if segment.Transparency ~= transparency then
-                        segment.Transparency = transparency
+                end
+                if lavaState.embers and lavaState.embers.Parent then
+                    local rate = DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, reduceMotion, activeDisasterCount)
+                    if lavaState.embers.Rate ~= rate then
+                        lavaState.embers.Rate = rate
+                    end
+                end
+                if lavaState.light and lavaState.light.Parent then
+                    local brightness = (
+                        1.0 + math.sin(clock * 3.1)
+                            * (reduceMotion and 0 or 0.22)
+                    ) * tier.Scale
+                    if lavaState.light.Brightness ~= brightness then
+                        lavaState.light.Brightness = brightness
                     end
                 end
             end
-            state.staticPose = reduceMotion and {
-                position = position,
-                diameter = state.diameter,
-                tier = tier.Name,
-                count = count,
-            } or nil
-        end
 
-        if state.mist and state.mist.Parent then
-            local rate = DisasterCosmeticRules.freezeMistRate(tier.ParticleScale, reduceMotion, activeDisasterCount)
-            if state.mist.Rate ~= rate then
-                state.mist.Rate = rate
+            local serverNow = workspace:GetServerTimeNow()
+            for warning, state in pairs(freezeStates) do
+                if not warning.Parent then
+                    clearFreeze(warning)
+                    continue
+                end
+
+                -- Server warning timing owns the cosmetic deadline. After the
+                -- actual impact, do not continue drawing static ice for a lingering
+                -- replicated warning Part. Keep metadata listeners available if
+                -- that same Part is ever re-armed by the server.
+                if serverNow >= state.startedAt + state.duration then
+                    clearFreeze(warning)
+                    if warning.Parent == workspace then tryBindFreeze(warning) end
+                    continue
+                end
+
+                if not DisasterCosmeticRules.reusableFreeze(state, warning) then
+                    clearFreeze(warning)
+                    tryBindFreeze(warning)
+                    continue
+                end
+                local count = #state.segments
+                local position = warning.Position
+                local previous = state.staticPose
+                -- Under ReduceMotion the final ice footprint is static. Only
+                -- recompute it if the warning moved, its tier/size changed, or
+                -- a fragment was lost (reusableFreeze validated the children).
+                local reusePose = reduceMotion and previous
+                    and previous.position == position
+                    and previous.diameter == state.diameter
+                    and previous.tier == tier.Name
+                    and previous.count == count
+                if not reusePose then
+                    local alpha = math.clamp(
+                        (serverNow - state.startedAt) / state.duration, 0, 1)
+                    local frame = HazardWarningSignatureRules.frame(position, state.deck)
+                    for i, segment in ipairs(state.segments) do
+                        if segment.Parent then
+                            local design = HazardWarningSignatureRules.recipe(
+                                "Freeze", i, count, state.diameter,
+                                reduceMotion and 0 or alpha
+                            )
+                            local transform = frame * CFrame.new(design.Offset)
+                                * design.Rotation
+                            if segment.CFrame ~= transform then
+                                segment.CFrame = transform
+                            end
+                            if segment.Size ~= design.Size then
+                                segment.Size = design.Size
+                            end
+                            local transparency = reduceMotion and 0.66
+                                or design.Transparency
+                            if segment.Transparency ~= transparency then
+                                segment.Transparency = transparency
+                            end
+                        end
+                    end
+                    state.staticPose = reduceMotion and {
+                        position = position,
+                        diameter = state.diameter,
+                        tier = tier.Name,
+                        count = count,
+                    } or nil
+                end
+
+                if state.mist and state.mist.Parent then
+                    local rate = DisasterCosmeticRules.freezeMistRate(tier.ParticleScale, reduceMotion, activeDisasterCount)
+                    if state.mist.Rate ~= rate then
+                        state.mist.Rate = rate
+                    end
+                end
             end
         end
-    end
-        end
+        loopStarted = false
     end)
 end
 

@@ -26,7 +26,6 @@ local boundarySegments = {}
 local boundaryFrames = {}
 local boundaryOrigin = nil
 local boundaryCenter = nil
-local boundaryAlpha = nil
 local lastDebrisCenter = nil
 local lastDebrisClock = nil
 local pulseClock = 0
@@ -35,12 +34,17 @@ local ensureRenderLoop
 
 local bindToken = 0
 local modelConnections = {}
+local zoneSizeConnection = nil
 
 local function clearModelWatchers()
     for _, connection in ipairs(modelConnections) do
         connection:Disconnect()
     end
     table.clear(modelConnections)
+    if zoneSizeConnection then
+        zoneSizeConnection:Disconnect()
+        zoneSizeConnection = nil
+    end
 end
 
 local function clearDebris()
@@ -71,7 +75,6 @@ local function clearBoundary()
     table.clear(boundaryFrames)
     boundaryOrigin = nil
     boundaryCenter = nil
-    boundaryAlpha = nil
 end
 
 local function buildBoundary()
@@ -81,6 +84,8 @@ local function buildBoundary()
     local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
     local profile = TornadoBoundaryRules.profile(dangerZone.Size, tier.Name)
     if not profile then return end
+    -- The stable broken ring does the teaching, not the wide cyan fill.
+    dangerZone.LocalTransparencyModifier = 0.88
     local center = dangerZone.Position + Vector3.new(0, 0.07, 0)
 
     boundaryFolder = Instance.new("Folder")
@@ -263,10 +268,6 @@ local function bind(model)
     clearDebris()
     clearBoundary()
 
-    if ensureRenderLoop then
-        ensureRenderLoop()
-    end
-
     -- Event-driven rather than WaitForChild(..., 2): network streaming can
     -- deliver the final funnel part after the old timeout. Never permanently
     -- lose its hazard warning or leave stale geometry during a partial load.
@@ -274,34 +275,41 @@ local function bind(model)
         if token ~= bindToken or activeModel ~= model or not model.Parent then
             return
         end
+        local nextZone = TornadoVisualBindRules.zone(model)
+        if nextZone ~= dangerZone then
+            if zoneSizeConnection then
+                zoneSizeConnection:Disconnect()
+                zoneSizeConnection = nil
+            end
+            dangerZone = nextZone
+            buildBoundary()
+            if dangerZone then
+                zoneSizeConnection = dangerZone:GetPropertyChangedSignal("Size"):Connect(buildBoundary)
+            end
+        end
+
         local parts = TornadoVisualBindRules.read(model)
         if not parts then
-            if dangerZone or lower or middle or upper then
-                dangerZone, lower, middle, upper, light = nil, nil, nil, nil, nil
-                clearDebris()
-                clearBoundary()
-            end
+            lower, middle, upper, light = nil, nil, nil, nil
+            if debrisFolder then clearDebris() end
+            if dangerZone and ensureRenderLoop then ensureRenderLoop() end
             return
         end
 
-        if dangerZone == parts.DangerZone and lower == parts.LowerFunnel
-            and middle == parts.MiddleFunnel and upper == parts.UpperFunnel then
-            -- The PointLight can be replicated AFTER the visual Parts.
+        if lower == parts.LowerFunnel and middle == parts.MiddleFunnel
+            and upper == parts.UpperFunnel then
             if not light or not light.Parent then
                 light = parts.MiddleFunnel:FindFirstChild("TornadoGlow")
             end
             return
         end
 
-        clearDebris()
-        clearBoundary()
-        dangerZone = parts.DangerZone
         lower = parts.LowerFunnel
         middle = parts.MiddleFunnel
         upper = parts.UpperFunnel
         light = middle:FindFirstChild("TornadoGlow")
         buildDebris()
-        buildBoundary()
+        if ensureRenderLoop then ensureRenderLoop() end
     end
 
     table.insert(modelConnections, model.DescendantAdded:Connect(reconcile))
@@ -387,9 +395,9 @@ player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
 end)
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
-    if activeModel and activeModel.Parent and middle then
-        buildDebris()
-        buildBoundary()
+    if activeModel and activeModel.Parent then
+        if middle then buildDebris() end
+        if dangerZone then buildBoundary() end
     end
 end)
 
@@ -400,66 +408,39 @@ ensureRenderLoop = function()
     loopStarted = true
 
     task.spawn(function()
-        while true do
+        while dangerZone and dangerZone.Parent do
             local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
             local reduceMotion = player:GetAttribute("ReduceMotion") == true
-            local active = activeModel ~= nil and activeModel.Parent ~= nil
-            local dt = task.wait(VfxQuality.tornadoInterval(
-                tier.Name, reduceMotion, active
-            ))
+            local dt = task.wait(VfxQuality.tornadoInterval(tier.Name, reduceMotion, true))
+            if not dangerZone or not dangerZone.Parent then break end
 
-            if not activeModel or not activeModel.Parent then
-                continue
-            end
-
-            -- Re-read accessibility after the yield: toggles may arrive
-            -- while the client is asleep, without changing server forces.
             reduceMotion = player:GetAttribute("ReduceMotion") == true
-            -- Pausing the visual clock keeps reduced-motion debris completely
-            -- still. Clamping lost frames avoids a giant jump when Android
-            -- resumes from the background; server tornado timing is untouched.
             if not reduceMotion then
                 pulseClock += math.clamp(tonumber(dt) or 0, 0, 0.22)
             end
             local pulse = reduceMotion and 0.5
-                or (math.sin(pulseClock * 4) + 1) * 0.5
-            local pulseScale = reduceMotion and 0 or 1
-            if dangerZone and dangerZone.Parent then
-                local opacity = 0.965 + pulse * 0.018 * pulseScale
-                if dangerZone.Transparency ~= opacity then
-                    dangerZone.Transparency = opacity
-                end
-            end
-            -- The warning follows the actual wind footprint during drift,
-            -- including on Low and ReduceMotion. The amber perimeter stays
-            -- readable without needlessly rewriting transparency every tick.
+                or (math.sin(pulseClock * 3) + 1) * 0.5
             followBoundary()
-            if #boundarySegments > 0 then
-                local opacity = tier.Name == "Low" and 0.30
-                    or (reduceMotion and 0.42 or (0.38 + pulse * 0.11))
-                if opacity ~= boundaryAlpha then
-                    boundaryAlpha = opacity
-                    for _, segment in ipairs(boundarySegments) do
-                        if segment.Parent then
-                            segment.Transparency = opacity
-                        end
-                    end
+
+            if lower and middle and upper then
+                local camera = workspace.CurrentCamera
+                local fade = 0
+                if camera then
+                    local delta = camera.CFrame.Position - dangerZone.Position
+                    local horizontal = math.sqrt(delta.X * delta.X + delta.Z * delta.Z)
+                    local vertical = math.abs(camera.CFrame.Position.Y - middle.Position.Y)
+                    fade = 0.68 * math.clamp((17 - horizontal) / 9, 0, 1)
+                        * math.clamp((19 - vertical) / 9, 0, 1)
                 end
-            end
-            if lower and lower.Parent then
-                local alpha = 0.37 + pulse * 0.10 * pulseScale
-                if lower.Transparency ~= alpha then lower.Transparency = alpha end
-            end
-            if middle and middle.Parent then
-                local alpha = 0.44 + pulse * 0.10 * pulseScale
-                if middle.Transparency ~= alpha then middle.Transparency = alpha end
-            end
-            if upper and upper.Parent then
-                local alpha = 0.52 + pulse * 0.11 * pulseScale
-                if upper.Transparency ~= alpha then upper.Transparency = alpha end
+                -- Quantize continuous camera changes to avoid needless
+                -- property writes; no periodic pulsing of solid silhouettes.
+                fade = math.floor(fade * 32 + 0.5) / 32
+                if lower.LocalTransparencyModifier ~= fade then lower.LocalTransparencyModifier = fade end
+                if middle.LocalTransparencyModifier ~= fade then middle.LocalTransparencyModifier = fade end
+                if upper.LocalTransparencyModifier ~= fade then upper.LocalTransparencyModifier = fade end
             end
             if light and light.Parent then
-                local brightness = (0.68 + pulse * 0.55 * pulseScale) * tier.Scale
+                local brightness = (reduceMotion and 0.52 or (0.48 + pulse * 0.14)) * tier.Scale
                 local range = 20 + (6 * tier.Scale)
                 if light.Brightness ~= brightness then light.Brightness = brightness end
                 if light.Range ~= range then light.Range = range end
@@ -479,6 +460,7 @@ ensureRenderLoop = function()
                 end
             end
         end
+        loopStarted = false
     end)
 end
-ensureRenderLoop()
+if dangerZone then ensureRenderLoop() end

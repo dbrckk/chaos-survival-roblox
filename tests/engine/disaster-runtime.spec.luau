@@ -847,6 +847,19 @@ describe("Headless disaster playtest", function()
         expect(at(16, 24, 0 / 0, true)).toBe(24)
         expect(at(16, 24, math.huge, true)).toBe(24)
 
+        local feedback = require("../../src/shared/SpeedSurgeFeedback")
+        local authored = Vector3.new(12, 16, 24)
+        expect(feedback.appliedBonus(authored, 12, 20, true)).toBe(0.5)
+        expect(feedback.appliedBonus(authored, 12, 16, true)).toBe(0)
+        expect(feedback.appliedBonus(authored, 12, 20, false)).toBe(0)
+        expect(feedback.appliedBonus(authored, 11, 24, true)).toBe(0)
+        expect(feedback.drive(1, 24, 1, true, true, false)).toBe(1)
+        expect(feedback.drive(1, 24, 1, true, false, false)).toBe(0)
+        expect(feedback.drive(1, 24, 1, false, true, false)).toBe(0)
+        expect(feedback.drive(1, 24, 1, true, true, true)).toBe(0)
+        expect(feedback.statusKey("SpeedSurge", "Recover", 12)).toBe("SPEED_STATUS_CONTROL")
+        expect(feedback.statusKey("SpeedSurge", "Recover", 5)).toBe(nil)
+
         -- Small precision differences are ours; an external speed
         -- modifier must not be overwritten on the next update or cleanup.
         expect(speed.ownsSpeed(20, 20.00001)).toBe(true)

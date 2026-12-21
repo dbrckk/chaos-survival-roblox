@@ -47,7 +47,17 @@ function SpectatorTargetRules.isEligibleBot(inRound, health)
     return inRound == true and type(health) == "number" and health > 0
 end
 
-function SpectatorTargetRules.resolveIndex(targets, selectedCharacter, previousIndex, advance)
+function SpectatorTargetRules.orderedBefore(a, b)
+    if a.IsBot ~= b.IsBot then return a.IsBot ~= true end
+    return (a.SortKey or 0) < (b.SortKey or 0)
+end
+
+function SpectatorTargetRules.mayAssignSubject(subject, target, localSubject, ownedSubject)
+    return subject == nil or subject == target or subject == localSubject
+        or (ownedSubject ~= nil and subject == ownedSubject)
+end
+
+function SpectatorTargetRules.resolveIndex(targets, selectedCharacter, previousIndex, advance, previousTarget)
     local count = type(targets) == "table" and #targets or 0
     if count == 0 then
         return 0
@@ -64,8 +74,18 @@ function SpectatorTargetRules.resolveIndex(targets, selectedCharacter, previousI
         end
     end
 
-    -- After elimination, the successor occupies the removed slot. If the
-    -- eliminated target was last, wrap to the first surviving target.
+    if previousTarget then
+        -- Use seat order, not a stale array index when several targets
+        -- disappear between snapshots. A re-streamed rig owns its seat.
+        for index, target in ipairs(targets) do
+            if not SpectatorTargetRules.orderedBefore(target, previousTarget) then
+                return index
+            end
+        end
+        return 1
+    end
+
+    -- Legacy fallback if the previous seat wasn't known.
     local slot = math.max(1, math.floor(tonumber(previousIndex) or 1))
     return ((slot - 1) % count) + 1
 end

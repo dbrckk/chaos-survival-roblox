@@ -46,16 +46,13 @@ describe("Round cleanup contracts", function()
     end)
 
     it("Shrinking Arena keeps visual borders aligned with the playable floor", function()
-        local size, offset = ShrinkingArena.scaledEdgeTransform(
-            Vector3.new(104, 0.45, 0.35),
-            Vector3.new(0, 1.25, -51.6),
-            0.5
+        local size, offset = ShrinkingArena.boundaryEdgeTransform(
+            Vector3.new(52, 2, 60), true, -1
         )
-
         expect(math.abs(size.X - 52) < 0.001).toBe(true)
-        expect(math.abs(size.Z - 0.35) < 0.001).toBe(true)
-        expect(math.abs(offset.Z + 25.8) < 0.001).toBe(true)
-        expect(math.abs(offset.Y - 1.25) < 0.001).toBe(true)
+        expect(math.abs(size.Z - 0.48) < 0.001).toBe(true)
+        expect(math.abs(offset.Z - size.Z * 0.5 + 30) < 0.001).toBe(true)
+        expect(math.abs(offset.Y - 1.11) < 0.001).toBe(true)
     end)
 
     it("Shrinking Arena recenters platforms without changing their height", function()

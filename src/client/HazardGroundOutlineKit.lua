@@ -2,6 +2,7 @@
 -- Cosmetics only: no collision, extra lights, particles or render loops.
 local Kit = {}
 
+local RIM_SCALE = 0.93
 local PALETTES = {
     Meteor = {Color3.fromRGB(255, 184, 72), Color3.fromRGB(255, 227, 133)},
     Bomb = {Color3.fromRGB(255, 79, 70), Color3.fromRGB(255, 165, 102)},
@@ -29,6 +30,31 @@ local function addContour(canvas, name, size, color, thickness, opacity)
     return stroke
 end
 
+-- Both warnings keep a true round boundary. Teach their silhouettes
+-- with the four existing bearing slots, not by drawing a square hazard.
+-- Bearings differ in shape, angle and radial placement on all tiers.
+function Kit.bearing(kind, index)
+    local meteor = kind == "Meteor"
+    local angle = math.rad((index - 1) * 90 + (meteor and 45 or 0))
+    local radius = meteor and 0.365 or 0.426
+    return {
+        X = 0.5 + math.cos(angle) * radius,
+        Y = 0.5 + math.sin(angle) * radius,
+        Width = meteor and 0.052 or 0.10,
+        Height = meteor and 0.052 or 0.027,
+        Rotation = meteor and 45 or math.deg(angle) + 90,
+    }
+end
+
+function Kit.fillTransparency(kind, progress, pulse, reduced, contourVisible)
+    local base = kind == "Meteor" and 0.69 or 0.66
+    local fallback = reduced and 0.62
+        or math.clamp(base - progress * 0.10 - pulse * 0.05, 0.47, 0.78)
+    -- Without the contour (culling, streaming), retain the old readable
+    -- warning. With it, don't stack two opaque fills over an escape path.
+    return contourVisible and math.max(0.79, fallback + 0.20) or fallback
+end
+
 function Kit.recipe(kind, diameter, progress, reduced, pulse, tier)
     if not PALETTES[kind] or type(diameter) ~= "number"
         or diameter ~= diameter or diameter <= 0 or diameter == math.huge then
@@ -39,23 +65,16 @@ function Kit.recipe(kind, diameter, progress, reduced, pulse, tier)
         or math.clamp(tonumber(progress) or 0, 0, 1)
     local wave = reduced and 0.5 or math.clamp(tonumber(pulse) or 0.5, 0, 1)
     return {
-        Diameter = d * (reduced and 1.12 or (1.10 + wave * 0.12)),
-        -- The dangerous footprint must become MORE legible as impact
-        -- approaches. The old contour faded at the worst possible moment.
-        -- Reduced-motion stays fixed and never pulses.
-        -- Reduce opacity as the blast approaches: the old recipe added
-        -- transparency near detonation, hiding the most urgent border on
-        -- small screens. No extra flashes, parts or render updates.
+        -- The UI border is 93% of the carrier width. Keep its radius at
+        -- the final server diameter, not the current animated disc size.
+        Diameter = d / RIM_SCALE,
         OuterTransparency = reduced and 0.25
             or math.clamp(0.34 - alpha * 0.16 + wave * 0.018, 0.16, 0.36),
         InnerTransparency = reduced and 0.56
             or math.clamp(0.62 - alpha * 0.13, 0.47, 0.64),
         Thickness = tier == "Low" and 3 or (tier == "High" and 6 or 5),
         InnerVisible = tier ~= "Low",
-        -- Medium phones get directional ticks only near impact; High
-        -- retains the authored full-time bearings.
-        TicksVisible = not reduced
-            and (tier == "High" or (tier == "Medium" and alpha >= 0.58)),
+        TicksVisible = true,
     }
 end
 
@@ -82,27 +101,28 @@ function Kit.create(parent, kind)
     canvas.AlwaysOnTop = false
     canvas.Parent = carrier
 
-    local outer = addContour(canvas, "PrimaryHollowContour", 0.93, palette[1], 4, 0.22)
+    local outer = addContour(canvas, "PrimaryHollowContour", RIM_SCALE, palette[1], 4, 0.22)
     local inner = addContour(canvas, "SecondaryHollowContour", 0.80, palette[2], 2, 0.62)
     local ticks = {}
     for index = 1, 4 do
-        local angle = math.rad((index - 1) * 90 + (kind == "Meteor" and 45 or 0))
+        local bearing = Kit.bearing(kind, index)
         local tick = Instance.new("Frame")
-        tick.Name = "ImpactBearing" .. index
+        tick.Name = (kind == "Meteor" and "MeteorDiamond" or "BombDash") .. index
         tick.AnchorPoint = Vector2.new(0.5, 0.5)
-        tick.Position = UDim2.fromScale(
-            0.5 + math.cos(angle) * 0.455, 0.5 + math.sin(angle) * 0.455
-        )
-        tick.Size = UDim2.fromScale(0.115, 0.012)
-        tick.Rotation = math.deg(angle) + 90
+        tick.Position = UDim2.fromScale(bearing.X, bearing.Y)
+        tick.Size = UDim2.fromScale(bearing.Width, bearing.Height)
+        tick.Rotation = bearing.Rotation
         tick.BackgroundColor3 = palette[2]
-        tick.BackgroundTransparency = 0.14
+        tick.BackgroundTransparency = 0.13
         tick.BorderSizePixel = 0
         tick.Visible = false
         tick.Parent = canvas
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(1, 0)
-        corner.Parent = tick
+        local stroke = Instance.new("UIStroke")
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Thickness = 2
+        stroke.Color = Color3.fromRGB(28, 21, 28)
+        stroke.Transparency = 0.16
+        stroke.Parent = tick
         ticks[index] = tick
     end
 
@@ -165,7 +185,9 @@ function Kit.update(visual, worldPosition, diameter, progress, reduced, pulse, t
         visual.part.Size = newSize
         visual.lastSize = newSize
     end
-    local newFrame = CFrame.new(worldPosition + Vector3.new(0, 0.08, 0))
+    -- Separate perfectly overlapping warning canvases in depth.
+    local lift = kind == "Meteor" and 0.09 or 0.08
+    local newFrame = CFrame.new(worldPosition + Vector3.new(0, lift, 0))
     if visual.lastFrame ~= newFrame then
         visual.part.CFrame = newFrame
         visual.lastFrame = newFrame

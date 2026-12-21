@@ -249,13 +249,24 @@ function GroundFx.emit(root, kind, strength, tier)
     params.FilterType = Enum.RaycastFilterType.Include
     params.FilterDescendantsInstances = {map}
     params.IgnoreWater = true
+    params.RespectCanCollide = true
 
     local hit = workspace:Raycast(
         root.Position + Vector3.new(0, 1.4, 0),
         Vector3.new(0, -7.0, 0),
         params
     )
-    if not hit then return nil end
+    if not hit or hit.Normal.Y < 0.58 then return nil end
+    local support = hit.Instance
+    if support:IsA("BasePart") then
+        local collapse = support:GetAttribute("CollapsePhase")
+        local shutter = support:GetAttribute("BridgeShutterPhase")
+        if not support.CanCollide or support.Transparency >= 0.75
+            or collapse == "Warning" or collapse == "Gone"
+            or (shutter ~= nil and shutter ~= "Idle") then
+            return nil
+        end
+    end
     local basis = GroundFx.surfaceBasis(hit.Position, hit.Normal,
         root.CFrame.LookVector)
     if not basis then return nil end

@@ -8,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
+local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
@@ -396,6 +397,7 @@ local function refresh()
         transition(scale, 0.22, {Scale = 1}, Enum.EasingStyle.Back)
     end
 
+    local localAlert = imminentHazardOwnsNotice()
     -- A bounded skill badge, never a permanent fourth objective.
     -- Hide it in final rush so the urgent survival counter stays dominant.
     local parkour = math.clamp(
@@ -403,6 +405,7 @@ local function refresh()
         0, 7
     )
     parkourChip.Visible = parkour >= 2
+        and not localAlert
         and state.finalRush ~= true
         and state.challengeMetric ~= "highGround"
         and (not touchDevice or player:GetAttribute("VfxQualityTier") ~= "Low")
@@ -493,6 +496,9 @@ local function refresh()
         and CoreLocalization.arenaMechanicAction(
             localeId, state.arenaName, state.arenaMechanicMode
         ) or nil
+    local speedStatus = not rookieRound and state.doubleChaos ~= true
+        and SpeedSurgeFeedback.statusKey(primaryId, state.speedTempoPhase, tonumber(state.seconds))
+        or nil
     if state.finalRush then
         text = CoreLocalization.text(
             localeId,
@@ -507,6 +513,13 @@ local function refresh()
             math.max(1, math.floor(tonumber(state.overdriveSeconds) or 1))
         )
         color = UITheme.Colors.Gold
+    elseif localAlert then
+        -- Only the upper card gives the local action. The lower bar
+        -- keeps the round clock instead of a competing tactical verb.
+        text = CoreLocalization.text(
+            localeId, "SURVIVE_SECONDS",
+            math.max(0, math.floor(tonumber(state.seconds) or 0)))
+        color = UITheme.Colors.Text
     elseif not rookieRound and state.impactWaveMode == "Sweep" then
         -- During a moving front, the tactical cue is more useful than
         -- repeating INTENSE/FASTER. Keep the actual hazard and timer in
@@ -519,13 +532,6 @@ local function refresh()
     elseif not rookieRound and state.doubleCollapseUnlocked == true then
         text = CoreLocalization.text(localeId, "DOUBLE_COLLAPSE")
         color = UITheme.Colors.Orange
-    elseif not state.doubleChaos and introAction and imminentHazardOwnsNotice() then
-        -- The active warning already says what to do. Do not send the
-        -- player toward an optional arena mechanic at the same time.
-        text = CoreLocalization.text(
-            localeId, "SURVIVE_SECONDS",
-            math.max(0, math.floor(tonumber(state.seconds) or 0)))
-        color = UITheme.Colors.Text
     elseif not state.doubleChaos and introAction then
         -- First-time players also need one concrete, enabled map action:
         -- climb, move or activate a real arena mechanism. The server
@@ -535,6 +541,9 @@ local function refresh()
         -- higher priority. Reuse the existing pill, never add an overlay.
         text = introAction
         color = UITheme.Colors.Cyan
+    elseif speedStatus then
+        text = CoreLocalization.text(localeId, speedStatus)
+        color = state.speedTempoPhase == "Recover" and UITheme.Colors.Cyan or UITheme.Colors.Violet
     elseif state.doubleChaos then
         text = tostring(state.fusionName or CoreLocalization.text(localeId, "CHAOS_FUSION"))
         color = UITheme.Colors.Violet
@@ -639,8 +648,7 @@ if touchDevice then
         local imminentHazard = imminentHazardOwnsNotice()
         if imminentHazard == lastImminentHazard then return end
         lastImminentHazard = imminentHazard
-        if currentState and currentState.phase == "round"
-            and currentState.arenaMechanicIntro == true then
+        if currentState and currentState.phase == "round" then
             refresh()
         end
     end)

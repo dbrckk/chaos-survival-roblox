@@ -9,6 +9,7 @@ local HazardWarningSignatureRules = require(ReplicatedStorage.Shared.HazardWarni
 local GroundOutline = require(script.Parent.HazardGroundOutlineKit)
 local BombChargeRules = require(ReplicatedStorage.Shared.BombChargeRules)
 local BombChargeKit = require(script.Parent.BombChargeKit)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
 local tracked = {}
@@ -139,6 +140,28 @@ local function syncShockSignature(part, state, diameter, progress, reduced)
 end
 
 
+local function updatePulseLabel(state, alpha, reduced)
+    local text = state.warningText
+    local secondsLeft = math.max(0, state.duration * (1 - alpha))
+    local tenths = HazardWarningSignatureRules.displayTenths(secondsLeft)
+    local jumpNow = state.kind == "JumpShock"
+        and secondsLeft <= HazardWarningSignatureRules.JumpNowWindow
+    if tenths and (tenths ~= state.pulseTenths or jumpNow ~= state.jumpNow) then
+        state.pulseTenths, state.jumpNow = tenths, jumpNow
+        local prefix = state.kind == "JumpShock"
+            and HazardWarningSignatureRules.jumpPrompt(
+                secondsLeft, player.LocaleId, CoreLocalization)
+            or CoreLocalization.text(player.LocaleId, "ALERT_FREEZE")
+        text.Text = prefix .. "   " .. CoreLocalization.text(
+            player.LocaleId, "ALERT_SECONDS", tenths / 10)
+    end
+    local step = reduced and 8 or math.max(1, math.ceil((1 - alpha) * 8))
+    if step ~= state.railStep then
+        state.railStep = step
+        state.pulseRail.Size = UDim2.fromScale(step / 8, 1)
+    end
+end
+
 local function ensureRenderLoop()
     if loopStarted then
         return
@@ -146,15 +169,11 @@ local function ensureRenderLoop()
     loopStarted = true
 
     task.spawn(function()
-        while true do
-            if next(tracked) == nil then
-                task.wait(0.18)
-                continue
-            end
-
+        while next(tracked) ~= nil do
             currentTier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"),
                 UserInputService.TouchEnabled)
             task.wait(math.max(1 / 30, currentTier.UpdateInterval))
+            if next(tracked) == nil then break end
 
             -- All simultaneous warnings must use the SAME authoritative
             -- server-time snapshot: fewer engine calls and synchronized
@@ -220,16 +239,15 @@ local function ensureRenderLoop()
                     or ((math.sin(alpha * math.pi * 6) + 1) * 0.5)
 
                 if state.kind == "Freeze" then
-                    local freezePeak = 0.12 * currentTier.Scale
-                    local transparency = reduced and 0.82 or math.clamp(
-                        0.84 - (freezePeak * math.sin(alpha * math.pi)),
-                        0.69,
-                        0.92
-                    )
-                    if part.Transparency ~= transparency then
-                        part.Transparency = transparency
+                    local modifier = HazardWarningSignatureRules.globalWashModifier("Freeze", reduced)
+                    if part.LocalTransparencyModifier ~= modifier then
+                        part.LocalTransparencyModifier = modifier
                     end
                 elseif state.kind == "JumpShock" then
+                    local modifier = HazardWarningSignatureRules.globalWashModifier("JumpShock", reduced)
+                    if part.LocalTransparencyModifier ~= modifier then
+                        part.LocalTransparencyModifier = modifier
+                    end
                     -- In ReduceMotion, show the final hazard coverage at once
                     -- instead of sweeping a large luminous disc across sightlines.
                     local diameter = HazardWarningSignatureRules.visualDiameter(
@@ -250,30 +268,26 @@ local function ensureRenderLoop()
                     )
                     local newSize = Vector3.new(diameter, part.Size.Y, diameter)
                     if part.Size ~= newSize then part.Size = newSize end
-                    -- An opaque warning disc conceals the platform edges
-                    -- and any escape route. Keep a restrained fill, with
-                    -- the strong hollow perimeter as the primary signal.
-                    local base = state.kind == "Meteor" and 0.69 or 0.66
-                    local transparency = reduced and 0.62
-                        or math.clamp(base - alpha * 0.10 - pulse * 0.05, 0.47, 0.78)
-                    if part.Transparency ~= transparency then
-                        part.Transparency = transparency
-                    end
-
+                    -- Keep the exact, fixed danger boundary visible
+                    -- from the start; the old changing fill is secondary.
+                    local contourVisible = false
                     if state.ring then
-                        -- The actual warning Part, server damage and the
-                        -- close-range escape arrows are never distance-culled.
-                        -- Only the optional hollow SurfaceGui is throttled.
                         local viewerDistance = contourViewer
                             and (contourViewer - part.Position).Magnitude or nil
-                        if GroundOutline.syncVisibility(
+                        contourVisible = GroundOutline.syncVisibility(
                             state.ring, currentTier.Name, viewerDistance
-                        ) then
+                        )
+                        if contourVisible then
                             GroundOutline.update(
-                                state.ring, part.Position, diameter,
+                                state.ring, part.Position, state.endSize,
                                 alpha, reduced, pulse, currentTier.Name
                             )
                         end
+                    end
+                    local transparency = GroundOutline.fillTransparency(
+                        state.kind, alpha, pulse, reduced, contourVisible)
+                    if part.Transparency ~= transparency then
+                        part.Transparency = transparency
                     end
                 end
 
@@ -287,42 +301,33 @@ local function ensureRenderLoop()
                 end
 
                 if state.label and state.label.Parent then
-                    local labelVisible = selectedLabels[part] == true
+                    local global = state.pulseRail ~= nil
+                    -- Keep a single instruction on touch during compound
+                    -- warnings. At the same time, a spectator without a
+                    -- personal HUD still gets the world timing label.
+                    local duplicate = global and UserInputService.TouchEnabled
+                        and MobileHudNotices.current() == "imminent-hazard"
+                    local labelVisible = selectedLabels[part] == true and not duplicate
                     if state.label.Enabled ~= labelVisible then
                         state.label.Enabled = labelVisible
                     end
-                    local maxDistance = (state.kind == "Freeze"
-                        or state.kind == "JumpShock") and 180
+                    local maxDistance = global and 180
                         or HazardWarningSignatureRules.labelDistance(currentTier.Name)
                     if state.label.MaxDistance ~= maxDistance then
                         state.label.MaxDistance = maxDistance
                     end
                     if labelVisible then
-                    state.label.StudsOffsetWorldSpace = Vector3.new(
-                        0,
-                        reduced and 2.66 or (2.6 + pulse * 0.18),
-                        0
-                    )
-                    -- Registered warning labels do not change identity.
-                    -- Avoid an Instance tree search on every 30 Hz tick
-                    -- for every simultaneous hazard.
-                    local text = state.warningText
-                    if text and text.Parent then
-                        if state.kind == "JumpShock" then
-                            local remaining = state.duration * (1 - alpha)
-                            local nowPhase = remaining <= HazardWarningSignatureRules.JumpNowWindow
-                            if nowPhase ~= state.promptNow then
-                                text.Text = HazardWarningSignatureRules.jumpPrompt(
-                                    remaining, player.LocaleId, CoreLocalization
-                                ) or text.Text
-                                state.promptNow = nowPhase
-                            end
+                        local text = state.warningText
+                        if global then
+                            updatePulseLabel(state, alpha, reduced)
+                        else
+                            state.label.StudsOffsetWorldSpace = Vector3.new(
+                                0, reduced and 2.66 or (2.6 + pulse * 0.18), 0)
+                            text.TextTransparency = reduced and 0.02
+                                or math.clamp(0.02 + alpha * 0.22, 0, 1)
+                            text.TextStrokeTransparency = reduced and 0.42
+                                or math.clamp(0.42 + alpha * 0.30, 0, 1)
                         end
-                        text.TextTransparency = reduced and 0.02
-                            or math.clamp(0.02 + alpha * 0.22, 0, 1)
-                        text.TextStrokeTransparency = reduced and 0.42
-                            or math.clamp(0.42 + alpha * 0.30, 0, 1)
-                    end
                     end
                 end
 
@@ -339,6 +344,7 @@ local function ensureRenderLoop()
                 end
             end
         end
+        loopStarted = false
     end)
 end
 
@@ -403,6 +409,7 @@ local function register(part, snapshot)
     end
 
     local kind = snapshot.Kind
+    local global = kind == "Freeze" or kind == "JumpShock"
 
     local ring = nil
     if kind == "Meteor" or kind == "Bomb" then
@@ -423,7 +430,7 @@ local function register(part, snapshot)
     local label = Instance.new("BillboardGui")
     label.Name = kind .. "WarningLabelLocal"
     label.Adornee = part
-    label.Size = UDim2.fromOffset(132, 32)
+    label.Size = global and UDim2.fromOffset(170, 34) or UDim2.fromOffset(132, 32)
     label.StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0)
     -- A dozen always-on-top world labels obscure the player's avatar on
     -- narrow Android cameras. Depth test labels, keep the ground ring.
@@ -478,8 +485,27 @@ local function register(part, snapshot)
     stroke.Transparency = 0.35
     stroke.Parent = warningText
 
+    local pulseRail = nil
+    if global then
+        local railTrack = Instance.new("Frame")
+        railTrack.Name = "TimeUntilPulse"
+        railTrack.Size = UDim2.new(1, -48, 0, 3)
+        railTrack.Position = UDim2.new(0, 38, 1, -5)
+        railTrack.BackgroundColor3 = Color3.fromRGB(38, 60, 77)
+        railTrack.BorderSizePixel = 0
+        railTrack.ZIndex = 3
+        railTrack.Parent = warningText
+        pulseRail = Instance.new("Frame")
+        pulseRail.Size = UDim2.fromScale(1, 1)
+        pulseRail.BackgroundColor3 = warningText.TextColor3
+        pulseRail.BorderSizePixel = 0
+        pulseRail.ZIndex = 4
+        pulseRail.Parent = railTrack
+    end
+
     -- A new authoritative marker invalidates the throttled slot cache.
     chargeRefreshAt = 0
+    if global then labelRefreshAt = 0 end
     tracked[part] = {
         startedAt = snapshot.StartedAt,
         kind = kind,
@@ -492,9 +518,7 @@ local function register(part, snapshot)
         deck = signatureDeck,
         label = label,
         warningText = warningText,
-        promptNow = kind == "JumpShock"
-            and remainingWarning <= HazardWarningSignatureRules.JumpNowWindow
-            or nil,
+        pulseRail = pulseRail,
     }
 
     -- Initial client appearance must also use the authoritative elapsed
@@ -503,17 +527,22 @@ local function register(part, snapshot)
     local diameter = HazardWarningSignatureRules.visualDiameter(
         snapshot.StartSize, snapshot.EndSize, snapshot.Progress, reduced
     )
+    if global then
+        part.LocalTransparencyModifier = HazardWarningSignatureRules.globalWashModifier(kind, reduced)
+    end
     if ring then
-        -- A late-joining mobile client must not show the initial server
-        -- disc while the local contour already reflects elapsed warning time.
         part.Size = Vector3.new(diameter, part.Size.Y, diameter)
         local pulse = reduced and 0.5
             or (math.sin(snapshot.Progress * math.pi * 6) + 1) * 0.5
-        local base = kind == "Meteor" and 0.69 or 0.66
-        part.Transparency = reduced and 0.62
-            or math.clamp(base - snapshot.Progress * 0.10 - pulse * 0.05, 0.47, 0.78)
+        local viewer = bombViewerPosition()
+        local contourVisible = GroundOutline.syncVisibility(
+            ring, currentTier.Name,
+            viewer and (viewer - part.Position).Magnitude or nil
+        )
+        part.Transparency = GroundOutline.fillTransparency(
+            kind, snapshot.Progress, pulse, reduced, contourVisible)
         GroundOutline.update(
-            ring, part.Position, diameter, snapshot.Progress,
+            ring, part.Position, snapshot.EndSize, snapshot.Progress,
             reduced, pulse, currentTier.Name
         )
     elseif kind == "JumpShock" then
@@ -522,8 +551,6 @@ local function register(part, snapshot)
         part.Size = Vector3.new(part.Size.X, diameter, diameter)
         part.Transparency = reduced and 0.78
             or (0.62 + 0.27 * snapshot.Progress)
-    elseif kind == "Freeze" and reduced then
-        part.Transparency = 0.82
     end
     if kind == "JumpShock" then
         syncShockSignature(part, tracked[part], diameter, snapshot.Progress, reduced)

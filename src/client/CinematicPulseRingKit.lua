@@ -16,8 +16,24 @@ function CinematicPulseRingKit.segmentFrame(centerCF, radius, index, count)
         * CFrame.Angles(0, -(angle + math.pi * 0.5), 0)
 end
 
+-- Keep generic transition rings as-is. The hazards reuse the same
+-- segment count: meteor fractures point into the crater, pressure arcs
+-- lie tangent to the ground wave. Neither becomes a filled flash.
+function CinematicPulseRingKit.hazardSegment(centerCF, radius, index, count, kind)
+    local angle = (index - 1) / count * math.pi * 2
+    local meteor = kind == "Meteor"
+    if meteor then angle += math.pi / count end
+    local distance = radius * (meteor and (index % 2 == 0 and 0.88 or 0.98) or 1)
+    local frame = centerCF * CFrame.new(
+        math.cos(angle) * distance, 0, math.sin(angle) * distance)
+        * CFrame.Angles(0, -(angle + (meteor and 0 or math.pi * 0.5)), 0)
+    local length = 2 * radius * math.sin(math.pi / count)
+        * (meteor and 0.36 or 0.71)
+    return frame, Vector3.new(math.max(0.42, length), 0.055, meteor and 0.29 or 0.22)
+end
+
 function CinematicPulseRingKit.emit(parent, name, centerCF, color, startDiameter,
-        endDiameter, duration, tier, reduceMotion, alpha)
+        endDiameter, duration, tier, reduceMotion, alpha, signature)
     local count = CinematicPulseRingKit.segmentCount(tier)
     local result = {}
     if not parent or typeof(centerCF) ~= "CFrame" or typeof(color) ~= "Color3"
@@ -29,7 +45,7 @@ function CinematicPulseRingKit.emit(parent, name, centerCF, color, startDiameter
 
     local targetRadius = endDiameter * 0.5
     local initialRadius = reduceMotion and targetRadius
-        or math.clamp(startDiameter * 0.5, 0.30, targetRadius)
+        or math.clamp(startDiameter * 0.5, math.min(0.30, targetRadius), targetRadius)
     local durationSeconds = reduceMotion and math.min(duration, 0.24) or duration
     local initialAlpha = math.clamp(alpha or 0.40, 0.25, 0.78)
     local function segmentSize(radius)
@@ -37,11 +53,20 @@ function CinematicPulseRingKit.emit(parent, name, centerCF, color, startDiameter
             0.055, 0.18)
     end
 
+    local function segment(radius, index)
+        if signature == "Meteor" or signature == "Bomb" then
+            return CinematicPulseRingKit.hazardSegment(centerCF, radius, index, count, signature)
+        end
+        return CinematicPulseRingKit.segmentFrame(centerCF, radius, index, count),
+            segmentSize(radius)
+    end
     for i = 1, count do
         local piece = Instance.new("Part")
         piece.Name = name .. "_Arc" .. i
-        piece.Size = segmentSize(initialRadius)
-        piece.CFrame = CinematicPulseRingKit.segmentFrame(centerCF, initialRadius, i, count)
+        local initialFrame, initialSize = segment(initialRadius, i)
+        local targetFrame, targetSize = segment(targetRadius, i)
+        piece.Size = initialSize
+        piece.CFrame = initialFrame
         piece.Anchored = true
         piece.CanCollide = false
         piece.CanTouch = false
@@ -56,8 +81,8 @@ function CinematicPulseRingKit.emit(parent, name, centerCF, color, startDiameter
             piece,
             TweenInfo.new(durationSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
             {
-                CFrame = CinematicPulseRingKit.segmentFrame(centerCF, targetRadius, i, count),
-                Size = segmentSize(targetRadius),
+                CFrame = targetFrame,
+                Size = targetSize,
                 Transparency = 1,
             }
         ):Play()

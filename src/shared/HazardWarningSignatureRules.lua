@@ -182,7 +182,7 @@ end
 -- the priority, so we never replace an imminent dodge with "GET READY".
 -- Pure logic for reproducible Android QA without simulating any damage.
 function HazardWarningSignatureRules.mobileActionCue(
-    escapeClearance, escapeRemaining, shockRemaining
+    escapeClearance, escapeRemaining, shockRemaining, localSweep
 )
     local function finite(value)
         return type(value) == "number" and value == value
@@ -196,7 +196,38 @@ function HazardWarningSignatureRules.mobileActionCue(
         return "shock"
     end
     if escape then return "escape" end
+    -- A real lane that already contains the player outranks the blue
+    -- wave's anticipation, but not the final window to jump.
+    if localSweep == true then return "harbor" end
     if shock then return "shock" end
+    return nil
+end
+
+-- Ceil the tenth: a live cue never shows 0.0 s and never implies
+-- the deadline has already passed. An absent clock is an active phase.
+function HazardWarningSignatureRules.displayTenths(remaining)
+    if type(remaining) ~= "number" or remaining ~= remaining
+        or remaining <= 0 or remaining == math.huge then
+        return nil
+    end
+    return math.ceil(remaining * 10)
+end
+
+-- An arena-wide pulse affects the entire active roster, not just
+-- avatars under the low decorative cylinder. Keep it as a faint wash:
+-- a growing opaque floor falsely reads as a spatial danger boundary.
+function HazardWarningSignatureRules.globalWashModifier(kind, reduced)
+    if kind == "Freeze" then return reduced == true and 0.94 or 0.89 end
+    if kind == "JumpShock" then return reduced == true and 0.96 or 0.91 end
+    return nil
+end
+
+function HazardWarningSignatureRules.pulseCue(cueMode, freezeRemaining, frozen)
+    -- Normally Freeze isn't paired with strikes or JumpShock. Keep a
+    -- verified emergency authoritative even if metadata briefly overlaps.
+    if cueMode ~= nil then return cueMode end
+    if frozen == true then return "frozen" end
+    if finitePositive(freezeRemaining, 0.021) then return "freeze" end
     return nil
 end
 
