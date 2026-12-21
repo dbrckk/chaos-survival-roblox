@@ -234,7 +234,7 @@ describe("Authenticated district sidewall restoration (engine)", function()
         local strut = make("ApprovedOrbitalReactorLandmarkTemplates","Strut",138666009076890,
             "OriginalOrbitalReactorLandmark3D",{{1.1,1.24,8.46},{.872,.8638,7.96}})
         local bucket = assert(workspace:FindFirstChild("ApprovedNorthSignatureFinishingLocal"))
-        local counts = {Classic=2,Towers=11,Crossroads=9,Orbital=8,Harbor=13}
+        local counts = {Classic=2,Towers=11,Crossroads=9,Orbital=7,Harbor=13}
         local existing = {
             Classic="ReceiverDishWest",Towers="OverheadServiceBridge",
             Crossroads="UpperExchange",Orbital="ReactorArc1",Harbor="QuayCraneSpanningBeam",
@@ -270,7 +270,26 @@ describe("Authenticated district sidewall restoration (engine)", function()
             task.wait()
             sync("High",0)
             assert(foundation.Parent == bucket and NorthSignature.replacedNativeCount() == counts[variant])
-            if variant == "Harbor" then
+            if variant == "Orbital" then
+                local collar = owner.CoreRetainer
+                assert(collar.Shape == Enum.PartType.Cylinder
+                    and collar.Material == Enum.Material.CeramicTiles)
+                assert(collar.Transparency == originals[collar]
+                    and not bucket:FindFirstChild("CoreRetainer"))
+                assert(owner.RingSupportLeft.Transparency == 1
+                    and owner.RingSupportRight.Transparency == 1)
+                tower:SetAttribute("Original3DAssetId",1)
+                task.wait()
+                assert(owner.RingSupportLeft.Transparency == originals[owner.RingSupportLeft]
+                    and owner.RingSupportRight.Transparency == originals[owner.RingSupportRight]
+                    and owner.RingFootLeft.Transparency == originals[owner.RingFootLeft]
+                    and owner.RingFootRight.Transparency == originals[owner.RingFootRight])
+                assert(owner.SuspendedReactorCore.Transparency == 1
+                    and collar.Transparency == originals[collar])
+                tower:SetAttribute("Original3DAssetId",137744886537150)
+                sync("High",0)
+                assert(NorthSignature.replacedNativeCount() == counts.Orbital)
+            elseif variant == "Harbor" then
                 local hoist = bucket.QuayHoistPort:FindFirstChildWhichIsA("MeshPart")
                 local axis = hoist.Size.X > hoist.Size.Z and hoist.CFrame.RightVector or hoist.CFrame.LookVector
                 assert(math.abs(axis:Dot(Vector3.yAxis)) > .999 and math.max(hoist.Size.X,hoist.Size.Z) >= 16.9)
@@ -325,7 +344,7 @@ describe("Authenticated district sidewall restoration (engine)", function()
             owner:Destroy()
             arena.Parent:Destroy()
         end
-        expect(total).toBe(43)
+        expect(total).toBe(42)
         for _,holder in pairs(holders) do holder:Destroy() end
     end)
     it("restores five native district sidewalls immediately on revoked source or native mutation", function()

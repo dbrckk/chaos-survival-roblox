@@ -87,7 +87,8 @@ for _,side in ipairs({-1,1}) do
 
     local ring = side == -1 and "Left" or "Right"
     table.insert(profiles.Orbital,assembly("ForgedRingSupport"..ring,TOWER,{
-        native("RingSupport"..ring,V(3.3,24,3.5),T(side*17,12,0)),
+        native("RingSupport"..ring,V(3.25,24.2,4.0),
+            T(side*16.8,12,0)*CFrame.Angles(0,0,side*math.rad(4))),
         native("RingFoot"..ring,V(7,6,8),T(side*17,3,0)*yaw,"WedgePart"),
     },T(side*17,12,0),V(6.7,24,7.2)))
 
@@ -116,8 +117,8 @@ table.insert(profiles.Crossroads,fitting(SIGNAL,"SignalCrown",V(5.6,3.4,2.8),
     T(0,54,0),"WedgePart",nil,false,true))
 table.insert(profiles.Orbital,fitting(CORE,"SuspendedReactorCore",V(10,10,10),
     T(0,29,0),"Ball",V(10.7,10.7,10.7),false,true))
-table.insert(profiles.Orbital,fitting(BEAM,"CoreRetainer",V(13,1.4,3),
-    T(0,29,0),nil,V(13,1.4,3)))
+-- The ceramic collar belongs to the native monument in both torus profiles.
+-- It is not a rectangular strut and must not be masked by the BEAM source.
 
 table.insert(profiles.Harbor,fitting(FOOT,"QuayCargoStack",V(21,4.2,9),T(0,4.1,0)))
 table.insert(profiles.Harbor,fitting(BEAM,"QuaySpreader",V(25,.8,1.8),T(0,23,-2.5)))

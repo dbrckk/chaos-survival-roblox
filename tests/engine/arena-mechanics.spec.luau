@@ -356,10 +356,17 @@ describe("Arena mechanics", function()
             OnCleanup = {},
             EnableSkybridgePressure = false,
         })).toBe(false)
-        pressure.setPhase(snapshot, "Warning", workspace:GetServerTimeNow())
+        local startedAt = workspace:GetServerTimeNow()
+        pressure.setPhase(snapshot, "Warning", startedAt)
         expect(bridge:GetAttribute("CollapsePhase")).toBe("Warning")
         expect(bridge.CanCollide).toBe(true)
-        expect(bridge.Material).toBe(Enum.Material.Neon)
+        -- The server warning is matte; the independently replicated collapse
+        -- window drives the visible client marks without bleaching the deck.
+        expect(bridge.Material).toBe(Enum.Material.Metal)
+        expect(bridge.Color).toBe(Color3.fromRGB(193, 113, 24))
+        expect(bridge:GetAttribute("CollapseWarningStartedAt")).toBe(startedAt)
+        expect(bridge:GetAttribute("CollapseWarningEndsAt"))
+            .toBe(startedAt + pressure.WarningSeconds)
         pressure.setPhase(snapshot, "Gone")
         expect(bridge.CanCollide).toBe(false)
         expect(bridge.Transparency).toBe(1)
@@ -368,6 +375,8 @@ describe("Arena mechanics", function()
         end
         pressure.setPhase(snapshot, nil)
         expect(bridge:GetAttribute("CollapsePhase") == nil).toBe(true)
+        expect(bridge:GetAttribute("CollapseWarningStartedAt") == nil).toBe(true)
+        expect(bridge:GetAttribute("CollapseWarningEndsAt") == nil).toBe(true)
         expect(bridge.CanCollide).toBe(snapshot.canCollide)
         expect(bridge.Material).toBe(snapshot.material)
         expect(bridge.Color).toBe(snapshot.color)
