@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
+local UserInputService = game:GetService("UserInputService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -98,12 +99,15 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 bindCamera()
 
 local active = false
+local activeArena = nil
+local generation = 0
 local smoothedPressure = 0
 local loopStarted = false
 local ensureRenderLoop
 
 local function qualityScale()
-    local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    local tier = VfxQuality.deviceTier(
+        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
     local scale = tier.Name == "Low" and 0.55 or (tier.Name == "Medium" and 0.78 or 1)
     if player:GetAttribute("ReduceMotion") == true then
         scale *= 0.35
@@ -115,7 +119,11 @@ local function arenaBase()
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
     local base = arena and arena:FindFirstChild("Base")
-    return base and base:IsA("BasePart") and base or nil
+    if not base or not base:IsA("BasePart")
+        or base:GetAttribute("ShrinkBoundaryActive") ~= true
+        or (activeArena ~= nil and arena:GetAttribute("VariantId") ~= activeArena)
+    then return nil end
+    return base
 end
 
 local function rootPart()
@@ -140,80 +148,82 @@ local function edgePressure(base, root)
     return 1 - math.clamp(nearest / warningDistance, 0, 1)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    active = state
-        and state.phase == "round"
-        and table.find(state.disasterIds or {}, "ShrinkingArena") ~= nil
+local supportQuery = RaycastParams.new()
+supportQuery.RespectCanCollide = true
 
-    if not active then
-        smoothedPressure = 0
-        frame.Visible = false
-        centerCue.Visible = false
-        frame.BackgroundTransparency = 1
-    elseif ensureRenderLoop then
-        ensureRenderLoop()
+local function elevatedSupport(base, root)
+    local rig = root.Parent
+    local humanoid = rig and rig:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.FloorMaterial == Enum.Material.Air then return false end
+    -- Only query near the edge; never raycast in the middle or while
+    -- airborne. A real collidable deck changes whether the base's edge
+    -- is relevant; decorative strips and void receive no exemption.
+    if root.Position.Y <= base.Position.Y + base.Size.Y * 0.5 + 2.8 then
+        return false
     end
+    supportQuery.FilterDescendantsInstances = {rig}
+    local depth = math.max(4.5, humanoid.HipHeight + root.Size.Y * 0.5 + 0.8)
+    local hit = workspace:Raycast(root.Position, Vector3.new(0, -depth, 0), supportQuery)
+    return hit ~= nil and hit.Instance ~= base
+        and hit.Position.Y > base.Position.Y + base.Size.Y * 0.5 + 0.4
+end
+
+local function clear()
+    smoothedPressure = 0
+    frame.Visible = false
+    centerCue.Visible = false
+    frame.BackgroundTransparency = 1
+end
+
+stateEvent.OnClientEvent:Connect(function(state)
+    local nextActive = type(state) == "table" and state.phase == "round"
+        and type(state.disasterIds) == "table"
+        and table.find(state.disasterIds, "ShrinkingArena") ~= nil
+    local nextArena = nextActive and state.arenaId or nil
+    if nextActive ~= active or nextArena ~= activeArena then
+        generation += 1
+        clear()
+    end
+    active = nextActive
+    activeArena = nextArena
+    if active and ensureRenderLoop then ensureRenderLoop() end
 end)
 
 ensureRenderLoop = function()
-    if loopStarted then
-        return
-    end
+    if loopStarted or not active then return end
     loopStarted = true
-
     task.spawn(function()
-        while true do
-            if not active then
-                frame.Visible = false
-                centerCue.Visible = false
-                task.wait(0.24)
-                continue
-            end
-
+        while active do
+            local token = generation
             local scale, tier = qualityScale()
-            local cadence = tier.Name == "Low" and 0.12 or 0.075
-            local elapsed = task.wait(cadence)
+            local elapsed = task.wait(tier.Name == "Low" and 0.12 or 0.075)
+            if not active or token ~= generation then continue end
 
             if player:GetAttribute("RoundParticipant") ~= true
                 or player:GetAttribute("RoundEliminated") == true
-            then
-                frame.Visible = false
-                centerCue.Visible = false
-                continue
-            end
+            then clear() continue end
 
-            local base = arenaBase()
-            local root = rootPart()
-            if not base or not root then
-                frame.Visible = false
-                centerCue.Visible = false
-                continue
-            end
-
+            local base, root = arenaBase(), rootPart()
+            if not base or not root then clear() continue end
             local pressure = edgePressure(base, root)
+            if pressure > 0.05 and elevatedSupport(base, root) then
+                clear()
+                continue
+            end
             smoothedPressure += (pressure - smoothedPressure)
                 * math.clamp(elapsed * 12, 0, 1)
 
-            if smoothedPressure < 0.05 then
-                frame.Visible = false
-                centerCue.Visible = false
-                continue
-            end
-
-            frame.Visible = true
-            centerCue.Visible = smoothedPressure >= 0.55
+            frame.Visible = smoothedPressure >= 0.05
+            -- Hysteresis prevents prompt chatter as a player straddles
+            -- the threshold; accessibility still gets the same static text.
+            centerCue.Visible = smoothedPressure >= (centerCue.Visible and 0.43 or 0.55)
             local reduced = player:GetAttribute("ReduceMotion") == true
-            local pulse = reduced
-                and 0.5
-                or ((math.sin(os.clock() * 6.2) + 1) * 0.5)
-            local alpha = smoothedPressure * scale
+            local pulse = reduced and 0.5 or ((math.sin(os.clock() * 6.2) + 1) * 0.5)
             frame.BackgroundTransparency = math.clamp(
-                0.985 - alpha * (0.13 + pulse * 0.05),
-                0.78,
-                0.985
+                0.985 - smoothedPressure * scale * (0.13 + pulse * 0.05), 0.78, 0.985
             )
         end
+        loopStarted = false
     end)
 end
-
 ensureRenderLoop()

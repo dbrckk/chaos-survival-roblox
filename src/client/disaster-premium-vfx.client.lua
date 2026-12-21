@@ -32,8 +32,8 @@ end
 -- keep its color/transparency consistent through quality switches.
 -- No custom texture, extra mesh, emitter, or additional render pass.
 local function lavaSurfaceAlpha(tierName, reduced, pulse)
-    local base = tierName == "Low" and 0.23 or 0.13
-    return base + (reduced and 0 or math.clamp(pulse, 0, 1) * 0.08)
+    local base = tierName == "Low" and 0.12 or 0.05
+    return base + (reduced and 0 or math.clamp(pulse, 0, 1) * 0.035)
 end
 
 local function localPart(name, size, color, material, className)
@@ -82,7 +82,7 @@ local function bindLava(lava)
     local surface = localPart(
         "LavaSurfaceLocal",
         Vector3.new(math.max(1, lava.Size.X - 1.2), 0.12, math.max(1, lava.Size.Z - 1.2)),
-        Color3.fromRGB(235, 104, 40),
+        Color3.fromRGB(206, 84, 37),
         Enum.Material.CrackedLava
     )
     -- Place the overlay immediately: the dormant renderer may be sleeping
@@ -93,6 +93,8 @@ local function bindLava(lava)
 
     local attachment = Instance.new("Attachment")
     attachment.Name = "LavaHeatLocal"
+    -- Birth at the actual contact plane, not under four studs of lava.
+    attachment.Position = Vector3.new(0, lava.Size.Y * 0.5 + 0.16, 0)
     attachment.Parent = lava
     table.insert(instances, attachment)
 
@@ -479,12 +481,18 @@ ensureRenderLoop = function()
             if surface.Size ~= nextSize then surface.Size = nextSize end
             if surface.CFrame ~= nextFrame then surface.CFrame = nextFrame end
             local nextColor = Color3.fromRGB(
-                235, 92 + math.floor(pulse * 32), 40
+                206, 78 + math.floor(pulse * 12), 37
             )
             if surface.Color ~= nextColor then surface.Color = nextColor end
             local nextAlpha = lavaSurfaceAlpha(tier.Name, reduceMotion, pulse)
             if surface.Transparency ~= nextAlpha then
                 surface.Transparency = nextAlpha
+            end
+        end
+        if lavaState.attachment.Parent == lava then
+            local emissionPoint = Vector3.new(0, lava.Size.Y * 0.5 + 0.16, 0)
+            if lavaState.attachment.Position ~= emissionPoint then
+                lavaState.attachment.Position = emissionPoint
             end
         end
         if lavaState.embers and lavaState.embers.Parent then

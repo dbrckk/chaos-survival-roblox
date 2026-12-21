@@ -188,6 +188,7 @@ function D.start(ctx)
             D.setCosmeticsPhase(state.cosmetics, nil)
             part:SetAttribute("CollapsePhase", nil)
             part:SetAttribute("CollapseWarningStartedAt", nil)
+            part:SetAttribute("CollapseWarningEndsAt", nil)
         end
     end
 
@@ -230,9 +231,10 @@ function D.start(ctx)
                     -- A single timestamp synchronizes both clear warning
                     -- contours on spectators, humans and mobile clients.
                     p:SetAttribute("CollapseWarningStartedAt", serverStart)
+                    p:SetAttribute("CollapseWarningEndsAt", serverStart + D.WarningSeconds)
                     p:SetAttribute("CollapsePhase", "Warning")
-                    p.Color = Color3.fromRGB(255, 205, 70)
-                    p.Material = Enum.Material.Neon
+                    p.Color = Color3.fromRGB(193, 113, 24)
+                    p.Material = Enum.Material.Metal
 
                     -- Local animated warning edges use the same contract as
                     -- single-platform waves; only physical decks disappear.

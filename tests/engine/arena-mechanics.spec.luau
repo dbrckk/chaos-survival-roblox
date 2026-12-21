@@ -35,7 +35,7 @@ describe("Arena mechanics", function()
         part:SetAttribute("CollapsePhase", "Warning")
         expect(rules.shouldDisplay(part, current)).toBe(true)
         part:SetAttribute("CollapsePhase", "Gone")
-        expect(rules.shouldDisplay(part, current)).toBe(true)
+        expect(rules.shouldDisplay(part, current)).toBe(false)
         part:SetAttribute("CollapsePhase", "Restored")
         expect(rules.shouldDisplay(part, current)).toBe(false)
 
