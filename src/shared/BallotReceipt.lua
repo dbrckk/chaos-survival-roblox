@@ -64,4 +64,34 @@ function BallotReceipt.expire(model, intent, now)
     return true
 end
 
+function BallotReceipt.voteCount(raw)
+    local value = tonumber(raw)
+    if not value or value ~= value or value < 0 or value >= math.huge then return 0 end
+    return math.floor(value)
+end
+
+function BallotReceipt.leadership(options)
+    local maximum, leaders = 0, 0
+    for _, option in ipairs(options) do
+        local count = BallotReceipt.voteCount(option.votes)
+        if count > maximum then
+            maximum, leaders = count, 1
+        elseif count > 0 and count == maximum then
+            leaders += 1
+        end
+    end
+    return maximum, leaders
+end
+
+function BallotReceipt.leaderStatus(count, maximum, leaders)
+    if count <= 0 or count ~= maximum then return nil end
+    return leaders == 1 and "leading" or (leaders > 1 and "tied" or nil)
+end
+
+-- Don't announce an acknowledgment superseded by a more recent tap.
+-- The old vote still counts until the server confirms the replacement.
+function BallotReceipt.shouldPlayConfirmation(model, requestId, previous)
+    return model.isOpen and requestId == model.request and model.confirmed ~= previous
+end
+
 return BallotReceipt

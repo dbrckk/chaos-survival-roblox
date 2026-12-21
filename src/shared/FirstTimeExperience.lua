@@ -91,6 +91,7 @@ function FirstTimeExperience.voteRenderKey(options, selected, compact)
         add(option.id)
         add(option.name or "CHAOS")
         add(option.hint)
+        add(option.style)
         add(tonumber(option.votes) or 0)
     end
     return table.concat(pieces, "|")

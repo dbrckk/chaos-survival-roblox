@@ -2277,6 +2277,7 @@ while true do
                     id = d.Id,
                     name = d.Name,
                     hint = d.Hint,
+                    style = RoundVariety.playstyle(d.Id),
                     votes = voteCounts[d.Id] or 0,
                 })
             end

@@ -1,3 +1,7 @@
+## Vote : choisir une manière de jouer
+
+Chaque carte annonce son type de défi et une tactique courte, y compris sur les petits écrans. Les premiers du vote à égalité ne sont pas présentés comme des vainqueurs. Le son de sélection confirme uniquement le dernier choix réellement accepté par le serveur. Le vote, les modes solo et le choix final du danger restent gérés par le serveur.
+
 ## Résultats : comprendre la défaite et préparer le prochain essai
 
 Après une élimination, la carte compare le vrai temps de survie à la durée prévue de la manche avec une jauge statique, même si les récompenses ne sont pas encore confirmées. Le temps passé à regarder les bots ne compte pas. Une victoire anticipée conserve son affichage de victoire, sans fausse barre incomplète. Après une chute, le conseil propre à l’arène se retrouve en spectateur, dans les résultats et au lobby.

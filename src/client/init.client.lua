@@ -12,6 +12,7 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local AttentionBudgetRules = require(ReplicatedStorage.Shared.AttentionBudgetRules)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local BallotReceipt = require(ReplicatedStorage.Shared.BallotReceipt)
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -2722,7 +2723,7 @@ showVotes = function(options)
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
     local voteClass = UIResponsive.classify(viewport, touchDevice)
-    local compactVote = touchDevice and voteClass.tinyHeight
+    local compactVote = touchDevice and (voteClass.tinyHeight or voteClass.veryNarrow)
     -- During the first three ballots, three card numbers plus vote counts
     -- look like mandatory objectives. Prefer one visible "CHOOSE" action.
     local gamesPlayed = FirstTimeExperience.effectiveGames(
@@ -2735,7 +2736,7 @@ showVotes = function(options)
         -- buttons/glyphs and preserve gamepad focus during all vote changes.
         local structure = table.create(#options)
         for i, option in ipairs(options) do
-            structure[i] = {id = option.id, name = option.name, hint = option.hint}
+            structure[i] = {id = option.id, name = option.name, hint = option.hint, style = option.style}
         end
         structureKey = FirstTimeExperience.voteRenderKey(structure, ballot.serial, compactVote)
             .. (beginnerVote and "|beginner" or "|normal")
@@ -2748,18 +2749,9 @@ showVotes = function(options)
     votes.Visible = structureKey ~= nil
     if not structureKey then return end
 
-    local maxVotes = 0
-    local leaders = 0
-    for _, option in ipairs(options) do
-        maxVotes = math.max(maxVotes, tonumber(option.votes) or 0)
-    end
-    if maxVotes > 0 then
-        for _, option in ipairs(options) do
-            if (tonumber(option.votes) or 0) == maxVotes then leaders += 1 end
-        end
-    end
+    local maxVotes, leaders = BallotReceipt.leadership(options)
 
-    for index, option in ipairs(options) do
+    for _, option in ipairs(options) do
         if not voteCards[option.id] then
             local accentColor = UITheme.disasterAccent(option.id, UITheme.Colors.Cyan)
 
@@ -2772,6 +2764,7 @@ showVotes = function(options)
             button.AutoButtonColor = false
             button.Text = ""
             button.ClipsDescendants = false
+            button:SetAttribute("ServerConfirmedSound", true)
             button.Parent = votes
             UITheme.addCorner(button, UITheme.Corners.Large)
             UITheme.addPressFeedback(button, 0.955)
@@ -2789,23 +2782,20 @@ showVotes = function(options)
             accent.Parent = button
             UITheme.addCorner(accent, UITheme.Corners.Pill)
 
-            local indexBadge = Instance.new("TextLabel")
-            indexBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
-            indexBadge.Size = UDim2.fromScale(
-                compactVote and 0.18 or 0.22,
-                compactVote and 0.17 or 0.20
-            )
-            indexBadge.BackgroundColor3 = accentColor
-            indexBadge.BackgroundTransparency = 0.12
-            indexBadge.BorderSizePixel = 0
-            indexBadge.Font = Enum.Font.GothamBlack
-            indexBadge.Text = string.format("%02d", index)
-            indexBadge.TextColor3 = UITheme.Colors.Text
-            indexBadge.TextScaled = true
-            indexBadge.Parent = button
-            indexBadge.Visible = not beginnerVote
-            UITheme.addTextConstraint(indexBadge, 12, 20)
-            UITheme.addCorner(indexBadge, UITheme.Corners.Pill)
+            local styleBadge = Instance.new("TextLabel")
+            styleBadge.Name = "VotePlaystyle"
+            styleBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
+            styleBadge.Size = UDim2.fromScale(0.44, compactVote and 0.17 or 0.20)
+            styleBadge.BackgroundColor3 = accentColor:Lerp(UITheme.Colors.Panel, 0.80)
+            styleBadge.BorderSizePixel = 0
+            styleBadge.Font = Enum.Font.GothamBold
+            styleBadge.Text = CoreLocalization.voteStyle(localeId, option.style) or ""
+            styleBadge.TextColor3 = UITheme.Colors.Text
+            styleBadge.TextScaled = true
+            styleBadge.Visible = styleBadge.Text ~= ""
+            styleBadge.Parent = button
+            UITheme.addTextConstraint(styleBadge, 8, 14)
+            UITheme.addCorner(styleBadge, UITheme.Corners.Pill)
 
             local statusBadge = Instance.new("TextLabel")
             statusBadge.AnchorPoint = Vector2.new(1, 0)
@@ -2863,12 +2853,9 @@ showVotes = function(options)
             local action = CoreLocalization.hazardAction(localeId, option.id)
             local localizedHint = CoreLocalization.hazardHint(localeId, option.id)
                 or tostring(option.hint or "")
-            if (compactVote or beginnerVote) and action then
-                hintLabel.Text = action
-            else
-                hintLabel.Text = action and (action .. "  •  " .. localizedHint) or localizedHint
-            end
-            hintLabel.TextColor3 = UITheme.Colors.Muted
+            hintLabel.Text = CoreLocalization.voteTactic(localeId, option.id, compactVote or beginnerVote)
+                or action or localizedHint
+            hintLabel.TextColor3 = UITheme.Colors.Text
             hintLabel.TextScaled = true
             hintLabel.TextWrapped = true
             hintLabel.Visible = true
@@ -2908,7 +2895,8 @@ showVotes = function(options)
                 end)
             end)
 
-            voteCards[optionId] = {update = function(count, status, leading)
+            voteCards[optionId] = {update = function(count, status, leaderStatus)
+                local leading = leaderStatus == "leading"
                 local selected = status == "confirmed"
                 local pending = status == "pending"
                 local accentPick = selected and UITheme.Colors.Green
@@ -2923,8 +2911,9 @@ showVotes = function(options)
                 accent.BackgroundColor3 = accentPick
                 accent.Size = UDim2.new(1, 0, 0, status and 7 or 5)
 
-                statusBadge.Visible = not beginnerVote and leading and not status
-                statusBadge.Text = CoreLocalization.text(localeId, compactVote and "TOP" or "LEADING")
+                statusBadge.Visible = not beginnerVote and leaderStatus ~= nil and not status
+                statusBadge.Text = CoreLocalization.text(localeId, leaderStatus == "tied"
+                    and "VOTE_TIED_LEAD" or (compactVote and "TOP" or "LEADING"))
                 statusBadge.TextColor3 = UITheme.Colors.Panel
                 statusBadge.BackgroundColor3 = UITheme.Colors.Gold
                 statusBadge.BackgroundTransparency = 0.05
@@ -2946,23 +2935,35 @@ showVotes = function(options)
                 end
             end}
         end
-        local count = tonumber(option.votes) or 0
+        local count = BallotReceipt.voteCount(option.votes)
         local pending = ballot.pending and ballot.pending.option == option.id
         local status = pending and "pending"
             or (ballot.confirmed == option.id and "confirmed")
             or (ballot.retry and ballot.retry.option == option.id and "retry") or nil
         local card = voteCards[option.id]
-        local leading = leaders == 1 and count == maxVotes
-        if card.count ~= count or card.status ~= status or card.leading ~= leading then
-            card.update(count, status, leading)
-            card.count, card.status, card.leading = count, status, leading
+        local leaderStatus = BallotReceipt.leaderStatus(count, maxVotes, leaders)
+        if card.count ~= count or card.status ~= status or card.leaderStatus ~= leaderStatus then
+            card.update(count, status, leaderStatus)
+            card.count, card.status, card.leaderStatus = count, status, leaderStatus
         end
     end
 end
 
 voteEvent.OnClientEvent:Connect(function(serial, requestId, optionId)
+    local previous = ballot.confirmed
     if BallotReceipt.confirm(ballot, serial, requestId, optionId) and ballot.isOpen then
         showVotes(currentHudVoteOptions)
+        -- Play the existing UI cue only for an accepted, current choice.
+        -- Pending, stale, and duplicate taps never sound like a success.
+        if BallotReceipt.shouldPlayConfirmation(ballot, requestId, previous)
+            and player:GetAttribute("AudioMuted") ~= true
+            and AudioMixRules.percent(player:GetAttribute("EffectsVolume")) > 0 then
+            local cue = game:GetService("SoundService"):FindFirstChild("Vote")
+            if cue and cue:IsA("Sound") and cue.SoundGroup and cue.SoundGroup.Volume > 0 then
+                cue.TimePosition = 0
+                cue:Play()
+            end
+        end
     end
 end)
 

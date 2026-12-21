@@ -282,7 +282,8 @@ local function play(name, pitchVariance)
 end
 
 local function bindButton(instance)
-    if not instance:IsA("GuiButton") or boundButtons[instance] then
+    if not instance:IsA("GuiButton") or boundButtons[instance]
+        or instance:GetAttribute("ServerConfirmedSound") == true then
         return
     end
 

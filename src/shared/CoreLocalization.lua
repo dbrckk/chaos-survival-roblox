@@ -131,6 +131,11 @@ local TEXT = {
         VOTE_SAVED = "VOTE SAVED",
         VOTE_PENDING = "SENDING…",
         VOTE_RETRY = "TRY AGAIN",
+        VOTE_TIED_LEAD = "TIED",
+        VOTE_STYLE_IMPACT = "IMPACTS",
+        VOTE_STYLE_TERRAIN = "TERRAIN",
+        VOTE_STYLE_TIMING = "TIMING",
+        VOTE_STYLE_VISIBILITY = "VISION",
         VOTE_REGISTERED = "CONFIRMED",
         VOTE_PREPARING_HAZARD = "%s SELECTED  •  ARENA LOADING",
         VOTED = "VOTED",
@@ -467,6 +472,11 @@ local TEXT = {
         VOTE_SAVED = "VOTE ENREGISTRÉ",
         VOTE_PENDING = "ENVOI…",
         VOTE_RETRY = "RÉESSAYER",
+        VOTE_TIED_LEAD = "ÉGALITÉ",
+        VOTE_STYLE_IMPACT = "IMPACTS",
+        VOTE_STYLE_TERRAIN = "TERRAIN",
+        VOTE_STYLE_TIMING = "RYTHME",
+        VOTE_STYLE_VISIBILITY = "VISION",
         VOTE_REGISTERED = "CONFIRMÉ",
         VOTE_PREPARING_HAZARD = "%s  •  CHARGEMENT DE L’ARÈNE",
         VOTED = "VOTÉ",
@@ -702,6 +712,60 @@ local HAZARDS = {
         ShrinkingArena = {name = "ARÈNE QUI RÉTRÉCIT", action = "CENTRE", hint = "REJOINS LE CENTRE PENDANT QUE L'ARÈNE RÉTRÉCIT"},
         JumpShock = {name = "ONDE DE CHOC", action = "SAUTE AU BON MOMENT", hint = "SAUTE JUSTE AVANT QUE L'ONDE BLEUE FRAPPE"},
     },
+}
+
+-- Vote-only copy previews how each choice plays. Keep the compact line
+-- actionable in a narrow card rather than repeating the hazard's name.
+local VOTE_TACTICS = {
+    Meteors = {
+        en = {"Exit the outlines", "Leave diamond-marked circles before impact"},
+        fr = {"Sors des contours", "Quitte les cercles à losanges avant l’impact"},
+    },
+    Bombs = {
+        en = {"Clear the blast zone", "Move out as soon as the fuse starts"},
+        fr = {"Sors du périmètre", "Écarte-toi dès que la mèche s’allume"},
+    },
+    RisingLava = {
+        en = {"Climb early", "Keep going up while the floor floods"},
+        fr = {"Monte dès le départ", "Grimpe sans attendre que le sol soit noyé"},
+    },
+    LowGravity = {
+        en = {"Use short jumps", "Stay over the deck as you drift"},
+        fr = {"Fais de petits sauts", "Reste au-dessus du palier en planant"},
+    },
+    DisappearingPlatforms = {
+        en = {"Leave flashing decks", "Switch decks when the warning starts"},
+        fr = {"Quitte la dalle en alerte", "Change de palier dès qu’il clignote"},
+    },
+    Tornado = {
+        en = {"Avoid the wind zone", "Keep out of the wind that pulls you in"},
+        fr = {"Sors de la zone de vent", "Éloigne-toi de la zone qui t’attire"},
+    },
+    Freeze = {
+        en = {"Land before the pulse", "Land before the freeze locks your jump"},
+        fr = {"Atterris avant le gel", "Pose-toi avant que le gel bloque ton saut"},
+    },
+    SpeedSurge = {
+        en = {"Brake at the edges", "Slow down before reaching a ledge"},
+        fr = {"Freine aux bords", "Ralentis avant d’arriver au bord"},
+    },
+    Darkness = {
+        en = {"Spot the deck edges", "Locate the edges before you take off"},
+        fr = {"Repère les bords", "Vérifie les bords avant de sauter"},
+    },
+    ShrinkingArena = {
+        en = {"Move toward center", "Move inward before the arena closes in"},
+        fr = {"Reviens au centre", "Rentre avant que les limites se referment"},
+    },
+    JumpShock = {
+        en = {"Wait for JUMP!", "Jump when the prompt switches to JUMP!"},
+        fr = {"Attends « SAUTE ! »", "Saute au signal, pas au début de l’alerte"},
+    },
+}
+
+local VOTE_STYLE_KEYS = {
+    impact = "VOTE_STYLE_IMPACT", terrain = "VOTE_STYLE_TERRAIN",
+    timing = "VOTE_STYLE_TIMING", visibility = "VOTE_STYLE_VISIBILITY",
 }
 
 local ARENA_COPY = {
@@ -1014,6 +1078,18 @@ function CoreLocalization.hazardHint(localeId, disasterId)
     local record = HAZARDS[language] and HAZARDS[language][id]
     record = record or HAZARDS.en[id]
     return record and record.hint or nil
+end
+
+function CoreLocalization.voteTactic(localeId, disasterId, compact)
+    local pair = VOTE_TACTICS[disasterId]
+    if not pair then return nil end
+    local copy = pair[CoreLocalization.language(localeId)] or pair.en
+    return copy[compact and 1 or 2]
+end
+
+function CoreLocalization.voteStyle(localeId, style)
+    local key = VOTE_STYLE_KEYS[style]
+    return key and CoreLocalization.text(localeId, key) or nil
 end
 
 function CoreLocalization.hazardTitle(localeId, disasterIds, fallback)
