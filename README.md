@@ -1,3 +1,7 @@
+## Après un KO : regarder ou reprendre la main dans le lobby
+
+Une fois réapparu dans le lobby après un KO confirmé, le joueur peut quitter la caméra spectateur, bouger et utiliser les pads existants, ou revenir regarder les survivants. L’action ne téléporte pas, ne rouvre pas la manche et n’accorde aucune récompense de survie. Si la manche se termine pendant la réapparition, la caméra revient au nouvel avatar dès qu’il est disponible.
+
 ## Effondrements : moins de projections décoratives sur mobile
 
 Seules les six arches destructibles déclenchent un observateur de fracture. Sur mobile, une arche hors champ ou éloignée ne projette plus d’effets superflus ; à proximité, les éclats sont conservés avec un nombre réduit. L’arche se brise toujours, et ni les collisions ni les alertes ne changent.
