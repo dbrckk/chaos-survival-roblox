@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local SceneRules = require(ReplicatedStorage.Shared.DisasterMotionSceneRules)
+local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
 local TornadoSpiralRules = require(ReplicatedStorage.Shared.TornadoSpiralRules)
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local TornadoSpiralKit = require(script.Parent.TornadoSpiralKit)
@@ -24,11 +25,17 @@ local shrinkPoseFrame = nil
 local shrinkPoseSize = nil
 local shrinkLastAlpha = nil
 local blackoutParts = {}
-local blackoutBase = nil
-local blackoutPoseFrame = nil
-local blackoutPoseSize = nil
-local blackoutLastTier = nil
-local blackoutLastReduced = nil
+local blackoutArena = nil
+local blackoutSupport = nil
+local blackoutContact = nil
+local blackoutNextProbe = 0
+local blackoutStage = nil
+local expectedArena = nil
+local probeCharacter = nil
+local blackoutRay = RaycastParams.new()
+blackoutRay.FilterType = Enum.RaycastFilterType.Exclude
+blackoutRay.RespectCanCollide = true
+blackoutRay.IgnoreWater = true
 local tornadoSpiral = {parts = {}}
 local clock = 0
 local currentPhase = "waiting"
@@ -64,11 +71,12 @@ local function clearShrink()
 end
 
 local function clearBlackout()
-    blackoutBase = nil
-    blackoutPoseFrame = nil
-    blackoutPoseSize = nil
-    blackoutLastTier = nil
-    blackoutLastReduced = nil
+    blackoutArena, blackoutSupport, blackoutContact = nil, nil, nil
+    blackoutNextProbe = 0
+    if probeCharacter then
+        probeCharacter = nil
+        blackoutRay.FilterDescendantsInstances = {}
+    end
     for _, instance in ipairs(blackoutParts) do
         if instance and instance.Parent then
             instance:Destroy()
@@ -226,70 +234,117 @@ local function updateShrink()
     end
 end
 
-local function ensureBlackoutVisuals()
-    if currentPhase ~= "round" or not has("Darkness") then
-        if #blackoutParts > 0 then clearBlackout() end
-        return
-    end
-    local base = arenaBase()
-    if not base then
-        if #blackoutParts > 0 then clearBlackout() end
-        return
-    end
-    -- An old set of emergency beacons must never stay on a replaced map.
-    if not SceneRules.needsRebuild(blackoutBase, base, blackoutParts) then
-        return
-    end
-    clearBlackout()
-    blackoutBase = base
-    for i = 1, 4 do
-        local beacon = Instance.new("Part")
-        beacon.Name = "BlackoutEmergencyBeacon" .. i
-        beacon.Anchored = true
-        beacon.CanCollide = false
-        beacon.CanTouch = false
-        beacon.CanQuery = false
-        beacon.CastShadow = false
-        beacon.Material = Enum.Material.Neon
-        beacon.Color = i % 2 == 0 and Color3.fromRGB(115, 90, 220)
-            or Color3.fromRGB(75, 120, 220)
-        beacon.Transparency = 0.38
-        beacon.Parent = worldEffects
-        table.insert(blackoutParts, beacon)
+local function blackoutParticipant()
+    return currentPhase == "round" and has("Darkness")
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+end
+
+local function hideBlackoutMarkers()
+    for _, mark in ipairs(blackoutParts) do
+        if mark.Transparency ~= 1 then mark.Transparency = 1 end
     end
 end
 
-local function updateBlackout(tier)
-    local base = blackoutBase
-    if not base or not base.Parent or #blackoutParts ~= 4 then
-        if #blackoutParts > 0 then clearBlackout() end
+local function isBlackoutSupport(arena, part)
+    if not JumpRouteCueRules.safeLandingSurface(part) or not part:IsA("Part")
+        or part.Shape ~= Enum.PartType.Block or part.CFrame.UpVector.Y < 0.97 then
+        return false
+    end
+    if part.Name == "Base" and part.Parent == arena then
+        -- The server owns the magenta contraction border, including
+        -- on a tile that disappears underneath the player.
+        return not has("ShrinkingArena") and part:GetAttribute("ShrinkBoundaryActive") ~= true
+    end
+    local platforms = arena:FindFirstChild("Platforms")
+    return platforms ~= nil and part.Parent == platforms
+        and (part.Name:match("^Platform%d+$") ~= nil or part.Name:match("^Skybridge%d+$") ~= nil)
+end
+
+local function ensureBlackoutVisuals()
+    local base = blackoutParticipant() and arenaBase()
+    local arena = base and base.Parent
+    if not arena or expectedArena == nil or arena:GetAttribute("VariantId") ~= expectedArena then
+        if blackoutArena or #blackoutParts > 0 then clearBlackout() end
         return
     end
-    local geometryChanged = SceneRules.geometryChanged(
-        blackoutPoseFrame, blackoutPoseSize, base)
-    if geometryChanged then
-        for i, part in ipairs(blackoutParts) do
-            local frame, size = SceneRules.pose(base, "blackout", i)
-            if frame then
-                part.CFrame = frame
-                part.Size = size
-            end
-        end
-        blackoutPoseFrame, blackoutPoseSize = base.CFrame, base.Size
+    if not SceneRules.needsRebuild(blackoutArena, arena, blackoutParts) then return end
+    clearBlackout()
+    blackoutArena = arena
+
+    for i = 1, 4 do
+        local strip = Instance.new("Part")
+        strip.Name = "BlackoutSupportEdge" .. i
+        strip.Anchored = true
+        strip.CanCollide = false
+        strip.CanTouch = false
+        strip.CanQuery = false
+        strip.CastShadow = false
+        strip.Material = Enum.Material.Neon
+        strip.Color = Color3.fromRGB(178, 199, 236)
+        strip.Transparency = 1
+        strip.Parent = worldEffects
+        blackoutParts[i] = strip
     end
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local still = tier.Name == "Low" or reduced
-    local tierChanged = blackoutLastTier ~= tier.Name
-        or blackoutLastReduced ~= reduced
-    -- On Low/ReduceMotion, no cyclic property writes after the first pose.
-    if still and not geometryChanged and not tierChanged then return end
-    blackoutLastTier, blackoutLastReduced = tier.Name, reduced
-    for i, beacon in ipairs(blackoutParts) do
-        local pulse = SceneRules.beaconPulse(clock, i, tier.Name, reduced)
-        beacon.Transparency = 0.34 + pulse * 0.30
-        beacon.Color = i % 2 == 0
-            and Color3.fromRGB(115, 90 + math.floor(pulse * 25), 220)
-            or Color3.fromRGB(75, 115 + math.floor(pulse * 20), 220)
+end
+
+local function updateBlackout(tier, now)
+    local arena = blackoutArena
+    if not arena then return end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not root or not root:IsA("BasePart") or not humanoid
+        or humanoid.Health <= 0 or humanoid.FloorMaterial == Enum.Material.Air then
+        blackoutSupport, blackoutContact, blackoutNextProbe = nil, nil, 0
+        hideBlackoutMarkers()
+        return
+    end
+
+    if now >= blackoutNextProbe then
+        blackoutNextProbe = now + (tier.Name == "Low" and 0.24 or 0.18)
+        if probeCharacter ~= character then
+            probeCharacter = character
+            blackoutRay.FilterDescendantsInstances = {character}
+        end
+        local distance = math.clamp(humanoid.HipHeight + root.Size.Y * 0.5 + 2.2, 4, 6)
+        local hit = workspace:Raycast(root.Position, Vector3.new(0, -distance, 0), blackoutRay)
+        if hit and hit.Normal.Y >= 0.97 and isBlackoutSupport(arena, hit.Instance) then
+            blackoutSupport = hit.Instance
+            blackoutContact = blackoutSupport.CFrame:PointToObjectSpace(hit.Position)
+        else
+            blackoutSupport, blackoutContact = nil, nil
+        end
+    end
+
+    local support = blackoutSupport
+    if not support or not isBlackoutSupport(arena, support) then
+        hideBlackoutMarkers()
+        return
+    end
+    local rootLocal = support.CFrame:PointToObjectSpace(root.Position)
+    local size = support.Size
+    if math.abs(rootLocal.X) > size.X * 0.5 or math.abs(rootLocal.Z) > size.Z * 0.5
+        or rootLocal.Y < size.Y * 0.5 or rootLocal.Y > size.Y * 0.5 + 6 then
+        hideBlackoutMarkers()
+        return
+    end
+
+    -- The frame follows the real collider every existing VFX tick. The
+    -- contact is sampled less often, and unchanged geometry is never rewritten.
+    local onFloor = support.Parent == arena
+    local contact = blackoutContact
+    local alpha = SceneRules.blackoutTransparency(blackoutStage, tier.Name)
+    for i, strip in ipairs(blackoutParts) do
+        local point, extent = SceneRules.blackoutPose(size, i, onFloor, contact.X, contact.Z)
+        if point then
+            local frame = support.CFrame * CFrame.new(point)
+            if strip.CFrame ~= frame then strip.CFrame = frame end
+            if strip.Size ~= extent then strip.Size = extent end
+            if strip.Transparency ~= alpha then strip.Transparency = alpha end
+        elseif strip.Transparency ~= 1 then
+            strip.Transparency = 1
+        end
     end
 end
 
@@ -335,7 +390,10 @@ local function applyState(state)
     table.sort(nextIds)
     local nextSignature = nextPhase .. "|" .. table.concat(nextIds, ",")
 
+    if newRound then clearBlackout() end
     currentPhase = nextPhase
+    expectedArena = type(state.arenaId) == "string" and state.arenaId or nil
+    blackoutStage = state.blackoutStage == "PowerReturn" and "PowerReturn" or nil
     table.clear(activeIds)
     local recognized = 0
     for _, id in ipairs(nextIds) do
@@ -372,7 +430,7 @@ workspace.ChildRemoved:Connect(function(child)
     if shrinkBase and shrinkBase:IsDescendantOf(child) then
         clearShrink()
     end
-    if blackoutBase and blackoutBase:IsDescendantOf(child) then
+    if blackoutArena and blackoutArena:IsDescendantOf(child) then
         clearBlackout()
     end
 end)
@@ -380,58 +438,57 @@ player.CharacterAdded:Connect(function()
     task.wait(0.15)
     rebuildCharacterEffects()
 end)
-player:GetAttributeChangedSignal("RoundParticipant"):Connect(rebuildCharacterEffects)
-player:GetAttributeChangedSignal("RoundEliminated"):Connect(rebuildCharacterEffects)
+local function onParticipationChanged()
+    rebuildCharacterEffects()
+    if not blackoutParticipant() then clearBlackout() end
+end
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(onParticipationChanged)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(onParticipationChanged)
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(rebuildCharacterEffects)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(rebuildCharacterEffects)
 
-ensureRenderLoop = function()
-    if loopStarted then
-        return
-    end
-    loopStarted = true
+local function worldDisasterActive()
+    return currentPhase == "round"
+        and (has("ShrinkingArena") or blackoutParticipant() or has("Tornado"))
+end
 
+ensureRenderLoop = function()
+    if loopStarted or not worldDisasterActive() then return end
+    loopStarted = true
     task.spawn(function()
-        while true do
-            local shrinkActive = currentPhase == "round" and has("ShrinkingArena")
-            local blackoutActive = currentPhase == "round" and has("Darkness")
-            local tornadoActive = currentPhase == "round" and has("Tornado")
-            if not shrinkActive and not blackoutActive and not tornadoActive then
-                -- No reason to poll the client every frame in the lobby.
-                task.wait(0.16)
-                continue
-            end
+        while worldDisasterActive() do
             local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
             local dt = task.wait(VfxQuality.decorativeInterval(tier.Name,
                 player:GetAttribute("ReduceMotion") == true))
-            if currentPhase ~= "round" then continue end
+            if not worldDisasterActive() then break end
             -- Events may arrive while waiting: use the current hazard set.
-            shrinkActive = has("ShrinkingArena")
-            blackoutActive = has("Darkness")
-            tornadoActive = has("Tornado")
             clock += dt
 
-    if shrinkActive then
-        ensureShrinkVisuals()
-        updateShrink()
-    elseif #shrinkParts > 0 then
-        clearShrink()
-    end
+            if has("ShrinkingArena") then
+                ensureShrinkVisuals()
+                updateShrink()
+            elseif #shrinkParts > 0 then
+                clearShrink()
+            end
 
-    if blackoutActive then
-        ensureBlackoutVisuals()
-        updateBlackout(tier)
-    elseif #blackoutParts > 0 then
-        clearBlackout()
-    end
+            if blackoutParticipant() then
+                ensureBlackoutVisuals()
+                updateBlackout(tier, os.clock())
+            elseif #blackoutParts > 0 then
+                clearBlackout()
+            end
 
-    if tornadoActive then
-        refreshTornado(tier)
-    elseif #tornadoSpiral.parts > 0 then
-        TornadoSpiralKit.clear(tornadoSpiral)
-    end
+            if has("Tornado") then
+                refreshTornado(tier)
+            elseif #tornadoSpiral.parts > 0 then
+                TornadoSpiralKit.clear(tornadoSpiral)
+            end
         end
+        loopStarted = false
     end)
 end
 
+-- Attributes can arrive after the initial round packet.
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(ensureRenderLoop)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(ensureRenderLoop)
 ensureRenderLoop()

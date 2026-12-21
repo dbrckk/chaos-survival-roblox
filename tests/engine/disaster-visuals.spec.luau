@@ -1006,17 +1006,15 @@ describe("Android crisis perimeter identity and streaming", function()
             expect((localPoint - expected[i]).Magnitude < 0.0001).toBe(true)
             expect(frame.UpVector:Dot(base.CFrame.UpVector) > 0.99999)
                 .toBe(true)
-            local darkFrame, darkSize = DisasterMotionSceneRules.pose(
-                base, "blackout", i)
-            expect(darkSize).toBe(Vector3.new(0.55, 3.2, 0.55))
-            expect(darkFrame.UpVector:Dot(base.CFrame.UpVector) > 0.99999)
-                .toBe(true)
-            local point = base.CFrame:PointToObjectSpace(darkFrame.Position)
-            expect(math.abs(math.abs(point.X) - 41) < 0.0001).toBe(true)
-            expect(math.abs(math.abs(point.Z) - 29) < 0.0001).toBe(true)
+            local point, extent = DisasterMotionSceneRules.blackoutPose(base.Size, i, false)
+            local world = base.CFrame:PointToWorldSpace(point)
+            expect((base.CFrame:PointToObjectSpace(world) - point).Magnitude < 0.0001).toBe(true)
+            expect(point.Y > base.Size.Y * 0.5 and extent.Y <= 0.06).toBe(true)
+            expect(math.abs(point.X) + extent.X * 0.5 < base.Size.X * 0.5).toBe(true)
+            expect(math.abs(point.Z) + extent.Z * 0.5 < base.Size.Z * 0.5).toBe(true)
         end
         expect(DisasterMotionSceneRules.pose(base, "shrink", 0) == nil).toBe(true)
-        expect(DisasterMotionSceneRules.pose(base, "blackout", 5) == nil).toBe(true)
+        expect(DisasterMotionSceneRules.blackoutPose(base.Size, 5, false) == nil).toBe(true)
         expect(DisasterMotionSceneRules.pose(base, "unknown", 1) == nil).toBe(true)
         folder:Destroy()
     end)
@@ -1052,24 +1050,24 @@ describe("Android crisis perimeter identity and streaming", function()
         folder:Destroy()
     end)
 
-    it("uses distinct bounded blackout pulses and still mobile accessibility", function()
+    it("uses stable nearby strips and a distinct server-confirmed recovery treatment", function()
         local r = DisasterMotionSceneRules
-        local sum = 0
+        local size = Vector3.new(320, 2, 114)
         for i = 1, 4 do
-            local pulse = r.beaconPulse(0.5, i, "High", false)
-            expect(pulse >= 0 and pulse <= 1).toBe(true)
-            sum += pulse
-            expect(r.beaconPulse(0.5, i, "Low", false)).toBe(0.5)
-            expect(r.beaconPulse(0.5, i, "High", true)).toBe(0.5)
-            expect(math.abs(pulse - r.beaconPulse(0.501, i, "High", false))
-                < 0.01).toBe(true)
+            expect(r.blackoutPose(size, i, true, 0, 0) == nil).toBe(true)
         end
-        expect(math.abs(sum - 2) < 0.0001).toBe(true)
-        for _, invalid in ipairs({0/0, math.huge, -math.huge, -1, 1e8}) do
-            expect(r.beaconPulse(invalid, 1, "High", false)).toBe(0.5)
-            expect(r.beaconPulse(0.5, invalid, "High", false)).toBe(0.5)
+        local north = r.blackoutPose(size, 1, true, 33, -50)
+        expect(north ~= nil).toBe(true)
+        expect(north.X).toBe(32)
+        expect(r.blackoutPose(size, 1, true, 34, -50)).toBe(north)
+        expect(r.blackoutPose(size, 2, true, 33, -50) == nil).toBe(true)
+        expect(r.blackoutPose(size, 3, true, -162, -50) == nil).toBe(true)
+        expect(r.blackoutPose(size, 1, true, 0/0, -50) == nil).toBe(true)
+        expect(r.blackoutTransparency("Dark", "Low")).toBe(0.37)
+        expect(r.blackoutTransparency(nil, "High")).toBe(0.45)
+        for _, name in ipairs({"Low", "Medium", "High"}) do
+            expect(r.blackoutTransparency("PowerReturn", name)).toBe(0.80)
         end
-        expect(r.beaconPulse(0.5, 5, "High", false)).toBe(0.5)
     end)
 end)
 
