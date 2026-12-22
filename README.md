@@ -1,3 +1,7 @@
+## Vibrations : le dash se confirme au bon moment
+
+Un dash réellement exécuté donne un bref retour sur les appareils compatibles. Le dash de réserve a une vibration distincte. Un impact proche prend le dessus sur une collecte, et les retours périmés ne se rejouent pas après un changement de manche. Désactiver les vibrations coupe immédiatement le moteur. La poussée, les délais et les gains ne changent pas.
+
 ## Hall : la prochaine manche se lit sur le panneau
 
 Le panneau sépare le résultat précédent de la prochaine arène. Il indique si le vote est ouvert, s’il a été enregistré ou quel danger a été retenu. Dès la première visite, il rappelle que l’entrée dans la manche est automatique. Plus compact sur mobile, il reste lié au vrai sol du hall et ne reprend jamais le vote d’une autre manche.

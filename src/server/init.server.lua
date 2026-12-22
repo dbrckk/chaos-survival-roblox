@@ -444,7 +444,7 @@ end
 -- Remote only carries intent: physics, participant state, and cooldown are
 -- evaluated on the authoritative server against this live phase.
 PhaseDashService.start(phaseDashEvent, function()
-    return lastRoundState.phase
+    return lastRoundState.phase, roundNumber
 end)
 
 performancePulseEvent.OnServerEvent:Connect(function(player, payload)
@@ -1568,6 +1568,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             end
 
             arenaMechanicFeedbackEvent:FireClient(player, {
+                roundNumber = roundNumber,
                 variantId = variantId,
                 mechanicName = mechanicName,
                 overdrive = usedOverdrive == true,
