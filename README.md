@@ -1,3 +1,7 @@
+## Collectes : le gain affiché est celui réellement crédité
+
+Un éclat, un cache ou un signal compte toujours comme une collecte en entraînement, mais le jeu n’annonce pas de pièces non créditées. Les notifications brèves sont localisées et ne remontent plus dans la manche suivante après avoir attendu derrière une alerte.
+
 ## Coopération : trois passerelles reliées d’un geste
 
 Le HUD confirme quand un joueur ou un bot a réellement raccordé les trois parcours aériens. Le guide indique de passer à pied seulement si le tablier correspondant est bien chargé et solide. Les quatre consoles sont localisées et ne proposent plus une activation refusée en ruée finale. [Règles et vérifications](docs/PASSERELLES_COOP_CHAOS_SURVIVAL_2026-12-22.md).

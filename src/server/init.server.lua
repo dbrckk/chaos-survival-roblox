@@ -1259,6 +1259,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         player:SetAttribute("RoundFluxJunctionBoostReady", false)
         player:SetAttribute("RoundOverdriveUses", 0)
         player:SetAttribute("RoundFlowCoins", 0)
+        player:SetAttribute("RoundFlowCreditedCoins", 0)
         player:SetAttribute("RoundMomentum", 0)
         player:SetAttribute("RoundMomentumBest", 0)
         player:SetAttribute("RoundPeakTier", 0)
@@ -1697,20 +1698,24 @@ local function runDisasterSet(selected, contestants, roundSettings)
             local amount = math.clamp(
                 math.floor(tonumber(reward) or 0), 0, 2)
             if amount <= 0 then return false end
+            local credited = PlayerData.canMutate(player) and amount or 0
             player:SetAttribute("RoundDistrictSignals", 1)
-            player:SetAttribute("RoundSignalCoins", amount)
-            PlayerData.add(player, "Coins", amount)
+            player:SetAttribute("RoundSignalCoins", credited)
+            if credited > 0 then PlayerData.add(player, "Coins", credited) end
             chaosShardCollectedEvent:FireClient(player, {
                 reward = amount,
+                creditedCoins = credited,
+                creditedFlowCoins = 0,
+                roundNumber = roundNumber,
                 total = 1,
                 position = position,
                 golden = false,
                 flowBonus = 0,
                 source = "DistrictSignal",
             })
-            progressQuest(player, "coins_earned", amount)
+            if credited > 0 then progressQuest(player, "coins_earned", credited) end
             GameAnalytics.economySource(
-                player, amount, "DistrictSignal",
+                player, credited, "DistrictSignal",
                 currentArenaVariant, roundSettings.Solo
             )
             GameAnalytics.custom(
@@ -1722,7 +1727,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             return true
         end,
         OnCollected = function(player, reward, position, golden, source)
-            if player.Parent ~= Players
+            if not roundActive or player.Parent ~= Players
                 or player:GetAttribute("DataLoaded") ~= true
                 or eliminated[player.UserId]
             then
@@ -1739,19 +1744,21 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 return
             end
 
+            local writable = PlayerData.canMutate(player)
+            local credited = writable and amount or 0
             local isDistrictCache = source == "DistrictCache"
             local total = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundChaosShards")) or 0))
                 + (isDistrictCache and 0 or 1)
             local shardCoinTotal = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundShardCoins")) or 0))
-                + (isDistrictCache and 0 or amount)
+                + (isDistrictCache and 0 or credited)
             local districtTotal = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundDistrictCaches")) or 0))
                 + (isDistrictCache and 1 or 0)
             local districtCoins = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundDistrictCoins")) or 0))
-                + (isDistrictCache and amount or 0)
+                + (isDistrictCache and credited or 0)
             local flowBonus = 0
             if FlowCombo.qualifies(lastMechanicAt[player.UserId], os.clock(), flowComboClaimed[player.UserId]) then
                 flowComboClaimed[player.UserId] = true
@@ -1768,10 +1775,18 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 player:SetAttribute("RoundFlowCoins", flowTotal)
             end
 
-            PlayerData.add(player, "Coins", amount + flowBonus)
+            local creditedFlow = writable and flowBonus or 0
+            if credited + creditedFlow > 0 then
+                PlayerData.add(player, "Coins", credited + creditedFlow)
+                player:SetAttribute("RoundFlowCreditedCoins", creditedFlow
+                    + (tonumber(player:GetAttribute("RoundFlowCreditedCoins")) or 0))
+            end
 
             chaosShardCollectedEvent:FireClient(player, {
                 reward = amount,
+                creditedCoins = credited,
+                creditedFlowCoins = creditedFlow,
+                roundNumber = roundNumber,
                 total = total,
                 position = position,
                 golden = golden == true,
@@ -1785,11 +1800,13 @@ local function runDisasterSet(selected, contestants, roundSettings)
             if not isDistrictCache then
                 progressQuest(player, "collect_shard", 1)
             end
-            progressQuest(player, "coins_earned", amount + flowBonus)
+            if credited + creditedFlow > 0 then
+                progressQuest(player, "coins_earned", credited + creditedFlow)
+            end
 
             GameAnalytics.economySource(
                 player,
-                amount,
+                credited,
                 source == "DistrictCache" and "DistrictCache"
                     or (source == "HarborCargo" and "HarborCargo"
                         or (golden == true and "GoldenChaosShard"
@@ -1800,7 +1817,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             if flowBonus > 0 then
                 GameAnalytics.economySource(
                     player,
-                    flowBonus,
+                    creditedFlow,
                     "FlowCombo",
                     currentArenaVariant,
                     roundSettings.Solo
@@ -2878,7 +2895,7 @@ while true do
                 districtCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCoins")) or 0)) or 0,
                 districtSignalCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictSignals")) or 0)),
                 signalCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundSignalCoins")) or 0)) or 0,
-                flowCoins = reportGains and roundFlowCoins or 0,
+                flowCoins = reportGains and (tonumber(p:GetAttribute("RoundFlowCreditedCoins")) or 0) or 0,
                 nearMissCount = roundNearMissCount,
                 mechanicUses = roundMechanicUses,
                 challengeId = roundChallenge.Id,

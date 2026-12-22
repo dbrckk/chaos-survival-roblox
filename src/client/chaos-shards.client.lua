@@ -9,6 +9,8 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local PickupFeedback = require(ReplicatedStorage.Shared.PickupFeedback)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local french = string.sub(string.lower(LocalizationService.RobloxLocaleId), 1, 2) == "fr"
@@ -225,20 +227,29 @@ end
 
 
 
-local function show(reward, total, goldenFlag, flowBonus, source)
+local phase, currentRound = "waiting", nil
+local function eligible(payload)
+    return PickupFeedback.accepts(payload, phase, currentRound,
+        player:GetAttribute("RoundParticipant") == true
+            and player:GetAttribute("RoundEliminated") ~= true)
+end
+
+local function clearPickupNotice()
+    pendingReward = nil
+    token += 1
+    label.Visible = false
+    if touchDevice then MobileHudNotices.release("shard") end
+end
+
+local function show(payload)
+    if not eligible(payload) then return end
+    local reward, total, goldenFlag, source = payload.reward, payload.total, payload.golden, payload.source
     if touchDevice and not rewardFits then
         return
     end
     if touchDevice and not MobileHudNotices.claim("shard", 10) then
         -- Retain only the latest pickup, not a backlog obscuring survival.
-        pendingReward = {
-            deadline = os.clock() + 2.5,
-            reward = reward,
-            total = total,
-            golden = goldenFlag,
-            flowBonus = flowBonus,
-            source = source,
-        }
+        pendingReward = {deadline = os.clock() + 2.5, payload = payload}
         return
     end
     pendingReward = nil
@@ -246,39 +257,8 @@ local function show(reward, total, goldenFlag, flowBonus, source)
     local current = token
 
     local golden = goldenFlag == true or (tonumber(reward) or 1) >= 3
-    local flow = math.max(0, math.floor(tonumber(flowBonus) or 0))
     local shardTotal = math.max(1, math.floor(tonumber(total) or 1))
-    if source == "DistrictSignal" then
-        label.Text = "SIGNAL SECURED  •  +" .. tostring(reward) .. " COINS"
-    elseif source == "DistrictCache" then
-        label.Text = "SUPPLY CACHE  •  +" .. tostring(reward) .. " COINS"
-    elseif source == "HarborCargo" then
-        label.Text = "CARGO ROUTE CLEARED  •  +" .. tostring(reward) .. " COINS"
-    elseif golden then
-        label.Text = "+" .. tostring(reward) .. " COINS  •  GOLDEN CHAOS SHARD"
-    elseif shardTotal == 1 then
-        label.Text = "SHARD +1  •  BONUS COIN  •  OPTIONAL"
-    else
-        label.Text = "+" .. tostring(reward) .. " COIN  •  CHAOS SHARD " .. tostring(shardTotal)
-    end
-    if touchDevice then
-        -- Concise tactile feedback fits the side lane on landscape phones.
-        if source == "DistrictSignal" then
-            label.Text = (french and "SIGNAL +" or "SIGNAL +") .. tostring(reward)
-        elseif source == "DistrictCache" then
-            label.Text = (french and "CACHE +" or "CACHE +") .. tostring(reward)
-        elseif source == "HarborCargo" then
-            label.Text = (french and "CARGAISON +" or "CARGO +") .. tostring(reward)
-        elseif golden then
-            label.Text = (french and "ÉCLAT DORÉ +" or "GOLD SHARD +") .. tostring(reward)
-        else
-            label.Text = (french and "ÉCLAT +" or "SHARD +") .. tostring(reward)
-        end
-    end
-    if flow > 0 then
-        label.Text ..= touchDevice and (" • +" .. tostring(flow) .. " COMBO")
-            or ("  •  FLOW COMBO +" .. tostring(flow))
-    end
+    label.Text = PickupFeedback.text(payload, french)
     label.TextColor3 = source == "DistrictSignal"
         and Color3.fromRGB(255, 199, 113)
         or (source == "DistrictCache"
@@ -349,18 +329,28 @@ if touchDevice then
             pendingReward = nil
             if os.clock() <= pending.deadline then
                 task.defer(function()
-                    show(pending.reward, pending.total, pending.golden,
-                        pending.flowBonus, pending.source)
+                    if os.clock() <= pending.deadline then show(pending.payload) end
                 end)
             end
         end
     end)
 end
 
+ReplicatedStorage.Remotes.RoundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local nextRound = tonumber(state.roundNumber)
+    if nextRound and currentRound and nextRound < currentRound then return end
+    local changed = phase ~= state.phase or currentRound ~= nextRound
+    phase, currentRound = state.phase, nextRound
+    if changed then clearPickupNotice() end
+end))
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then clearPickupNotice() end
+end)
+
 event.OnClientEvent:Connect(function(payload)
-    if type(payload) ~= "table" then return end
+    if not eligible(payload) then return end
     local reward = math.clamp(math.floor(tonumber(payload.reward) or 1), 1, 100)
-    show(reward, tonumber(payload.total) or 1, payload.golden == true, payload.flowBonus, payload.source)
+    show(payload)
     worldBurst(payload.position, reward, payload.source)
 end)
 
