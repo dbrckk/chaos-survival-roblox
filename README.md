@@ -1,3 +1,7 @@
+## Survivants : le dernier trio sans encombrer le mode spectateur
+
+Le bandeau des survivants annonce le dernier trio aux joueurs encore en lice, puis laisse la place aux signaux de fin de manche. Il disparaît dès l’élimination locale et ne s’affiche pas pour les spectateurs. Sur mobile, une alerte urgente garde la priorité et une ancienne notification ne peut plus effacer un bandeau qui vient d’obtenir sa place.
+
 ## Impacts : les explosions proches gardent la priorité
 
 Sur mobile, une frappe lointaine conserve son onde au sol mais ne prend plus la place des fragments d’une frappe proche. Les explosions lointaines hors champ n’ajoutent plus de volume lumineux ; sous forte charge, il ne reste que le contour. Les avertissements, les rayons et les dégâts ne changent pas.

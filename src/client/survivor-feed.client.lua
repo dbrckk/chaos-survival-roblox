@@ -65,12 +65,25 @@ local token = 0
 local roundNumber, lowWater, fromCount
 local fits, viewportConnection = not touch, nil
 
+local function isPlaying()
+    return player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+end
+
 local function hide()
     token += 1
     fromCount = nil
     card.Visible = false
     if touch then MobileHudNotices.release(OWNER) end
 end
+
+-- Elimination can replicate before the next count snapshot. Retire
+-- the banner immediately, so it never competes with the KO/spectator UI.
+local function onParticipationChanged()
+    if not isPlaying() then hide() end
+end
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(onParticipationChanged)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(onParticipationChanged)
 
 if touch then
     local function layout()
@@ -91,8 +104,10 @@ if touch then
     end
     workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
     bindCamera()
-    MobileHudNotices.Changed:Connect(function(owner)
-        if owner ~= OWNER and card.Visible then hide() end
+    MobileHudNotices.Changed:Connect(function()
+        -- The event may be deferred. A queued notification about an
+        -- old owner must not hide a card that now owns the lane.
+        if card.Visible and MobileHudNotices.current() ~= OWNER then hide() end
     end)
 end
 
@@ -124,7 +139,7 @@ stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     lowWater = math.min(lowWater, alive)
     -- The finalist badge and bot finale already own these moments.
     -- Do not carry a peripheral update into an emergency or a result.
-    if alive <= 1 or state.botShowdown == true or state.finalRush == true then
+    if not isPlaying() or alive <= 1 or state.botShowdown == true or state.finalRush == true then
         hide()
         return
     end
@@ -136,6 +151,10 @@ stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
 
     fromCount = fromCount or previous
     count.Text = string.format("%d → %d", fromCount, alive)
+    -- Take the same space as the ordinary update; use explicit text
+    -- rather than relying on tint to communicate the final three.
+    local enteringFinalThree = state.contestantCount > 3 and alive == 3 and fromCount > 3
+    label.Text = CoreLocalization.text(localeId, enteringFinalThree and "FIELD_FINAL_THREE" or "FIELD_REMAINING")
     card.Visible = true
     token += 1
     local ticket = token
