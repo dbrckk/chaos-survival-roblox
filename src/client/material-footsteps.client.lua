@@ -1,6 +1,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 local SurfaceAudioRules = require(ReplicatedStorage.Shared.SurfaceAudioRules)
 
 local player = Players.LocalPlayer
@@ -8,7 +10,22 @@ local floorConnection = nil
 local childAddedConnection = nil
 local childRemovedConnection = nil
 local boundSounds = {}
-local baseVolumes = setmetatable({}, {__mode = "k"})
+local activeCharacter = nil
+local bindingSerial = 0
+
+-- Roblox owns individual volumes (for example landing impact strength).
+-- Apply preferences after those volumes, without overwriting the native mix.
+local characterBus = Instance.new("SoundGroup")
+characterBus.Name = "ChaosLocalCharacter"
+local function updateGain()
+    local _, effectsGain = AudioMixRules.gains(
+        player:GetAttribute("AudioMuted"), nil, player:GetAttribute("EffectsVolume"))
+    characterBus.Volume = effectsGain
+end
+updateGain()
+characterBus.Parent = SoundService
+player:GetAttributeChangedSignal("AudioMuted"):Connect(updateGain)
+player:GetAttributeChangedSignal("EffectsVolume"):Connect(updateGain)
 
 local SURFACE_SOUND_NAMES = {
     Running = true,
@@ -40,8 +57,12 @@ local function disconnect()
         childRemovedConnection:Disconnect()
         childRemovedConnection = nil
     end
+    for sound, entry in pairs(boundSounds) do
+        if sound.Parent and sound.SoundGroup == characterBus then
+            sound.SoundGroup = entry.previousGroup
+        end
+    end
     table.clear(boundSounds)
-    table.clear(baseVolumes)
 end
 
 local function ensureEffects(sound)
@@ -65,87 +86,76 @@ local function ensureEffects(sound)
     return eq, reverb
 end
 
-local function applyProfile(sound, profile)
-    if SURFACE_SOUND_NAMES[sound.Name] then
-        local eq, reverb = ensureEffects(sound)
-        eq.LowGain = profile.Low
-        eq.MidGain = profile.Mid
-        eq.HighGain = profile.High
-        reverb.WetLevel = profile.Wet
-        reverb.DecayTime = profile.Decay
-    end
-
-    local baseVolume = baseVolumes[sound]
-    if baseVolume == nil then
-        baseVolume = sound.Volume
-        baseVolumes[sound] = baseVolume
-    end
-    sound.Volume = player:GetAttribute("AudioMuted") == true and 0 or baseVolume
+local function applyProfile(sound, entry, profile)
+    if not SURFACE_SOUND_NAMES[sound.Name] or entry.profile == profile then return end
+    local eq, reverb = ensureEffects(sound)
+    eq.LowGain = profile.Low
+    eq.MidGain = profile.Mid
+    eq.HighGain = profile.High
+    reverb.WetLevel = profile.Wet
+    reverb.DecayTime = profile.Decay
+    entry.profile = profile
 end
 
 local function bindCharacter(character)
+    if player.Character ~= character or activeCharacter == character then return end
+    bindingSerial += 1
+    local serial = bindingSerial
+    activeCharacter = character
     disconnect()
 
     local humanoid = character:WaitForChild("Humanoid", 5)
     local root = character:WaitForChild("HumanoidRootPart", 5)
-    if not humanoid or not root then
-        return
-    end
+    if serial ~= bindingSerial or player.Character ~= character then return end
+    if not humanoid or not root then return end
 
-    local function refresh()
-        local profile = SurfaceAudioRules.profile(humanoid.FloorMaterial)
-        for sound in pairs(boundSounds) do
-            if sound.Parent then
-                applyProfile(sound, profile)
-            else
-                boundSounds[sound] = nil
-            end
+    local profile = SurfaceAudioRules.profile(humanoid.FloorMaterial)
+    local function refreshSurface()
+        local material = humanoid.FloorMaterial
+        -- FloorMaterial becomes Air between contacts. Don't retune the
+        -- tail of the preceding landing or running sound during the jump.
+        if material == Enum.Material.Air then return end
+        local nextProfile = SurfaceAudioRules.profile(material)
+        if profile == nextProfile then return end
+        profile = nextProfile
+        for sound, entry in pairs(boundSounds) do
+            applyProfile(sound, entry, profile)
         end
     end
 
     local function maybeBindSound(child)
-        if child:IsA("Sound") and CHARACTER_SOUND_NAMES[child.Name] then
-            boundSounds[child] = true
-            if baseVolumes[child] == nil then
-                baseVolumes[child] = child.Volume
-            end
-            refresh()
-        end
-    end
-
-    for _, child in ipairs(root:GetChildren()) do
-        maybeBindSound(child)
+        if not child:IsA("Sound") or not CHARACTER_SOUND_NAMES[child.Name]
+            or boundSounds[child] then return end
+        local entry = {previousGroup = child.SoundGroup}
+        boundSounds[child] = entry
+        child.SoundGroup = characterBus
+        applyProfile(child, entry, profile)
     end
 
     childAddedConnection = root.ChildAdded:Connect(maybeBindSound)
     childRemovedConnection = root.ChildRemoved:Connect(function(child)
-        boundSounds[child] = nil
-        baseVolumes[child] = nil
+        local entry = boundSounds[child]
+        if entry then
+            if child.SoundGroup == characterBus then
+                child.SoundGroup = entry.previousGroup
+            end
+            boundSounds[child] = nil
+        end
     end)
-    floorConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(refresh)
-
-    refresh()
+    floorConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(refreshSurface)
+    for _, child in ipairs(root:GetChildren()) do
+        maybeBindSound(child)
+    end
 end
+
+player.CharacterAdded:Connect(bindCharacter)
+player.CharacterRemoving:Connect(function(character)
+    if activeCharacter ~= character then return end
+    bindingSerial += 1
+    activeCharacter = nil
+    disconnect()
+end)
 
 if player.Character then
     task.spawn(bindCharacter, player.Character)
 end
-
-player.CharacterAdded:Connect(bindCharacter)
-player.CharacterRemoving:Connect(disconnect)
-
-
-player:GetAttributeChangedSignal("AudioMuted"):Connect(function()
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then
-        return
-    end
-
-    local profile = SurfaceAudioRules.profile(humanoid.FloorMaterial)
-    for sound in pairs(boundSounds) do
-        if sound.Parent then
-            applyProfile(sound, profile)
-        end
-    end
-end)

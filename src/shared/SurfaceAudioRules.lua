@@ -44,6 +44,21 @@ local PROFILES = {
         Wet = -27,
         Decay = 0.32,
     },
+    -- Short, low-mid knock on the Harbor's timber planks.
+    [Enum.Material.WoodPlanks] = {
+        Low = 2.4,
+        Mid = 1.4,
+        High = -3.4,
+        Wet = -41,
+        Decay = 0.13,
+    },
+    [Enum.Material.CeramicTiles] = {
+        Low = -3.1,
+        Mid = 0.5,
+        High = 2.7,
+        Wet = -35,
+        Decay = 0.17,
+    },
     [Enum.Material.Concrete] = {
         Low = 1.2,
         Mid = 0.5,
