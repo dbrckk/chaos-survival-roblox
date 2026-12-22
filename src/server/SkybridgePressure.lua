@@ -3,6 +3,7 @@
 -- bridges stay solid. Server-owned collision and server-authored warning state;
 -- existing client CollapsePhase visuals scale to Android quality settings.
 local SkybridgePressure = {}
+local WARNING_TAG = "ChaosDisappearingWarning"
 
 SkybridgePressure.InitialDelay = 6.5
 SkybridgePressure.WarningSeconds = 2.6
@@ -98,7 +99,12 @@ end
 
 function SkybridgePressure.setPhase(state, phase, now)
     local part = state and state.bridge
-    if not part or not part.Parent then return end
+    if not part then return end
+    local collection = game:GetService("CollectionService")
+    -- Same physical warning contract as Disappearing Platforms. Clear the
+    -- tag even when the arena was destroyed during the outage window.
+    if phase ~= "Warning" then collection:RemoveTag(part, WARNING_TAG) end
+    if not part.Parent then return end
     if phase == "Warning" then
         -- Write the start timestamp BEFORE the phase for clients which bind
         -- phase changes and compute a visible, synchronized warning interval.
@@ -135,6 +141,9 @@ function SkybridgePressure.setPhase(state, phase, now)
         end
     end
     part:SetAttribute("CollapsePhase", phase)
+    if phase == "Warning" and part.CanCollide then
+        collection:AddTag(part, WARNING_TAG)
+    end
 end
 
 function SkybridgePressure.start(ctx, arena)

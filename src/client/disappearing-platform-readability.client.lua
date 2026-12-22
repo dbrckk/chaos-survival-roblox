@@ -17,6 +17,7 @@ folder.Parent = workspace
 
 local tracked = {}
 local lastCollapseWarningCueAt = -math.huge
+local lastOfferedWave = {[false] = -math.huge, [true] = -math.huge}
 
 local function profile()
     -- A fresh Android client should use Medium until adaptive quality
@@ -106,12 +107,15 @@ local function layout(part, state, now, low, reduced)
     place(state.west,  zSize, top * CFrame.new(-x, 0, 0), 0.12)
     place(state.east,  zSize, top * CFrame.new( x, 0, 0), 0.12)
     local line = math.min(thickness * 1.18, math.min(x,z) * 0.4)
-    if bridge then
-        -- Two crosswise gates instead of giant diagonals on skinny spans.
+    local skybridge = part:GetAttribute("ChaosSkybridge") == true
+    if bridge or skybridge then
+        -- Crosswise stripes at both entries of a real skybridge, rather
+        -- than a warning hidden halfway across the span.
         local stripe = alongX and Vector3.new(line, 0.055, 2 * z * 0.82)
             or Vector3.new(2 * x * 0.82, 0.055, line)
-        local direction = alongX and Vector3.new(x * 0.31, 0, 0)
-            or Vector3.new(0, 0, z * 0.31)
+        local offset = PlatformVisualRules.bridgeStripeOffset(alongX and x or z, skybridge)
+        local direction = alongX and Vector3.new(offset, 0, 0)
+            or Vector3.new(0, 0, offset)
         place(state.crossA, stripe, top * CFrame.new(direction), 0.08)
         place(state.crossB, stripe, top * CFrame.new(-direction), 0.08)
     else
@@ -126,6 +130,8 @@ end
 local TAG = "ChaosDisappearingWarning"
 local bound = {}
 local running = false
+local queued = false
+local ordinal = 0
 
 local function platformsFolder()
     local generated = workspace:FindFirstChild("GeneratedMap")
@@ -150,14 +156,29 @@ local function activeRoot()
         and root:IsDescendantOf(workspace) and root or nil
 end
 
-local function maybePlay(part, record, now, rootDistance)
+local function pickCue(part, record, now, rootDistance, current)
     local start = part:GetAttribute("CollapseWarningStartedAt")
     local finish = part:GetAttribute("CollapseWarningEndsAt")
-    if record.heard and record.heard == start then return end
+    if record.heard and record.heard == start then return current end
     local bridge = part:GetAttribute("ChaosSkybridge") == true
-    if not PlatformVisualRules.audibleWindow(now, start, finish, rootDistance, bridge) then return end
-    -- Record the opportunity even if muted, to avoid playing it later.
+    if not PlatformVisualRules.audibleWindow(now, start, finish, rootDistance, bridge) then
+        return current
+    end
+    -- Once a wave was offered (including muted or rate-limited),
+    -- walking toward its second deck must not replay it.
+    if start <= lastOfferedWave[bridge] then return current end
     record.heard = start
+    if PlatformVisualRules.prefersAudible(rootDistance, finish, record.ordinal, current) then
+        return {distance = rootDistance, start = start, finish = finish,
+            ordinal = record.ordinal, bridge = bridge}
+    end
+    return current
+end
+
+local function playCue(candidate, now)
+    if not candidate then return end
+    local bridge = candidate.bridge
+    lastOfferedWave[bridge] = candidate.start
     local mix = SoundService:FindFirstChild("ChaosSFX")
     if not mix or not mix:IsA("SoundGroup") or player:GetAttribute("AudioMuted") == true
         or AudioMixRules.percent(player:GetAttribute("EffectsVolume")) == 0
@@ -177,10 +198,10 @@ local function maybePlay(part, record, now, rootDistance)
     Debris:AddItem(cue, 2)
 end
 
-local function reconcile(part, record, platforms, now, tier, reduced, camera, root)
+local function reconcile(part, record, platforms, now, tier, reduced, camera, root, candidate)
     if not PlatformVisualRules.shouldDisplay(part, platforms) then
         clearState(part)
-        return
+        return candidate
     end
     local rootDistance = root and deckDistance(part, root.Position) or math.huge
     local cameraDistance = camera and deckDistance(part, camera.CFrame.Position) or math.huge
@@ -190,7 +211,7 @@ local function reconcile(part, record, platforms, now, tier, reduced, camera, ro
     else
         clearState(part) -- server-authored orange deck stays visible far away
     end
-    maybePlay(part, record, now, rootDistance)
+    return pickCue(part, record, now, rootDistance, candidate)
 end
 
 local function reconcileAll()
@@ -198,9 +219,20 @@ local function reconcileAll()
     local tier = profile()
     local reduced = player:GetAttribute("ReduceMotion") == true
     local platforms, camera, root = platformsFolder(), workspace.CurrentCamera, activeRoot()
+    local cue
     for part, record in pairs(bound) do
-        reconcile(part, record, platforms, now, tier, reduced, camera, root)
+        cue = reconcile(part, record, platforms, now, tier, reduced, camera, root, cue)
     end
+    playCue(cue, now)
+end
+
+local function queueRefresh()
+    if queued then return end
+    queued = true
+    task.defer(function()
+        queued = false
+        reconcileAll()
+    end)
 end
 
 local function ensureLoop()
@@ -225,15 +257,20 @@ end
 
 local function bind(part)
     if bound[part] or not part:IsA("BasePart") then return end
-    local record = {connections = {}}
+    ordinal += 1
+    local record = {connections = {}, ordinal = ordinal}
     bound[part] = record
     local function onChange()
         if bound[part] ~= record then return end
-        reconcile(part, record, platformsFolder(), workspace:GetServerTimeNow(), profile(),
-            player:GetAttribute("ReduceMotion") == true, workspace.CurrentCamera, activeRoot())
+        -- Invalidate an unsafe surface immediately, but rank new cues
+        -- together after the replication batch rather than per tag.
+        if not PlatformVisualRules.shouldDisplay(part, platformsFolder()) then clearState(part) end
+        queueRefresh()
     end
     -- Tag and physical fields can arrive in separate replication steps.
-    table.insert(record.connections, part:GetAttributeChangedSignal("CollapsePhase"):Connect(onChange))
+    for _, key in ipairs({"CollapsePhase", "CollapseWarningStartedAt", "CollapseWarningEndsAt"}) do
+        table.insert(record.connections, part:GetAttributeChangedSignal(key):Connect(onChange))
+    end
     table.insert(record.connections, part:GetPropertyChangedSignal("CanCollide"):Connect(onChange))
     table.insert(record.connections, part:GetPropertyChangedSignal("Transparency"):Connect(onChange))
     table.insert(record.connections, part.AncestryChanged:Connect(onChange))

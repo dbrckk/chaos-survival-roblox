@@ -1,3 +1,7 @@
+## Tower Run : les passerelles avertissent avant de céder
+
+Les passerelles qui vont disparaître utilisent désormais le même avertissement synchronisé que les plateformes, avec des bandes au sol à leurs deux entrées. Quand deux plateformes sont menacées, le signal sonore donne la priorité à celle qui est la plus proche du joueur, sans répéter la même vague. La collision, le délai de fermeture et la durée de la coupure ne changent pas.
+
 ## Dangers : détail aux impacts proches, terrain lisible
 
 Les colonnes de météore et les croix de bombe détaillées sont réservées aux avertissements réellement proches. Sur mobile, une frappe qui menace le joueur passe devant un effet éloigné. Les plateformes qui vont céder ne brillent plus à travers les murs. Les anneaux d’alerte, leurs délais et les dégâts restent inchangés.
