@@ -3480,7 +3480,7 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
 
     local firstLobby = gamesPlayed <= 0
     local votingOpen = currentHudPhase == "intermission"
-        and FirstTimeExperience.hasVoteOptions(state)
+        and not currentHudPreparing and FirstTimeExperience.hasVoteOptions(state)
     local activeGameplay = state.phase == "round" or state.phase == "ready"
     -- A first-time player should learn ONE thing: wait, optionally vote,
     -- move, then survive. The rewards/shop/collections dock can wait until
@@ -3641,6 +3641,12 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
     -- Remove stale touch targets when an intermission vote closes.
     showVotes(votingOpen and currentHudVoteOptions or nil)
 
+    -- The boot overlay must yield to real controls and live match cues.
+    -- Keep the local handoff sticky if the splash script loads afterward.
+    if (votingOpen or activeGameplay or currentHudPhase == "result")
+        and gui.Parent and gui.Parent:GetAttribute("ChaosHUDHasLiveScreen") ~= true then
+        gui.Parent:SetAttribute("ChaosHUDHasLiveScreen", true)
+    end
 end))
 
 

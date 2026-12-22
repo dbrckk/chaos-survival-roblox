@@ -10,6 +10,22 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local localeId = LocalizationService.RobloxLocaleId
 
+-- Launch branding is temporary UI, not a gate on player data or the round.
+-- A sticky local signal covers the case where ChaosHUD initialized first.
+local HUD_HANDOFF = "ChaosHUDHasLiveScreen"
+local function localWorldReady()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local camera = workspace.CurrentCamera
+    return humanoid ~= nil and humanoid.Health > 0 and root ~= nil
+        and root:IsA("BasePart") and humanoid.FloorMaterial ~= Enum.Material.Air
+        and camera ~= nil
+        and (camera.CameraSubject == humanoid or camera.CameraSubject == root)
+end
+
+if playerGui:GetAttribute(HUD_HANDOFF) == true or localWorldReady() then return end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "ChaosBootSplash"
 gui.ResetOnSpawn = false
@@ -22,7 +38,7 @@ backdrop.Name = "Backdrop"
 backdrop.Size = UDim2.fromScale(1, 1)
 backdrop.BackgroundColor3 = Color3.fromRGB(6, 9, 16)
 backdrop.BorderSizePixel = 0
-backdrop.Active = true
+backdrop.Active = false
 backdrop.Parent = gui
 
 local gradient = Instance.new("UIGradient")
@@ -77,7 +93,7 @@ sizeConstraint.MaxSize = Vector2.new(680, 190)
 sizeConstraint.Parent = card
 
 local scale = Instance.new("UIScale")
-scale.Scale = 0.96
+scale.Scale = 1
 scale.Parent = card
 
 local brandMark = Instance.new("Frame")
@@ -243,9 +259,9 @@ subtitle.Parent = card
 UITheme.addTextConstraint(subtitle, 10, 15)
 
 local track = Instance.new("Frame")
-track.Name = "ProgressTrack"
+track.Name = "BrandRule"
 track.Position = UDim2.fromScale(0.10, 0.78)
-track.Size = UDim2.fromScale(0.80, 0.045)
+track.Size = UDim2.fromScale(0.80, 0.016)
 track.BackgroundColor3 = UITheme.Colors.PanelSoft
 track.BackgroundTransparency = 0.18
 track.BorderSizePixel = 0
@@ -253,8 +269,8 @@ track.Parent = card
 UITheme.addCorner(track, UDim.new(1, 0))
 
 local fill = Instance.new("Frame")
-fill.Name = "ProgressFill"
-fill.Size = UDim2.fromScale(0.08, 1)
+fill.Name = "BrandAccent"
+fill.Size = UDim2.fromScale(1, 1)
 fill.BackgroundColor3 = UITheme.Colors.Cyan
 fill.BorderSizePixel = 0
 fill.Parent = track
@@ -270,7 +286,7 @@ status.Position = UDim2.fromScale(0.10, 0.845)
 status.Size = UDim2.fromScale(0.80, 0.09)
 status.BackgroundTransparency = 1
 status.Font = Enum.Font.GothamBold
-status.Text = CoreLocalization.text(localeId, "SYNCING_PROGRESS")
+status.Text = CoreLocalization.text(localeId, "SPLASH_LOADING_WORLD")
 status.TextColor3 = UITheme.Colors.Muted
 status.TextScaled = true
 status.Parent = card
@@ -281,117 +297,165 @@ UITheme.addTextConstraint(status, 9, 13)
 -- before their saved setting reaches the client.
 local reduceMotion = player:GetAttribute("DataLoaded") ~= true
     or player:GetAttribute("ReduceMotion") == true
-local startedAt = os.clock()
+local shownAt = os.clock()
 local finished = false
+local fading = false
+local globalConnections = {}
+local rigConnections = {}
+local humanoidConnections = {}
+local cameraConnections = {}
+local tweens = {}
+
+local function playTween(object, info, properties)
+    local tween = TweenService:Create(object, info, properties)
+    table.insert(tweens, tween)
+    tween:Play()
+end
+
+local function disconnectAll(connections)
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+    table.clear(connections)
+end
+
+local function cancelAnimations()
+    for _, tween in ipairs(tweens) do tween:Cancel() end
+    table.clear(tweens)
+end
+
+local function close()
+    if finished then return end
+    finished = true
+    disconnectAll(globalConnections)
+    disconnectAll(rigConnections)
+    disconnectAll(humanoidConnections)
+    disconnectAll(cameraConnections)
+    cancelAnimations()
+    gui:Destroy()
+end
 
 if not reduceMotion then
     brandScale.Scale = 0.84
     orbitRing.Rotation = -14
     coreGlow.BackgroundTransparency = 0.96
-    TweenService:Create(
+    playTween(
         brandScale,
         TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
         {Scale = 1}
-    ):Play()
+    )
 
-    TweenService:Create(
+    playTween(
         scale,
         TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
         {Scale = 1}
-    ):Play()
+    )
 
-    TweenService:Create(
+    playTween(
         orbitRing,
         TweenInfo.new(0.82, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
         {Rotation = 10}
-    ):Play()
+    )
 
-    TweenService:Create(
+    playTween(
         coreGlow,
         TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         {BackgroundTransparency = 0.82}
-    ):Play()
+    )
 end
-
-TweenService:Create(
-    fill,
-    TweenInfo.new(1.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-    {Size = UDim2.fromScale(0.72, 1)}
-):Play()
 
 local function fadeOut()
-    if finished then
-        return
-    end
-    finished = true
+    if finished or fading then return end
+    if reduceMotion or player:GetAttribute("ReduceMotion") == true then close() return end
+    fading = true
+    cancelAnimations()
 
-    local elapsed = os.clock() - startedAt
-    local minimumHold = 0.72
-    if elapsed < minimumHold then
-        task.wait(minimumHold - elapsed)
-    end
-
-    status.Text = CoreLocalization.text(localeId, "READY")
-    status.TextColor3 = UITheme.Colors.Green
-    TweenService:Create(
-        fill,
-        TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {Size = UDim2.fromScale(1, 1)}
-    ):Play()
-
-    task.wait(0.18)
-
-    local fade = TweenInfo.new(
-        reduceMotion and 0.12 or 0.24,
-        Enum.EasingStyle.Quad,
-        Enum.EasingDirection.Out
-    )
-
-    TweenService:Create(backdrop, fade, {BackgroundTransparency = 1}):Play()
-    TweenService:Create(card, fade, {BackgroundTransparency = 1}):Play()
-    TweenService:Create(glow, fade, {BackgroundTransparency = 1}):Play()
-
-    for _, descendant in ipairs(card:GetDescendants()) do
+    local fade = TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    playTween(backdrop, fade, {BackgroundTransparency = 1})
+    for _, descendant in ipairs(backdrop:GetDescendants()) do
         if descendant:IsA("TextLabel") then
-            TweenService:Create(descendant, fade, {TextTransparency = 1}):Play()
+            playTween(descendant, fade, {TextTransparency = 1, BackgroundTransparency = 1})
         elseif descendant:IsA("Frame") then
-            TweenService:Create(descendant, fade, {BackgroundTransparency = 1}):Play()
+            playTween(descendant, fade, {BackgroundTransparency = 1})
         elseif descendant:IsA("UIStroke") then
-            TweenService:Create(descendant, fade, {Transparency = 1}):Play()
+            playTween(descendant, fade, {Transparency = 1})
         end
     end
-
-    task.wait((reduceMotion and 0.12 or 0.24) + 0.04)
-    gui:Destroy()
+    task.delay(0.16, close)
 end
 
-local function dataReady()
-    return player:GetAttribute("DataLoaded") == true
+local holdScheduled = false
+local function checkReadiness()
+    if finished then return end
+    -- No minimum hold or fade during a vote or an active round.
+    if playerGui:GetAttribute(HUD_HANDOFF) == true then close() return end
+    if fading or not localWorldReady() then return end
+    if reduceMotion then close() return end
+    local remaining = 0.24 - (os.clock() - shownAt)
+    if remaining <= 0 then
+        fadeOut()
+    elseif not holdScheduled then
+        holdScheduled = true
+        task.delay(remaining, function()
+            holdScheduled = false
+            checkReadiness()
+        end)
+    end
 end
 
-if dataReady() then
-    task.spawn(fadeOut)
-else
-    local connection
-    connection = player:GetAttributeChangedSignal("DataLoaded"):Connect(function()
-        if dataReady() then
-            if connection then
-                connection:Disconnect()
-                connection = nil
-            end
-            task.spawn(fadeOut)
-        end
-    end)
+local boundCharacter
+local function watchRig(character)
+    if finished or (character and character ~= player.Character) then return end
+    boundCharacter = character
+    disconnectAll(rigConnections)
+    disconnectAll(humanoidConnections)
+    if not character then return end
 
-    task.delay(2.4, function()
-        if finished then
-            return
+    local function watchHumanoid()
+        if finished or boundCharacter ~= character then return end
+        disconnectAll(humanoidConnections)
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            table.insert(humanoidConnections,
+                humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(checkReadiness))
+            table.insert(humanoidConnections,
+                humanoid:GetPropertyChangedSignal("Health"):Connect(checkReadiness))
         end
-        if connection then
-            connection:Disconnect()
-            connection = nil
-        end
-        status.Text = CoreLocalization.text(localeId, "ENTERING_ARENA")
-        task.spawn(fadeOut)
-    end)
+        checkReadiness()
+    end
+    table.insert(rigConnections, character.ChildAdded:Connect(function(child)
+        if child:IsA("Humanoid") then watchHumanoid()
+        elseif child.Name == "HumanoidRootPart" then checkReadiness() end
+    end))
+    watchHumanoid()
 end
+
+local function watchCamera()
+    if finished then return end
+    disconnectAll(cameraConnections)
+    local camera = workspace.CurrentCamera
+    if camera then
+        table.insert(cameraConnections,
+            camera:GetPropertyChangedSignal("CameraSubject"):Connect(checkReadiness))
+    end
+    checkReadiness()
+end
+
+table.insert(globalConnections, playerGui:GetAttributeChangedSignal(HUD_HANDOFF):Connect(checkReadiness))
+table.insert(globalConnections, player.CharacterAdded:Connect(watchRig))
+table.insert(globalConnections, player.CharacterRemoving:Connect(function(character)
+    if character == boundCharacter then watchRig(nil) end
+end))
+table.insert(globalConnections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera))
+table.insert(globalConnections, player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") == true then
+        reduceMotion = true
+        cancelAnimations()
+        brandScale.Scale, scale.Scale = 1, 1
+        orbitRing.Rotation = 0
+        coreGlow.BackgroundTransparency = 0.82
+        if fading then close() else checkReadiness() end
+    end
+end))
+task.delay(1.65, close)
+watchCamera()
+watchRig(player.Character)
+checkReadiness()

@@ -1,3 +1,7 @@
+## Arrivée : le vote et la manche passent avant le logo
+
+L’ouverture attend le décor et l’avatar, pas les données de progression. Si le vote, le départ, une manche ou les résultats sont déjà prêts, le logo disparaît aussitôt. Pas de barre de progression fictive, pas d’animation avec Mouvement réduit, et un plafond de 1,65 s d’affichage même si le décor tarde. Les règles d’accès à la manche et les sauvegardes ne changent pas.
+
 ## Arène rétrécissante : voir quel bord se rapproche
 
 L’alerte colore le côté de l’écran correspondant au vrai bord du plateau, et les deux côtés concernés dans un angle. Elle ne s’affiche pas sur un palier collidable au-dessus du bord. Si une consigne urgente est déjà à l’écran, elle lui cède la place. La limite, le rythme et la géométrie de l’arène restent les mêmes.
