@@ -1,3 +1,7 @@
+## Dangers : détail aux impacts proches, terrain lisible
+
+Les colonnes de météore et les croix de bombe détaillées sont réservées aux avertissements réellement proches. Sur mobile, une frappe qui menace le joueur passe devant un effet éloigné. Les plateformes qui vont céder ne brillent plus à travers les murs. Les anneaux d’alerte, leurs délais et les dégâts restent inchangés.
+
 ## Sauts : un repère d’atterrissage qui reste sur le vrai palier
 
 Le repère vérifie les obstacles pendant une descente latérale. Il se réduit et passe à l’ambre près du bord, puis disparaît si la trajectoire sort du palier ou si celui-ci bouge. Le X rouge conserve la priorité sur un danger annoncé. L’aide reste indicative : elle ne modifie ni les sauts ni les collisions.

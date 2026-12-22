@@ -354,6 +354,33 @@ function HazardWarningSignatureRules.activeLimit(tier, reduced)
     return ({Low = 6, Medium = 10, High = 14})[tier] or 6
 end
 
+-- Separate budget for optional 3D columns/crosses. The primary timed
+-- warning, labels, particles and collision logic are not part of this cap.
+function HazardWarningSignatureRules.decorationLimit(tier, touch, reduced, pressure)
+    local load = tonumber(pressure) or 0
+    if reduced or load >= 2 then return 0 end
+    if touch then
+        local limit = tier == "High" and 3 or (tier == "Low" and 1 or 2)
+        return load >= 1 and math.min(1, limit) or limit
+    end
+    local limit = tier == "High" and 10 or (tier == "Low" and 3 or 6)
+    return load >= 1 and math.min(3, limit) or limit
+end
+
+function HazardWarningSignatureRules.decorationRank(distance, forward, clearance, remaining, touch, resident)
+    if type(distance) ~= "number" or distance ~= distance or distance < 0
+        or type(remaining) ~= "number" or remaining ~= remaining or remaining <= 0.05 then return nil end
+    local inside = type(clearance) == "number" and clearance <= 0
+    local reach = touch and 60 or 100
+    if resident then reach += 9 end
+    if distance > reach and not (inside and distance <= (touch and 90 or 125)) then return nil end
+    if not inside and forward < -3 then return nil end
+    -- Exact blast eligibility first, then an urgency band so tiny timing
+    -- differences don't evict a better view every sampling tick.
+    return inside and 0 or 1, inside and math.floor(remaining / 0.16) or 0,
+        distance - (resident and 4 or 0)
+end
+
 -- Limit floating world-space warning labels on narrow Android screens.
 -- The authoritative world warning, ring, escape arrows and global top HUD
 -- are ALWAYS retained. Global timed actions outrank local strike labels;
