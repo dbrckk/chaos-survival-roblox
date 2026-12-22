@@ -15,9 +15,10 @@ JumpLandingPreviewRules.SampleSeconds = 0.10
 JumpLandingPreviewRules.MaxPredictionSeconds = 0.42
 JumpLandingPreviewRules.MaxDrop = 13
 JumpLandingPreviewRules.MaxHorizontalTravel = 8
--- One near, one mid-flight and one late lookahead. At most three candidate
--- rays plus one confirmation per 10Hz sample, never a ray per rendered frame.
+-- Keep at most four collision queries per sample: three candidates plus
+-- one confirmation, or two candidates, one confirmation and a body sweep.
 JumpLandingPreviewRules.ProbeSeconds = {0.08, 0.23, 0.36}
+JumpLandingPreviewRules.MovingProbeSeconds = {0.07, 0.30}
 JumpLandingPreviewRules.ProbeToleranceSeconds = 0.14
 
 -- Classify a REAL collidable landing before drawing local brackets.
@@ -186,7 +187,29 @@ function JumpLandingPreviewRules.confirmContact(
         drift += math.abs(tideTime - finalTime) * horizontalSpeed
         if drift > 1.15 or margin <= drift + 0.15 then return nil end
     end
-    return margin - drift
+    local available = margin - drift
+    if available < 0.28 then return nil end
+    return available
+end
+
+function JumpLandingPreviewRules.probePlan(horizontalSpeed)
+    if finite(horizontalSpeed) and horizontalSpeed >= 5 then
+        return JumpLandingPreviewRules.MovingProbeSeconds, true
+    end
+    return JumpLandingPreviewRules.ProbeSeconds, false
+end
+
+function JumpLandingPreviewRules.markerScale(margin)
+    if not finite(margin) or margin < 0.28 then return nil end
+    -- Every bracket fits inside a 1.15-stud circle before scaling.
+    return math.min(1, margin / 1.15)
+end
+
+-- Sweep a compact torso/feet corridor. Lift it above inclined treads
+-- just enough that the target ramp itself is not a spurious obstruction.
+function JumpLandingPreviewRules.sweepLift(normalY, width, depth)
+    local slope = math.sqrt(math.max(0, 1 - normalY * normalY)) / math.max(0.84, normalY)
+    return 0.22 + 0.5 * math.sqrt(width * width + depth * depth) * slope
 end
 
 -- Select the first imminent collision surface, not the later base

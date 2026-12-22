@@ -5,6 +5,7 @@
 -- and the actual width/phase of a Tower shutter. Never draw a false
 -- cyan "safe" marker on a floor lane currently receiving a warning.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Rules = require(ReplicatedStorage.Shared.JumpLandingPreviewRules)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
@@ -37,6 +38,7 @@ function JumpLandingPreviewKit.new(player)
     local targetPart = nil
     local showing = false
     local lastSurfaceStatus = nil
+    local lastTargetFrame, lastTargetSize
 
     -- Reuse one collision query rather than allocating RaycastParams and
     -- filter arrays ten times per second while the player is descending.
@@ -77,6 +79,7 @@ function JumpLandingPreviewKit.new(player)
         showing = false
         targetPart = nil
         lastSurfaceStatus = nil
+        lastTargetFrame, lastTargetSize = nil, nil
         for _, part in ipairs(pieces) do
             part.Transparency = 1
         end
@@ -151,7 +154,8 @@ function JumpLandingPreviewKit.new(player)
         -- Collision and collapse can change between samples. Never leave a
         -- visible marker on a deck that has disappeared in the meantime.
         if targetPart and (not targetPart.Parent
-            or Rules.surfaceStatus(targetPart) ~= lastSurfaceStatus) then
+            or Rules.surfaceStatus(targetPart) ~= lastSurfaceStatus
+            or targetPart.CFrame ~= lastTargetFrame or targetPart.Size ~= lastTargetSize) then
             hide()
         end
 
@@ -192,6 +196,8 @@ function JumpLandingPreviewKit.new(player)
         local origin = root.Position + Vector3.new(0, 0.25, 0)
         local velocity = root.AssemblyLinearVelocity
         local horizontalVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+        local horizontalSpeed = horizontalVelocity.Magnitude
+        local probes, checkApproach = Rules.probePlan(horizontalSpeed)
         local footOffset = root.Size.Y * 0.5 + humanoid.HipHeight
         local footY = root.Position.Y - footOffset
 
@@ -203,9 +209,9 @@ function JumpLandingPreviewKit.new(player)
         local bestCandidate = nil
         local bestTime = nil
         local bestError = math.huge
-        for _, probeTime in ipairs(Rules.ProbeSeconds) do
+        for _, probeTime in ipairs(probes) do
             local offset = horizontalVelocity * probeTime
-            if offset.Magnitude > Rules.MaxHorizontalTravel then
+            if horizontalSpeed * probeTime > Rules.MaxHorizontalTravel then
                 continue
             end
             local candidate = workspace:Raycast(
@@ -221,8 +227,7 @@ function JumpLandingPreviewKit.new(player)
                     -- target), then the better-timed probe for ties.
                     if Rules.preferContact(
                         probeTime, contactTime, bestTime, bestError
-                    ) and (horizontalVelocity * contactTime).Magnitude
-                        <= Rules.MaxHorizontalTravel then
+                    ) and horizontalSpeed * contactTime <= Rules.MaxHorizontalTravel then
                         bestCandidate = candidate
                         bestTime = contactTime
                         bestError = errorSeconds
@@ -231,10 +236,9 @@ function JumpLandingPreviewKit.new(player)
             end
         end
 
-        -- All three candidates are evaluated before we commit to a surface.
-        -- One final physical ray confirms the closest timed contact. This
-        -- caps the whole airborne sample at FOUR raycasts, including when
-        -- an earlier probe saw the lower base while crossing a gap.
+        -- A final physical ray confirms the closest timed contact. A
+        -- moving prediction reserves one query for an approach sweep;
+        -- both paths remain within four collision queries per sample.
         if not bestCandidate then
             hide()
             return
@@ -254,14 +258,26 @@ function JumpLandingPreviewKit.new(player)
         local tideTime = type(goal) == "number"
             and Rules.timeToSurface(velocity.Y, math.min(goal, worldGravity), drop) or nil
         local margin = Rules.confirmContact(bestTime, confirmedTime, tideTime,
-            horizontalVelocity.Magnitude, Rules.edgeMargin(hit.Instance, hit.Position),
-            goal ~= nil)
-        if not margin then
-            hide()
-            return
+            horizontalSpeed, Rules.edgeMargin(hit.Instance, hit.Position), goal ~= nil)
+        local visualScale = Rules.markerScale(margin)
+        if not visualScale then hide() return end
+
+        if checkApproach and horizontalSpeed * bestTime >= 0.80 then
+            local width = math.clamp(root.Size.X * 0.65, 0.8, 1.5)
+            local depth = math.clamp(root.Size.Z * 0.70, 0.7, 1.4)
+            local height = math.clamp(footOffset + root.Size.Y * 0.45, 1.6, 3.1)
+            local lift = Rules.sweepLift(hit.Normal.Y, width, depth) + height * 0.5
+            local start = Vector3.new(root.Position.X, footY + lift, root.Position.Z)
+            local finish = hit.Position + Vector3.new(0, lift, 0)
+            if workspace:Blockcast(CFrame.new(start), Vector3.new(width, height, depth),
+                    finish - start, rayParams) then
+                hide()
+                return
+            end
         end
 
         targetPart = hit.Instance
+        lastTargetFrame, lastTargetSize = targetPart.CFrame, targetPart.Size
         showing = true
         local caution = margin < 1.75
         local projectedRoot = hit.Position + Vector3.new(0, footOffset, 0)
@@ -273,9 +289,10 @@ function JumpLandingPreviewKit.new(player)
         -- same four reusable brackets contract into an unmistakable red
         -- X, without hiding the server's yellow 1.35-second warning.
         local color = warning and Color3.fromRGB(255, 80, 90)
-            or (caution and Color3.fromRGB(246, 159, 195)
+            or (caution and Color3.fromRGB(255, 197, 107)
                 or Color3.fromRGB(135, 222, 252))
-        local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
+        local tier = VfxQuality.deviceTier(
+            player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled).Name
         local reduced = player:GetAttribute("ReduceMotion") == true
         -- A danger X needs all four EXISTING segments on Android Low,
         -- otherwise two fragments could resemble a safe landing bracket.
@@ -294,9 +311,9 @@ function JumpLandingPreviewKit.new(player)
             if index <= count then
                 local angle = (index - 1) * math.pi * 0.5 + math.pi * 0.25
                 part.CFrame = basis * CFrame.Angles(0, angle, 0)
-                    * CFrame.new(0, 0, warning and -0.43 or -0.77)
-                part.Size = warning and Vector3.new(0.18, 0.045, 0.93)
-                    or Vector3.new(0.11, 0.045, 0.66)
+                    * CFrame.new(0, 0, (warning and -0.43 or -0.77) * visualScale)
+                part.Size = warning and Vector3.new(0.18 * visualScale, 0.045, 0.93 * visualScale)
+                    or Vector3.new(0.11 * visualScale, 0.045, 0.66 * visualScale)
                 part.Color = color
                 -- Only outlines: never tint or cover an underlying hazard.
                 part.Transparency = warning

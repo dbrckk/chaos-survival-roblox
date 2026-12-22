@@ -1,3 +1,7 @@
+## Sauts : un repère d’atterrissage qui reste sur le vrai palier
+
+Le repère vérifie les obstacles pendant une descente latérale. Il se réduit et passe à l’ambre près du bord, puis disparaît si la trajectoire sort du palier ou si celui-ci bouge. Le X rouge conserve la priorité sur un danger annoncé. L’aide reste indicative : elle ne modifie ni les sauts ni les collisions.
+
 ## Sensation de vitesse : des traits stables qui suivent le déplacement
 
 Les filets de vitesse réagissent au déplacement horizontal réel et s’estompent au freinage, sans trembler. Sur mobile, ils se limitent à deux traits discrets et s’effacent devant les alertes urgentes. Ils sont désactivés pendant le Blackout, en qualité basse ou en Mouvement réduit. Aucun calcul de vitesse ne tourne dans le hall.
