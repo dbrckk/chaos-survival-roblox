@@ -54,4 +54,19 @@ function HarborGantryMotionRules.radarAngle(clock, fade)
         * math.rad(58) * math.clamp(tonumber(fade) or 0, 0, 1)
 end
 
+-- A padded view lets a long boom remain animated while its center is
+-- near the frame edge. Existing occupants get a small retention margin.
+function HarborGantryMotionRules.visibilityScore(x, y, depth, width, height, distance, range, active)
+    if not (depth > 0 and width > 0 and height > 0 and distance >= 0
+        and distance <= range + (active and 20 or 0)) then return nil end
+    local overscan = active and 0.28 or 0.21
+    if x < -width * overscan or x > width * (1 + overscan)
+        or y < -height * overscan or y > height * (1 + overscan) then return nil end
+    return math.max(0, distance - (active and 14 or 0))
+end
+
+function HarborGantryMotionRules.completeMovingAssembly(slot, trolley, cable, load)
+    return trolley == 3 and cable == 1 and load == (slot % 2 == 1 and 7 or 6)
+end
+
 return HarborGantryMotionRules

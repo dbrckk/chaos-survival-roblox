@@ -1,3 +1,7 @@
+## Storm Harbor : grues animées seulement quand elles peuvent être vues
+
+Le chariot, le câble et la charge attendent que tout leur assemblage soit chargé pour bouger ensemble. Sur mobile, deux grues au plus s’animent devant la caméra. Hors du port, la boucle d’animation s’arrête ; les versions 3D fixes restent disponibles selon la qualité graphique. Le décor ne modifie ni les collisions ni le parcours.
+
 ## Classic Grid : le balisage du circuit s’efface si le trajet devient dangereux
 
 Seul le prochain segment est balisé. Les chevrons se retirent si un balayage, un impact annoncé, la lave, un obstacle ou le bord actuel du plateau coupe le passage. La borne suivante reste repérable et le circuit ne modifie ni son ordre ni son délai. Les directions ouest utilisent les abréviations françaises NO et SO.
