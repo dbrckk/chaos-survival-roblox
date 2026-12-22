@@ -548,15 +548,16 @@ local function setMood(state)
     if ownsRoundLook then
         clouds.Enabled = vfxTier.Name ~= "Low"
         local cover, density, cloudColor
-        if primaryId == "Tornado" then
+        local weather = ArenaRoundArtRules.skyWeather(ids, darknessMode)
+        if weather == "Tornado" then
             cover, density, cloudColor = 0.72, 0.58, Color3.fromRGB(145, 175, 185)
-        elseif primaryId == "Darkness" then
+        elseif weather == "Darkness" then
             cover, density, cloudColor = 0.82, 0.66, Color3.fromRGB(78, 88, 118)
-        elseif primaryId == "RisingLava" then
+        elseif weather == "RisingLava" then
             cover, density, cloudColor = 0.42, 0.38, Color3.fromRGB(225, 165, 125)
-        elseif primaryId == "Freeze" then
+        elseif weather == "Freeze" then
             cover, density, cloudColor = 0.50, 0.42, Color3.fromRGB(190, 220, 238)
-        elseif primaryId == "Meteors" or primaryId == "Bombs" then
+        elseif weather == "Meteors" or weather == "Bombs" then
             cover, density, cloudColor = 0.46, 0.44, Color3.fromRGB(195, 150, 140)
         elseif doubleChaos then
             cover, density, cloudColor = 0.58, 0.50, Color3.fromRGB(165, 145, 205)
@@ -564,7 +565,7 @@ local function setMood(state)
             cover, density, cloudColor = 0.32, 0.34, Color3.fromRGB(205, 215, 235)
         end
         cover, density, cloudColor = ArenaRoundArtRules.cloudWeather(
-            grade, cover, density, cloudColor, primaryId == "Tornado")
+            grade, cover, density, cloudColor, weather == "Tornado")
         clouds.Cover, clouds.Density, clouds.Color = cover, density, cloudColor
     end
 
@@ -610,6 +611,10 @@ local function setMood(state)
 
         atmosphere.Glare = 0
         atmosphere.Offset = 0.08
+        -- Always write the current arena's distance palette. Otherwise
+        -- an early round or streamed map inherits the previous map's
+        -- lobby Decay even after its active weather grade arrives.
+        atmosphere.Decay = ArenaRoundArtRules.atmosphereDecay(grade, darknessMode)
 
         roundDanger = phase == "round" and (tonumber(state.seconds) or 99) <= 5
 

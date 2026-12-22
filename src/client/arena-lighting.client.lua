@@ -9,6 +9,7 @@ local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLigh
 local CloudLayer = require(script.Parent.CloudLayer)
 local ArenaPostProcessLayer = require(script.Parent.ArenaPostProcessLayer)
 local MapVisualReadiness = require(ReplicatedStorage.Shared.MapVisualReadiness)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
@@ -426,7 +427,7 @@ workspace.ChildRemoved:Connect(function(child)
     end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local nextPhase = tostring(state.phase or "waiting")
     -- The disaster pairing can change inside the SAME phase (including
@@ -443,7 +444,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     phase = nextPhase
     darknessActive = nextDarkness
     applyMood(phase == "round" and 0.35 or 0.65)
-end)
+end))
 
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     applyMood(0.35)

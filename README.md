@@ -1,3 +1,7 @@
+## Arènes : leur ambiance reste distincte en pleine manche
+
+L’éclairage des lointains conserve une palette propre à chaque arène : bleu nuit à Classic, acier vert à Towers, violet minéral à Crossroads, turquoise à Orbital et brume saline à Harbor. Une tornade reste lisible dans le ciel en deuxième danger ; Blackout prend la priorité sur les nuages même en Fusion. Aucun éclairage, effet plein écran ou asset supplémentaire.
+
 ## Confort caméra : mouvement réduit et mode spectateur
 
 Le mouvement réduit conserve un champ de vision fixe et retire le roulis, le rebond et les secousses ajoutés par le jeu, sans supprimer les repères de saut ni les traces au sol. Le mode spectateur et les caméras scriptées ne reçoivent plus le zoom de l’avatar. Les réglages de caméra et les effets normaux restent disponibles quand le mouvement réduit est désactivé.
