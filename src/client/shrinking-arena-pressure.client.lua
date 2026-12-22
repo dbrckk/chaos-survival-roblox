@@ -137,10 +137,10 @@ local function qualityScale()
     local tier = VfxQuality.deviceTier(
         player:GetAttribute("VfxQualityTier"), touchDevice)
     local scale = tier.Name == "Low" and 0.55 or (tier.Name == "Medium" and 0.78 or 1)
-    if player:GetAttribute("ReduceMotion") == true then
-        scale *= 0.35
-    end
-    return scale, tier
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local static = pressure >= 1 or player:GetAttribute("ReduceMotion") == true
+    if static then scale *= 0.48 end
+    return pressure >= 2 and 0 or scale, tier, static
 end
 
 local function arenaBase()
@@ -148,8 +148,9 @@ local function arenaBase()
     local arena = generated and generated:FindFirstChild("Arena")
     local base = arena and arena:FindFirstChild("Base")
     if not base or not base:IsA("BasePart")
-        or base:GetAttribute("ShrinkBoundaryActive") ~= true
-        or (activeArena ~= nil and arena:GetAttribute("VariantId") ~= activeArena)
+        or base:GetAttribute("ShrinkBoundaryActive") ~= true or not base.CanCollide
+        or type(activeRound) ~= "number" or base:GetAttribute("ShrinkBoundaryRound") ~= activeRound
+        or type(activeArena) ~= "string" or arena:GetAttribute("VariantId") ~= activeArena
     then return nil end
     return base
 end
@@ -291,8 +292,8 @@ ensureRenderLoop = function()
     task.spawn(function()
         while canMonitor() do
             local token = generation
-            local scale, tier = qualityScale()
-            local elapsed = task.wait(tier.Name == "Low" and 0.12 or 0.075)
+            local _, waitTier, waitStatic = qualityScale()
+            local elapsed = task.wait((waitTier.Name == "Low" or waitStatic) and 0.12 or 0.075)
             if not canMonitor() then break end
             if token ~= generation then continue end
             local base = arenaBase()
@@ -301,27 +302,38 @@ ensureRenderLoop = function()
 
             local position = base.CFrame:PointToObjectSpace(root.Position)
             if position.Y < -base.Size.Y * 0.5 then clear() continue end
-            local px, pz, pressure = ShrinkPressureRules.boundary(
-                base.Size.X * 0.5, base.Size.Z * 0.5, position.X, position.Z)
-            local support = pressure > 0.05 and elevatedSupport(base, root, humanoid)
+            local halfX, halfZ = base.Size.X * 0.5, base.Size.Z * 0.5
+            local px, pz, pressure = ShrinkPressureRules.boundary(halfX, halfZ, position.X, position.Z)
+            local scale, tier, static = qualityScale()
+            local airborne = humanoid.FloorMaterial == Enum.Material.Air
+            if scale > 0 and not static and not airborne then
+                local velocity = base.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity)
+                px, pz = ShrinkPressureRules.anticipation(halfX, halfZ,
+                    position.X, position.Z, velocity.X, velocity.Z, px, pz)
+            end
+            local support = (pressure > 0.05 or math.max(math.abs(px), math.abs(pz)) > 0.05)
+                and elevatedSupport(base, root, humanoid)
             if support == "stable" then clear() continue end
 
             local smooth = math.clamp(elapsed * 12, 0, 1)
             smoothedPressure += (pressure - smoothedPressure) * smooth
             -- A corner shows both relevant sides; neither is a suggested route.
-            targets[1], targets[2], targets[3], targets[4] =
-                screenSides(base, px, pz, workspace.CurrentCamera)
-            local reduced = player:GetAttribute("ReduceMotion") == true
-            local pulse = (reduced or tier.Name == "Low") and 0
+            if scale > 0 then
+                targets[1], targets[2], targets[3], targets[4] =
+                    screenSides(base, px, pz, workspace.CurrentCamera)
+            else
+                targets[1], targets[2], targets[3], targets[4] = 0, 0, 0, 0
+            end
+            local pulse = (static or tier.Name == "Low") and 0
                 or ((math.sin(os.clock() * 5.2) + 1) * 0.5)
             for i, frame in ipairs(rails) do
                 local strength = strengths[i] + (targets[i] - strengths[i]) * smooth
                 strengths[i] = strength
-                frame.Visible = strength >= 0.08
+                frame.Visible = scale > 0 and strength >= 0.08
                 frame.BackgroundTransparency = 1 - strength * scale * (0.32 + pulse * 0.07)
             end
             local nextCue = support == "collapsing" and "SHRINK_UNSTABLE_DECK"
-                or (humanoid.FloorMaterial == Enum.Material.Air and "SHRINK_AIRBORNE_EDGE" or "MOVE_CENTER")
+                or (airborne and "SHRINK_AIRBORNE_EDGE" or "MOVE_CENTER")
             if nextCue ~= cueKey then
                 cueKey = nextCue
                 centerCue.Text = CoreLocalization.text(localeId, cueKey)

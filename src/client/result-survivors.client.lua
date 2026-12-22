@@ -65,26 +65,30 @@ local function spotlightModel(key, model, labelText, localFocus, champion, style
         or (localFocus and Color3.fromRGB(215, 248, 255)
             or Color3.fromRGB(175, 255, 205))
 
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ResultSurvivorHighlight"
-    highlight.Adornee = model
-    highlight.FillColor = accent
-    highlight.FillTransparency = localFocus and 0.80 or 0.88
-    highlight.OutlineColor = accent:Lerp(Color3.new(1, 1, 1), 0.52)
-    highlight.OutlineTransparency = localFocus and 0.02 or 0.08
-    highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-    highlight.Parent = model
-    table.insert(bundle, highlight)
+    local featured = champion or localFocus
+    if not touchDevice or featured then
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "ResultSurvivorHighlight"
+        highlight.Adornee = model
+        highlight.FillColor = accent
+        highlight.FillTransparency = localFocus and 0.80 or 0.88
+        highlight.OutlineColor = accent:Lerp(Color3.new(1, 1, 1), 0.52)
+        highlight.OutlineTransparency = localFocus and 0.02 or 0.08
+        highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+        highlight.Parent = model
+        table.insert(bundle, highlight)
+    end
 
     local gui = Instance.new("BillboardGui")
     gui.Name = "ResultSurvivorBadge"
     gui.Adornee = head
     gui.AlwaysOnTop = false
     gui.LightInfluence = 0
-    gui.Size = UDim2.fromOffset(champion and 192
-        or (localFocus and 178 or 150), 38)
+    gui.Size = touchDevice
+        and UDim2.fromOffset(champion and 150 or (localFocus and 138 or 104), 27)
+        or UDim2.fromOffset(champion and 192 or (localFocus and 178 or 150), 38)
     gui.StudsOffsetWorldSpace = Vector3.new(0, localFocus and 3.6 or 3.3, 0)
-    gui.MaxDistance = touchDevice and 105 or 150
+    gui.MaxDistance = touchDevice and (featured and 105 or 64) or 150
     gui.Parent = folder
     table.insert(bundle, gui)
 
@@ -116,8 +120,7 @@ local function spotlightModel(key, model, labelText, localFocus, champion, style
         TweenService:Create(label, TweenInfo.new(0.18), {TextTransparency = 0}):Play()
     end
 
-    local featured = champion or localFocus
-    if tier.Name ~= "Low" and not style.reduced and (not touchDevice or featured) then
+    if tier.Name ~= "Low" and not style.reduced and not touchDevice and featured then
         local motes = Instance.new("Attachment")
         motes.Name = "ResultSurvivorMotes"
         motes.Position = Vector3.new(0, 0.4, 0)
@@ -180,7 +183,7 @@ local function applyResultSpotlights(state)
     local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
     local reduced = player:GetAttribute("ReduceMotion") == true
     if not sameRound or not lastStyle or lastStyle.tier ~= tier or lastStyle.reduced ~= reduced then
-        lastStyle = {tier = tier, reduced = reduced, animate = not sameRound and not reduced}
+        lastStyle = {tier = tier, reduced = reduced, animate = not touchDevice and not sameRound and not reduced}
     end
 
     local desired = {}

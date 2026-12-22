@@ -86,6 +86,8 @@ local function refresh()
     if not active or not root or not root:IsA("BasePart") then clear() return end
     local arena = activeMap:FindFirstChild("Arena")
     local quality = visualQuality()
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local minimal = pressure >= 1 or quality == "Low" or player:GetAttribute("ReduceMotion") == true
     if warningsDirty then
         warnings = JumpRouteHazards.read(arena, lastRoundNumber)
         warningsDirty = false
@@ -105,7 +107,9 @@ local function refresh()
             end
         end
     end
-    local selected = LavaGuidanceRules.chooseRefuges(eligible, quality == "Low" and 2 or 4)
+    -- Keep one real refuge under heavy load; don't sacrifice the actual
+    -- route label to preserve secondary outlines or distant candidates.
+    local selected = LavaGuidanceRules.chooseRefuges(eligible, pressure >= 2 and 1 or (minimal and 2 or 4))
     for platform in pairs(signs) do
         if not selected[platform] then removeSign(platform) end
     end
@@ -114,7 +118,7 @@ local function refresh()
         if not signs[platform] then createSign(platform, accent) end
         local sign = signs[platform]
         if not sign.billboard.Enabled then sign.billboard.Enabled = true end
-        if sign.outline.Enabled ~= (quality ~= "Low") then sign.outline.Enabled = quality ~= "Low" end
+        if sign.outline.Enabled ~= (not minimal) then sign.outline.Enabled = not minimal end
     end
 end
 
@@ -368,7 +372,9 @@ JumpRouteHazards.WarningsChanged:Connect(function()
     warningsDirty = true
     if lavaIsActive(currentState) then refresh() end
 end)
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refresh)
+for _, attribute in ipairs({"VfxQualityTier", "OptionalVfxPressure", "ReduceMotion"}) do
+    player:GetAttributeChangedSignal(attribute):Connect(refresh)
+end
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
 bindMap(workspace:FindFirstChild("GeneratedMap"))

@@ -1,3 +1,19 @@
+## Résultats : un podium plus net après le dernier danger
+
+Un marquage lumineux ouvert épouse le vrai sol sans recouvrir l’arène. Le titre d’un champion unique reste doré ; le nombre de survivants est celui confirmé par le serveur, même si leurs avatars ne sont pas encore chargés. Sur ordinateur, les liens suivent les avatars sans reconstruire le podium. Sur mobile, le podium reste statique et sans éclairages de célébration persistants ; les étiquettes proches et une seule impulsion de victoire suffisent. Aucun changement de classement ou de récompense.
+
+## Dangers de terrain : rebords et refuges plus lisibles
+
+Au sol, les liserés du rétrécissement préfigurent le bord dont le joueur se rapproche, sans avancer le message d’urgence. Ils ne s’affichent que pour le terrain et la manche courants. Sous forte charge mobile, le texte du rebord et le repère du refuge de lave le plus proche restent disponibles, mais les liserés et contours secondaires se coupent. Aucun changement de collision ou de dégâts.
+
+## Défis : trois chemins pour réussir le Circuit
+
+Le HUD du Circuit affiche éclat, boost et sauts liés dans le même emplacement que l’indicateur de parkour. Les actions confirmées sont cochées et le compteur montre le meilleur enchaînement validé. Le bandeau s’efface devant les alertes mobiles prioritaires, l’Overdrive ou le sprint final. Les sursauts de récompense se coupent si le mobile réduit les effets, sans cacher la progression ni changer les gains.
+
+## Nouvelle manche : de la récap au prochain danger
+
+Le panneau 3D annonce l’arène avant le vote et sépare le résultat précédent de la manche suivante. À la clôture du vote, il montre le danger choisi et une tactique courte ; si la carte doit basculer vers Classic, le nom change immédiatement. Les effets de départ et de sprint final restent sur le bon terrain et s’effacent lorsque le mobile dégrade les effets facultatifs. Pas de changement de dégâts, de durée ou de progression.
+
 ## Première partie : essayer un geste utile sans attendre
 
 En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. La consigne suit le repère dès que le joueur atterrit ou reprend sa caméra. Dans les cinq dernières secondes, elle annonce la prochaine manche plutôt que d’envoyer le joueur chercher une dalle. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).
