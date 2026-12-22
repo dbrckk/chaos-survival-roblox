@@ -1,3 +1,7 @@
+## Boucliers : savoir quand on est vraiment à couvert
+
+Le délai de protection contre les explosions s’affiche dans la barre du bas seulement si ton avatar est dans un bouclier ou une liaison actifs de la manche en cours. L’indication s’efface en sortant du volume, à expiration ou à l’élimination. Les alertes urgentes restent prioritaires. Aucun changement de dégâts, de collision ou de durée de protection.
+
 ## Vibrations : le retour suit la commande active
 
 Avec une manette connectée à un téléphone, seul l’appareil utilisé vibre. Une vibration en cours se coupe si le joueur change de commande ou quitte la fenêtre, sans rejouer la fin du motif sur le nouvel appareil. Le sprint final passe avant le retour discret d’une collecte ou d’un dash ; un impact proche ou un résultat garde la priorité. Mouvement réduit et Vibrations désactivées restent respectés.

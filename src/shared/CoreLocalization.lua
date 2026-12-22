@@ -394,6 +394,7 @@ local TEXT = {
         CHAOS_FUSION = "CHAOS FUSION",
         CHAOS_FUSION_SUB = "SURVIVE BOTH HAZARDS",
         SURVIVE_SECONDS = "SURVIVE  %ds",
+        BLAST_COVER_SECONDS = "COVER %ds",
     },
     fr = {
         ENTER_ARENA = "ENTRE DANS L'ARÈNE",
@@ -788,6 +789,7 @@ local TEXT = {
         CHAOS_FUSION = "FUSION CHAOS",
         CHAOS_FUSION_SUB = "SURVIS AUX DEUX DANGERS",
         SURVIVE_SECONDS = "SURVIS  %ds",
+        BLAST_COVER_SECONDS = "ABRI %ds",
     },
 }
 

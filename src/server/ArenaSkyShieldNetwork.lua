@@ -704,6 +704,7 @@ function Shield.start(ctx)
     local folder = Instance.new("Folder")
     folder.Name = "EmergencySkyShields"
     folder:SetAttribute("ServerAuthoritative", true)
+    folder:SetAttribute("ShieldRoundNumber", ctx.RoundNumber)
     folder.Parent = arena
     ctx.Cleanup[#ctx.Cleanup + 1] = folder
     local stations = {}

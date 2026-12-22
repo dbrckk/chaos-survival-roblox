@@ -13,6 +13,7 @@ local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local RoundCircuit = require(ReplicatedStorage.Shared.RoundCircuit)
 local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local SkyNetworkPresentation = require(ReplicatedStorage.Shared.SkyNetworkPresentation)
+local ShieldCoverageNotice = require(ReplicatedStorage.Shared.ShieldCoverageNotice)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -524,8 +525,11 @@ local function refresh()
     local speedStatus = not rookieRound and state.doubleChaos ~= true
         and SpeedSurgeFeedback.statusKey(primaryId, state.speedTempoPhase, tonumber(state.seconds))
         or nil
+    local now = workspace:GetServerTimeNow()
     local networkCue = state.skyNetworkCue and SkyNetworkPresentation.cueKey(
-        state.skyNetworkCue, state.roundNumber, player.UserId, workspace:GetServerTimeNow())
+        state.skyNetworkCue, state.roundNumber, player.UserId, now)
+    local shieldSeconds = (tonumber(state.seconds) or 0) > 5
+        and ShieldCoverageNotice.seconds(state.roundNumber, now)
     if state.finalRush then
         text = CoreLocalization.text(
             localeId,
@@ -574,6 +578,11 @@ local function refresh()
     elseif speedStatus then
         text = CoreLocalization.text(localeId, speedStatus)
         color = state.speedTempoPhase == "Recover" and UITheme.Colors.Cyan or UITheme.Colors.Violet
+    elseif shieldSeconds then
+        -- A personal blast-cover cue, never a promise of immunity.
+        -- Do not overwrite imminent motion, traversal or time cues.
+        text = CoreLocalization.text(localeId, "BLAST_COVER_SECONDS", shieldSeconds)
+        color = UITheme.Colors.Green
     elseif state.doubleChaos then
         text = tostring(state.fusionName or CoreLocalization.text(localeId, "CHAOS_FUSION"))
         color = UITheme.Colors.Violet
@@ -661,6 +670,7 @@ if touchDevice then
     end)
 end
 
+ShieldCoverageNotice.Changed:Connect(refresh)
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
 player:GetAttributeChangedSignal("Games"):Connect(refresh)

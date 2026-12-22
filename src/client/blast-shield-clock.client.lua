@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local CoreLocalization = require(Shared.CoreLocalization)
 local ShieldPresentation = require(Shared.ShieldPresentation)
+local ShieldCoverageNotice = require(Shared.ShieldCoverageNotice)
 
 local french = CoreLocalization.language(LocalizationService.RobloxLocaleId) == "fr"
 local player = Players.LocalPlayer
@@ -47,12 +48,14 @@ local function draw(binding, now, root)
         phase = "Linked"
     end
     local linkDeadline = model:GetAttribute("ShieldLinkStartUntil")
+    local activeUntil = model:GetAttribute("ShieldActiveUntil")
     local seconds, mode = ShieldPresentation.countdown(phase,
-        model:GetAttribute("ShieldActiveUntil"), model:GetAttribute("ShieldReadyAt"), now, linkDeadline)
+        activeUntil, model:GetAttribute("ShieldReadyAt"), now, linkDeadline)
     local label = binding.label
-    local visible = seconds ~= nil and binding.banner.Enabled
+    local visible = seconds ~= nil and binding.banner.Enabled and model:IsDescendantOf(workspace)
+    local sheltered = visible and mode == "protection" and isCovered(model, root)
+    binding.shelteredUntil = if sheltered then activeUntil else nil
     if visible then
-        local sheltered = mode == "protection" and isCovered(model, root)
         local copy, style = ShieldPresentation.clockCopy(mode, seconds, now, linkDeadline, sheltered, french)
         if label.Text ~= copy then label.Text = copy end
         local tint = style == "covered" and COVERED or (style == "last-call" and LAST_CALL or binding.color)
@@ -62,17 +65,39 @@ local function draw(binding, now, root)
     ticking[label] = if visible then binding else nil
 end
 
+local function publishCoverage(now)
+    local bestRound, bestDeadline
+    for _, binding in pairs(ticking) do
+        local folder = binding.model.Parent
+        local roundNumber = folder and folder:GetAttribute("ShieldRoundNumber")
+        local deadline = binding.shelteredUntil
+        if type(roundNumber) == "number" and deadline and deadline > now
+            and (not bestRound or roundNumber > bestRound
+                or (roundNumber == bestRound and deadline > bestDeadline)) then
+            bestRound, bestDeadline = roundNumber, deadline
+        end
+    end
+    ShieldCoverageNotice.publish(bestRound, bestDeadline, now)
+end
+
+local function refreshAll()
+    local now, root = workspace:GetServerTimeNow(), liveRootPosition()
+    for _, current in pairs(ticking) do
+        draw(current, now, root)
+    end
+    publishCoverage(now)
+end
+
 local function refresh(binding)
-    draw(binding, workspace:GetServerTimeNow(), liveRootPosition())
+    local now = workspace:GetServerTimeNow()
+    draw(binding, now, liveRootPosition())
+    publishCoverage(now)
     if not running and next(ticking) then
         running = true
         task.spawn(function()
             while next(ticking) do
                 task.wait(0.10)
-                local now, root = workspace:GetServerTimeNow(), liveRootPosition()
-                for _, current in pairs(ticking) do
-                    draw(current, now, root)
-                end
+                refreshAll()
             end
             running = false
         end)
@@ -109,6 +134,12 @@ CollectionService:GetInstanceRemovedSignal(TAG):Connect(function(label)
     for _, signal in ipairs(binding.signals) do signal:Disconnect() end
     label.Visible = false
     label.TextColor3 = binding.color
+    publishCoverage(workspace:GetServerTimeNow())
     if CollectionService:HasTag(label, TAG) then bind(label) end
 end)
 for _, label in ipairs(CollectionService:GetTagged(TAG)) do bind(label) end
+
+-- A departure or KO clears personal cover immediately, even when the
+-- world countdown is still visible to other contestants or spectators.
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(refreshAll)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(refreshAll)
