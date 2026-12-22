@@ -769,6 +769,43 @@ function AISurvivorRules.pressuredTraits(traits, pressure)
     }
 end
 
+-- Reuse the authoritative lava part. The ordinary candidate/physics
+-- checks remain responsible for reachability; this only ranks those paths.
+function AISurvivorRules.activeLava(world, roundNumber)
+    local lava = roundNumber and world:FindFirstChild("RoundLava")
+    return lava and lava:IsA("BasePart") and lava.Parent == world
+        and lava:GetAttribute("Round") == roundNumber and lava or nil
+end
+
+-- 0 submerged, 1 dry stepping stone, 2 above the flood's final height
+-- or outside its footprint. Positions are standing-root waypoints:
+-- match RisingLava's 2.5-stud clearance instead of testing root height.
+function AISurvivorRules.lavaBand(lava, point)
+    if not lava or typeof(point) ~= "Vector3" then return 1 end
+    local offset = point - lava.Position
+    if math.abs(offset.X) > lava.Size.X * 0.5
+        or math.abs(offset.Z) > lava.Size.Z * 0.5 then return 2 end
+    local current = lava.Position.Y + lava.Size.Y * 0.5
+    local support = point.Y - 2.5
+    if support <= current then return 0 end
+    local final = lava:GetAttribute("FinalSurfaceY")
+    if type(final) == "number" and final == final and final < math.huge
+        and final >= current and support >= final + 0.35 then return 2 end
+    return 1
+end
+
+-- A flooded waypoint loses to any dry alternative. Among still viable
+-- positions, existing impact/corridor ordering remains ahead of altitude.
+function AISurvivorRules.compareFloodRoute(a, b)
+    if (a.lavaBand == 0) ~= (b.lavaBand == 0) then
+        return a.lavaBand == 0 and -1 or 1
+    end
+    if a.landingExposures ~= b.landingExposures then return a.landingExposures < b.landingExposures and 1 or -1 end
+    if a.corridorExposures ~= b.corridorExposures then return a.corridorExposures < b.corridorExposures and 1 or -1 end
+    if a.lavaBand ~= b.lavaBand then return a.lavaBand > b.lavaBand and 1 or -1 end
+    return 0
+end
+
 function AISurvivorRules.padInterest(baseChance, variantId, lowOnMap, risingLava)
     local chance = math.clamp(tonumber(baseChance) or 0, 0, 1)
 

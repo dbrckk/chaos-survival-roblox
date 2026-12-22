@@ -1,3 +1,7 @@
+## Bots : ne pas redescendre dans une zone inondée
+
+Pendant la montée de lave, les bots écartent les destinations déjà inondées lorsqu’une vraie alternative sèche existe. Parmi les trajets aussi peu exposés aux impacts, ils préfèrent un palier qui restera au-dessus de la lave. Un objectif inondé pendant l’approche peut être abandonné sans modifier la vitesse, les sauts ou la physique.
+
 ## Lave : repères vers les refuges proches
 
 Les panneaux de hauteur suivent le joueur et choisissent des paliers proches au-dessus du niveau final de lave, plutôt que les premiers paliers chargés par la carte. Si un impact condamne un repère, un autre palier peut être indiqué. Deux panneaux maximum en qualité basse, sans modifier la montée de lave ni promettre un chemin sûr.

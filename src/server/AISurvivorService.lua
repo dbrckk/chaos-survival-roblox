@@ -3279,12 +3279,15 @@ local function separateTarget(record, target)
     return adjusted
 end
 
-local function chooseMobilityPad(record, root, pads, traits)
+local function chooseMobilityPad(record, root, pads, traits, lava)
     local variantId = arenaVariantId()
     local center = config.ArenaCenter
     local ranked = {}
 
     for _, pad in ipairs(pads) do
+        if AISurvivorRules.lavaBand(lava, pad.Position + Vector3.new(0, 2.6, 0)) == 0 then
+            continue
+        end
         local distance = (pad.Position - root.Position).Magnitude
         local score = (math.random() * 2.5) - distance * 0.07
 
@@ -3318,6 +3321,7 @@ local function chooseMobilityPad(record, root, pads, traits)
         return a.score > b.score
     end)
 
+    if #ranked == 0 then return nil end
     local choiceRange = AISurvivorRules.padChoiceWidth(
         traits.Risk or record.profile.Risk,
         #ranked
@@ -3986,6 +3990,8 @@ local function chooseArenaTarget(record, root, now)
     end
 
     local pads = mechanicsPads()
+    local lava = hasDisaster("RisingLava")
+        and AISurvivorRules.activeLava(workspace, currentState.roundNumber) or nil
     local variantId = arenaVariantId()
     local lowOnMap = root.Position.Y < config.ArenaCenter.Y + 10
     local padChance = AISurvivorRules.padInterest(
@@ -3999,16 +4005,19 @@ local function chooseArenaTarget(record, root, now)
     -- bypassed elevated-deck safety filtering and led bots off roofs.
     -- Upper bots must first descend through actual physical walkways.
     local wantsPad = lowOnMap
+        and AISurvivorRules.lavaBand(lava, root.Position) ~= 2
         and not hasDisaster("LowGravity")
         and #pads > 0
         and now >= record.nextPadAt
         and math.random() < padChance
 
     if wantsPad then
-        local pad = chooseMobilityPad(record, root, pads, traits)
-        record.targetIsPad = true
-        record.targetPart = pad
-        return pad.Position + Vector3.new(0, 1.8, 0), 1.6
+        local pad = chooseMobilityPad(record, root, pads, traits, lava)
+        if pad then
+            record.targetIsPad = true
+            record.targetPart = pad
+            return pad.Position + Vector3.new(0, 1.8, 0), 1.6
+        end
     end
 
     record.targetIsPad = false
@@ -4027,8 +4036,7 @@ local function chooseArenaTarget(record, root, now)
     end
 
     local ranked = {}
-    local lowestExposure = math.huge
-    local lowestCorridorExposure = math.huge
+    local best
     for _, candidate in ipairs(candidates) do
         -- Once already standing on an upper deck, prefer progressing
         -- to a physically adjacent platform instead of repeatedly
@@ -4040,33 +4048,22 @@ local function chooseArenaTarget(record, root, now)
             and 10 or 0
         local score, landingExposures, corridorExposures =
             scoreCandidate(record, root, candidate, traits)
-        if landingExposures < lowestExposure then
-            lowestExposure = landingExposures
-            lowestCorridorExposure = corridorExposures
-        elseif landingExposures == lowestExposure then
-            lowestCorridorExposure = math.min(
-                lowestCorridorExposure, corridorExposures)
-        end
-        table.insert(ranked, {
+        local entry = {
             candidate = candidate,
             score = score + continuation,
             landingExposures = landingExposures,
             corridorExposures = corridorExposures,
-        })
+            lavaBand = AISurvivorRules.lavaBand(lava, candidate.position),
+        }
+        local preference = best and AISurvivorRules.compareFloodRoute(entry, best) or 1
+        if preference > 0 then table.clear(ranked); best = entry end
+        if preference >= 0 then ranked[#ranked + 1] = entry end
     end
-    -- Minimize landing impacts first, then FULL corridor crossings.
-    -- Personality variance only breaks ties among these safest tiers;
-    -- a short tempting route through a Meteor/Bomb lane must not beat a
-    -- walkable alternative that stays outside the warned footprint.
-    -- Retain the prior least-exposed fallback if every route is threatened.
-    local safeRanked = {}
-    for _, entry in ipairs(ranked) do
-        if entry.landingExposures == lowestExposure
-            and entry.corridorExposures == lowestCorridorExposure then
-            safeRanked[#safeRanked + 1] = entry
-        end
+    -- Do not descend into a known flooded destination when the only
+    -- surviving reachable option is to hold the current dry footing.
+    if best.lavaBand == 0 and AISurvivorRules.lavaBand(lava, root.Position) > 0 then
+        return root.Position, 0.85
     end
-    ranked = safeRanked
     table.sort(ranked, function(a, b)
         return a.score > b.score
     end)
@@ -6448,6 +6445,22 @@ local function stepRecord(record, now)
                 record.idleUntil = now + 0.16 + math.random() * 0.55
                 humanoid:Move(Vector3.zero)
                 return
+            end
+        end
+
+        if not urgentTarget and record.target and hasDisaster("RisingLava")
+            and humanoid.FloorMaterial ~= Enum.Material.Air
+            and not record.groundNavigation and not record.groundNavigationPending
+            and not record.districtTraverse and not record.spineControl
+            and not record.recoveryWaypoint then
+            local lava = AISurvivorRules.activeLava(workspace, currentState.roundNumber)
+            if AISurvivorRules.lavaBand(lava, root.Position) > 0
+                and AISurvivorRules.lavaBand(lava, record.target) == 0 then
+                record.target, record.targetPart, record.lastMoveTarget = nil, nil, nil
+                record.targetIsPad, record.targetIsSkyrail = false, false
+                record.skyrailDirection = nil
+                record.nextThink = 0
+                humanoid:Move(Vector3.zero)
             end
         end
 
