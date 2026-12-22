@@ -745,6 +745,7 @@ local function createRig(record)
     record.turnPauseUntil = 0
     record.failedTarget = nil
     record.failedTargetUntil = 0
+    record.failedAreas = nil
     record.recoveryAttemptCount = 0
     record.lastRecoveryAt = 0
     record.lastProgressTarget = nil
@@ -909,6 +910,7 @@ local function sendToLobby(record)
     record.recoveryCommitUntil = 0
     record.failedTarget = nil
     record.failedTargetUntil = 0
+    record.failedAreas = nil
     record.nextObstaclePreviewAt = 0
     record.moveDirection = Vector3.zero
     record.lastMoveTarget = nil
@@ -997,6 +999,7 @@ local function sendToArena(record)
     record.recoveryCommitUntil = 0
     record.failedTarget = nil
     record.failedTargetUntil = 0
+    record.failedAreas = nil
     record.nextObstaclePreviewAt = 0
     record.model:SetAttribute("BotObstaclePreviewCount", 0)
     record.model:SetAttribute("BotObstacleAvoidedCount", 0)
@@ -4026,7 +4029,7 @@ local function chooseArenaTarget(record, root, now)
     local rawCandidates, standingDeck = arenaCandidates(root)
     local candidates = AISurvivorRules.filterRecentlyFailedCandidates(
         rawCandidates, record.failedTarget, now,
-        record.failedTargetUntil
+        record.failedTargetUntil, record.failedAreas
     )
     if #candidates == 0 then
         -- No reachable physical waypoint? Stay on the CURRENT footing
@@ -4516,6 +4519,20 @@ end
 -- ComputeAsync yields, so never run it in the sequential eight-bot brain loop.
 -- Candidate waypoints must be on the EXISTING collidable arena base: no
 -- invisible bridges, obstacle phasing, height cheats or movement teleports.
+local function rememberFailedDestination(record, goal, now)
+    if typeof(goal) ~= "Vector3" then return end
+    record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
+        record.recoveryAttemptCount, record.lastRecoveryAt, now)
+    record.lastRecoveryAt = now
+    -- The exact most recent goal is still the async path ownership
+    -- token; ordinary roaming consults the broader, bounded ledger.
+    record.failedTarget = goal
+    record.failedTargetUntil = now
+        + AISurvivorRules.failedGoalCooldown(record.recoveryAttemptCount)
+    record.failedAreas = AISurvivorRules.rememberFailedArea(
+        record.failedAreas, goal, now, record.failedTargetUntil)
+end
+
 local function requestGroundNavigation(record, root, goal, now)
     if record.groundNavigationPending or record.groundNavigation
         or now < (record.nextGroundNavigationAt or 0)
@@ -4616,12 +4633,7 @@ local function requestGroundNavigation(record, root, goal, now)
             and record.spineControl == nil and record.districtTraverse == nil
             and record.signalInterestRoute == nil then
             local decidedAt = os.clock()
-            record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
-                record.recoveryAttemptCount, record.lastRecoveryAt, decidedAt)
-            record.lastRecoveryAt = decidedAt
-            record.failedTargetUntil = decidedAt
-                + AISurvivorRules.failedGoalCooldown(
-                    record.recoveryAttemptCount)
+            rememberFailedDestination(record, goal, decidedAt)
             releaseOwnedFallback()
             AISurvivorService.PerformanceDiagnostics.GroundRoutesNoPath += 1
             rig:SetAttribute("BotGroundRouteNoPathCount",
@@ -4955,15 +4967,7 @@ local function advanceGroundNavigation(record, root, now)
         local badGoal = route.goal
         AISurvivorService.PerformanceDiagnostics.GroundRoutesExpired += 1
         cancelGroundNavigation(record)
-        record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
-            record.recoveryAttemptCount, record.lastRecoveryAt, now)
-        record.lastRecoveryAt = now
-        if typeof(badGoal) == "Vector3" then
-            record.failedTarget = badGoal
-            record.failedTargetUntil = now
-                + AISurvivorRules.failedGoalCooldown(
-                    record.recoveryAttemptCount)
-        end
+        rememberFailedDestination(record, badGoal, now)
         record.target = nil
         record.targetPart = nil
         record.lastMoveTarget = nil
@@ -4994,12 +4998,7 @@ local function advanceGroundNavigation(record, root, now)
             local badGoal = route.goal or target
             AISurvivorService.PerformanceDiagnostics.GroundRoutesInvalidated += 1
             cancelGroundNavigation(record)
-            record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
-                record.recoveryAttemptCount, record.lastRecoveryAt, now)
-            record.lastRecoveryAt = now
-            record.failedTarget = badGoal
-            record.failedTargetUntil = now
-                + AISurvivorRules.failedGoalCooldown(record.recoveryAttemptCount)
+            rememberFailedDestination(record, badGoal, now)
             record.target = nil
             record.targetPart = nil
             record.lastMoveTarget = nil
@@ -5103,12 +5102,7 @@ local function recoverIfStuck(record, humanoid, root, now)
     -- Preserve the recovery-side sequence even when short detours make
     -- progress. Previously that success reset stuckCount and sent every
     -- later attempt around the exact same obstacle on the same side.
-    record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
-        record.recoveryAttemptCount, record.lastRecoveryAt, now)
-    record.lastRecoveryAt = now
-    record.failedTarget = blockedGoal
-    record.failedTargetUntil = now
-        + AISurvivorRules.failedGoalCooldown(record.recoveryAttemptCount)
+    rememberFailedDestination(record, blockedGoal, now)
     -- Physical stations and expedition reservations cannot be held by
     -- an NPC walking into a wall. Release ALL claims before detouring.
     if record.assistShield then
@@ -5273,12 +5267,7 @@ local function anticipateGroundObstacle(
 
     -- One real blocked segment, no generic wander goal and no rig warp.
     local detour = nearbyRecoveryStep(record, root, goal, now)
-    record.recoveryAttemptCount = AISurvivorRules.nextRecoveryAttempt(
-        record.recoveryAttemptCount, record.lastRecoveryAt, now)
-    record.lastRecoveryAt = now
-    record.failedTarget = goal
-    record.failedTargetUntil = now
-        + AISurvivorRules.failedGoalCooldown(record.recoveryAttemptCount)
+    rememberFailedDestination(record, goal, now)
     record.lastMoveTarget = nil
     record.targetPart = nil
     record.targetIsPad = false
@@ -6502,12 +6491,11 @@ local function stepRecord(record, now)
             local target, hold = chooseArenaTarget(record, root, now)
             -- Temporarily reject the destination that just made the
             -- NPC oscillate in place. Valid new threats override this.
-            if not urgentTarget and target and record.failedTarget
-                and now < (record.failedTargetUntil or 0)
-                and (Vector3.new(target.X - record.failedTarget.X, 0,
-                    target.Z - record.failedTarget.Z)).Magnitude < 11 then
+            local failedArea = not urgentTarget
+                and AISurvivorRules.failedAreaAt(record.failedAreas, target, now)
+            if failedArea then
                 local alternative = nearbyRecoveryStep(
-                    record, root, record.failedTarget, now
+                    record, root, failedArea, now
                 )
                 if alternative then
                     target, hold = alternative, 1.2

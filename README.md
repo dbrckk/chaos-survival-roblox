@@ -1,3 +1,7 @@
+## Bots : ne pas alterner entre deux chemins bloqués
+
+Un bot garde en mémoire jusqu’à trois destinations récemment bloquées. En rencontrer une deuxième ne lui fait plus oublier la première. Un palier au-dessus de l’obstacle reste un choix possible, et une urgence passe toujours avant cette mémoire. Aucun changement de vitesse, de saut ni de téléportation.
+
 ## Maîtrise : un repère de montée discret sur mobile
 
 Pendant un défi de hauteur, un joueur expérimenté peut suivre un seul petit repère posé sur le prochain palier ou à l’entrée d’une rampe d’Orbital. Il s’efface dès un saut ou une alerte urgente, laisse passer le guide prioritaire et ne pointe pas vers une plateforme condamnée. Les rampes mobiles gardent leur repère à leur véritable entrée. Le défi et ses récompenses restent inchangés.

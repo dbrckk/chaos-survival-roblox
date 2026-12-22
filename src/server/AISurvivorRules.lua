@@ -536,22 +536,64 @@ end
 -- caller's existing no-candidate branch holds the bot on its current
 -- physical footing until the cooldown expires instead of sending it
 -- back into the same wall.
+-- Keep a small, newest-first ledger per bot so stalling at a second
+-- obstacle does not immediately reopen the first. Only the matching
+-- elevation is quarantined: a lower wall cannot block an upper deck.
+local function matchesFailedArea(point, goal, radiusSquared, height)
+    local dx, dz = point.X - goal.X, point.Z - goal.Z
+    return math.abs(point.Y - goal.Y) < height and dx * dx + dz * dz < radiusSquared
+end
+
+function AISurvivorRules.rememberFailedArea(history, goal, now, expiresAt)
+    history = history or {}
+    for i = #history, 1, -1 do
+        local entry = history[i]
+        if now >= entry.expiresAt or matchesFailedArea(goal, entry.position, 25, 3) then
+            table.remove(history, i)
+        end
+    end
+    table.insert(history, 1, {position = goal, expiresAt = expiresAt})
+    if #history > 3 then table.remove(history) end
+    return history
+end
+
+function AISurvivorRules.failedAreaAt(history, point, now)
+    if not history or typeof(point) ~= "Vector3" then return nil end
+    for _, entry in ipairs(history) do
+        if now < entry.expiresAt and matchesFailedArea(point, entry.position, 121, 6) then
+            return entry.position
+        end
+    end
+    return nil
+end
+
 function AISurvivorRules.filterRecentlyFailedCandidates(
-    candidates, failedTarget, now, expiresAt)
+    candidates, failedTarget, now, expiresAt, history)
     if type(candidates) ~= "table" then return {} end
-    if typeof(failedTarget) ~= "Vector3"
-        or (tonumber(now) or 0) >= (tonumber(expiresAt) or 0)
-    then return candidates end
+    if history then
+        -- Do not allocate a replacement array every time a bot thinks
+        -- in an arena where none of its old failures are still active.
+        local active = false
+        for _, entry in ipairs(history) do
+            if now < entry.expiresAt then active = true; break end
+        end
+        if not active then return candidates end
+    elseif typeof(failedTarget) ~= "Vector3"
+        or (tonumber(now) or 0) >= (tonumber(expiresAt) or 0) then
+        return candidates
+    end
 
     local viable = {}
     for _, candidate in ipairs(candidates) do
         if type(candidate) == "table"
             and typeof(candidate.position) == "Vector3" then
-            local dx = candidate.position.X - failedTarget.X
-            local dz = candidate.position.Z - failedTarget.Z
-            if dx * dx + dz * dz >= 121 then
-                table.insert(viable, candidate)
+            local blocked
+            if history then
+                blocked = AISurvivorRules.failedAreaAt(history, candidate.position, now) ~= nil
+            else
+                blocked = matchesFailedArea(candidate.position, failedTarget, 121, math.huge)
             end
+            if not blocked then table.insert(viable, candidate) end
         end
     end
     -- A quarantined goal must never be reintroduced just because all
