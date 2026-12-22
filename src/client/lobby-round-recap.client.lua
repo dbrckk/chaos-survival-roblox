@@ -2,8 +2,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local LocalizationService = game:GetService("LocalizationService")
+local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage.Shared.Config)
+local BallotReceipt = require(ReplicatedStorage.Shared.BallotReceipt)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
@@ -12,15 +13,21 @@ local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
+local touch = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 local feedbackEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundFeedback")
+local voteEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("VoteDisaster")
 
 local folder = Instance.new("Folder")
 folder.Name = "LobbyRoundRecapLocal"
 folder.Parent = workspace
 
 local currentPhase = "waiting"
-local hasBallot = false
+local voteOptions = nil
+local voteSerial = nil
+local confirmedVote = nil
+local upcomingArena = nil
+local selectedHazard = nil
 local preparingArena = false
 local intermissionSeconds = nil
 local latestRecap = nil
@@ -32,8 +39,11 @@ local meta = nil
 local accent = nil
 local scale = nil
 local glyphCanvas = nil
+local glyphFrame = nil
 local survivorFill = nil
 local nextStep = nil
+local upcomingLabel = nil
+local entrance
 local wasVisible = false
 local lastGlyphHazard = nil
 local lastGlyphColor = nil
@@ -41,6 +51,7 @@ local personalReceipt = nil
 local personalReceiptRound = nil
 
 local function clear()
+    if entrance then entrance:Cancel(); entrance = nil end
     folder:ClearAllChildren()
     anchor = nil
     billboard = nil
@@ -50,8 +61,10 @@ local function clear()
     accent = nil
     scale = nil
     glyphCanvas = nil
+    glyphFrame = nil
     survivorFill = nil
     nextStep = nil
+    upcomingLabel = nil
     wasVisible = false
     lastGlyphHazard = nil
     lastGlyphColor = nil
@@ -70,6 +83,7 @@ local function renderGlyph(container, hazardId, color)
     end
 
     local recipe = HazardGlyphs.get(hazardId)
+    glyphFrame.Visible = recipe ~= nil
     if not recipe then
         return
     end
@@ -92,38 +106,28 @@ local function renderGlyph(container, hazardId, color)
     end
 end
 
-local function build()
-    clear()
-
+local function lobbyFloor()
     local generated = workspace:FindFirstChild("GeneratedMap")
     local lobby = generated and generated:FindFirstChild("Lobby")
-    if not lobby then
-        return
-    end
+    local floor = lobby and lobby:FindFirstChild("Floor")
+    return floor and floor:IsA("BasePart") and floor or nil
+end
 
-    anchor = Instance.new("Part")
-    anchor.Name = "RoundRecapAnchor"
-    anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-    anchor.Position = Config.LobbyCenter + Vector3.new(27, 8.2, -13)
-    anchor.Anchored = true
-    anchor.CanCollide = false
-    anchor.CanTouch = false
-    anchor.CanQuery = false
-    anchor.CastShadow = false
-    anchor.Transparency = 1
-    anchor.Parent = folder
+local function build(floor)
+    clear()
+    if not floor then return end
+    anchor = floor
 
     billboard = Instance.new("BillboardGui")
     billboard.Name = "RoundRecapBoard"
-    billboard.Adornee = anchor
-    -- Taller billboard gives mobile-sized captions clear separation from
-    -- the hazard name and the genuine survival tally.
-    billboard.Size = UDim2.fromOffset(420, 166)
+    billboard.Adornee = floor
+    billboard.StudsOffsetWorldSpace = floor.CFrame:VectorToWorldSpace(Vector3.new(27, 8.2, -13))
+    billboard.Size = touch and UDim2.fromOffset(320, 155) or UDim2.fromOffset(420, 180)
     billboard.AlwaysOnTop = false
     billboard.LightInfluence = 0
-    billboard.MaxDistance = 82
+    billboard.MaxDistance = touch and 65 or 82
     billboard.Enabled = false
-    billboard.Parent = anchor
+    billboard.Parent = folder
 
     local panel = Instance.new("Frame")
     panel.Size = UDim2.fromScale(1, 1)
@@ -150,7 +154,7 @@ local function build()
 
     title = Instance.new("TextLabel")
     title.Position = UDim2.fromScale(0.05, 0.15)
-    title.Size = UDim2.fromScale(0.90, 0.17)
+    title.Size = UDim2.fromScale(0.90, 0.14)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
     title.Text = CoreLocalization.text(localeId, "LAST_CHAOS")
@@ -161,8 +165,8 @@ local function build()
     UITheme.addTextConstraint(title, 10, 15)
 
     hazard = Instance.new("TextLabel")
-    hazard.Position = UDim2.fromScale(0.05, 0.34)
-    hazard.Size = UDim2.fromScale(0.69, 0.26)
+    hazard.Position = UDim2.fromScale(0.05, 0.31)
+    hazard.Size = UDim2.fromScale(0.69, 0.22)
     hazard.BackgroundTransparency = 1
     hazard.Font = Enum.Font.GothamBlack
     hazard.Text = "CHAOS"
@@ -174,25 +178,27 @@ local function build()
     UITheme.addTextConstraint(hazard, 15, 24)
 
     meta = Instance.new("TextLabel")
-    meta.Position = UDim2.fromScale(0.05, 0.63)
-    meta.Size = UDim2.fromScale(0.90, 0.16)
+    meta.Position = UDim2.fromScale(0.05, 0.53)
+    meta.Size = UDim2.fromScale(0.72, 0.14)
     meta.BackgroundTransparency = 1
     meta.Font = Enum.Font.GothamBold
     meta.Text = ""
     meta.TextColor3 = UITheme.Colors.Cyan
     meta.TextScaled = true
+    meta.TextWrapped = true
     meta.TextXAlignment = Enum.TextXAlignment.Left
     meta.Parent = panel
     UITheme.addTextConstraint(meta, 10, 15)
 
-    local glyphFrame = Instance.new("Frame")
+    glyphFrame = Instance.new("Frame")
     glyphFrame.Name = "RecapHazardGlyph"
     glyphFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-    glyphFrame.Position = UDim2.fromScale(0.855, 0.52)
-    glyphFrame.Size = UDim2.fromScale(0.18, 0.47)
+    glyphFrame.Position = UDim2.fromScale(0.855, 0.45)
+    glyphFrame.Size = UDim2.fromScale(0.18, 0.34)
     glyphFrame.BackgroundColor3 = UITheme.Colors.PanelSoft
     glyphFrame.BackgroundTransparency = 0.16
     glyphFrame.BorderSizePixel = 0
+    glyphFrame.Visible = false
     glyphFrame.Parent = panel
     UITheme.addCorner(glyphFrame, UITheme.Corners.Medium)
     UITheme.addStroke(glyphFrame, UITheme.Colors.Cyan, 1.0, 0.42)
@@ -206,23 +212,38 @@ local function build()
 
     -- Keep the next action visible at a glance, even on small mobile
     -- screens where the central round HUD may be outside the camera.
-    nextStep = Instance.new("TextLabel")
-    nextStep.Name = "NextVoteCue"
-    nextStep.Position = UDim2.fromScale(0.05, 0.79)
-    nextStep.Size = UDim2.fromScale(0.90, 0.10)
-    nextStep.BackgroundTransparency = 1
-    nextStep.Font = Enum.Font.GothamBold
-    nextStep.TextColor3 = UITheme.Colors.Muted
-    nextStep.TextScaled = true
-    nextStep.TextXAlignment = Enum.TextXAlignment.Left
-    nextStep.Text = ""
-    nextStep.Parent = panel
-    UITheme.addTextConstraint(nextStep, 9, 12)
+    local nextPanel = Instance.new("Frame")
+    nextPanel.Name = "NextRoundStrip"
+    nextPanel.Position = UDim2.fromScale(0.05, 0.70)
+    nextPanel.Size = UDim2.fromScale(0.90, 0.23)
+    nextPanel.BackgroundColor3 = UITheme.Colors.PanelSoft
+    nextPanel.BackgroundTransparency = 0.07
+    nextPanel.BorderSizePixel = 0
+    nextPanel.Parent = panel
+    UITheme.addCorner(nextPanel, UITheme.Corners.Small)
+
+    local function stripLabel(name, y, color)
+        local label = Instance.new("TextLabel")
+        label.Name = name
+        label.Position = UDim2.fromScale(0.04, y)
+        label.Size = UDim2.fromScale(0.92, 0.46)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.GothamBold
+        label.TextColor3 = color
+        label.TextScaled = true
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Text = ""
+        label.Parent = nextPanel
+        UITheme.addTextConstraint(label, 9, touch and 13 or 15)
+        return label
+    end
+    upcomingLabel = stripLabel("UpcomingArena", 0.02, UITheme.Colors.Muted)
+    nextStep = stripLabel("NextVoteCue", 0.50, UITheme.Colors.Text)
 
     local survivorTrack = Instance.new("Frame")
     survivorTrack.Name = "SurvivorRatioTrack"
-    survivorTrack.Position = UDim2.fromScale(0.05, 0.925)
-    survivorTrack.Size = UDim2.fromScale(0.90, 0.038)
+    survivorTrack.Position = UDim2.fromScale(0.05, 0.952)
+    survivorTrack.Size = UDim2.fromScale(0.90, 0.025)
     survivorTrack.BackgroundColor3 = UITheme.Colors.PanelSoft
     survivorTrack.BackgroundTransparency = 0.10
     survivorTrack.BorderSizePixel = 0
@@ -240,18 +261,52 @@ end
 
 local function shouldShow()
     return ResultPresentation.showLobbyRecap(currentPhase, latestRecap)
+        or (currentPhase == "intermission" and (voteOptions ~= nil or preparingArena))
+end
+
+local function refreshNextStep()
+    if not nextStep then return end
+    if not latestRecap then
+        upcomingLabel.Text = CoreLocalization.text(localeId, "RECAP_AUTO_ENTRY")
+    else
+        upcomingLabel.Text = upcomingArena
+            and CoreLocalization.text(localeId, "RECAP_NEXT_ARENA", upcomingArena)
+            or CoreLocalization.text(localeId, "RECAP_NEXT_ROUND_LABEL")
+    end
+    local action, detail, selected = "RECAP_NEXT_UP", intermissionSeconds or 0, false
+    if preparingArena then
+        action = selectedHazard and "RECAP_CONFIRMED_HAZARD" or "PREPARING_NEXT_ARENA"
+        detail = selectedHazard
+    elseif player:GetAttribute("DataLoaded") ~= true then
+        action = "RECAP_LOADING_PROFILE"
+    elseif voteOptions then
+        if confirmedVote then
+            action = intermissionSeconds and "RECAP_YOUR_VOTE_SECONDS" or "RECAP_YOUR_VOTE"
+            detail = CoreLocalization.hazardName(localeId, confirmedVote.id) or confirmedVote.id
+            selected = true
+        else
+            action = intermissionSeconds and "RECAP_VOTE_SECONDS" or "RECAP_VOTE_DISASTER"
+        end
+    elseif intermissionSeconds then
+        action = "RECAP_INTERMISSION_SECONDS"
+    end
+    nextStep.Text = CoreLocalization.text(localeId, action, detail or "", intermissionSeconds or 0)
+    nextStep.TextColor3 = selected and UITheme.Colors.Green or UITheme.Colors.Text
 end
 
 local function refresh()
-    if not billboard or not billboard.Parent then
-        build()
-    end
-    if not billboard then
-        return
-    end
+    local floor = lobbyFloor()
+    if floor ~= anchor or (floor and not billboard) then build(floor) end
+    if not billboard then return end
 
     local visible = shouldShow()
     billboard.Enabled = visible
+    if not visible then
+        if entrance then entrance:Cancel(); entrance = nil end
+        wasVisible = false
+        return
+    end
+    refreshNextStep()
 
     if latestRecap and hazard and meta and accent then
         local ids = type(latestRecap.disasterIds) == "table"
@@ -295,22 +350,6 @@ local function refresh()
         local recapHazard = feedback and ResultPresentation.visualHazardOrder(feedback) or ids[1]
         accent.BackgroundColor3 = UITheme.disasterAccent(recapHazard, UITheme.Colors.Cyan)
         meta.TextColor3 = accent.BackgroundColor3
-        if nextStep then
-            -- The server selects the arena independently. Only offer a
-            -- vote when this snapshot includes an actionable disaster ballot.
-            local action = "RECAP_NEXT_UP"
-            if player:GetAttribute("DataLoaded") ~= true then
-                action = "RECAP_LOADING_PROFILE"
-            elseif preparingArena then
-                action = "PREPARING_NEXT_ARENA"
-            elseif hasBallot then
-                action = intermissionSeconds and "RECAP_VOTE_SECONDS" or "RECAP_VOTE_DISASTER"
-            elseif intermissionSeconds then
-                action = "RECAP_INTERMISSION_SECONDS"
-            end
-            nextStep.Text = CoreLocalization.text(localeId, action, intermissionSeconds or 0)
-        end
-
         renderGlyph(glyphCanvas, recapHazard, accent.BackgroundColor3)
         local ratio = contestants > 0 and math.clamp(survivors / contestants, 0, 1) or 0
         if survivorFill then
@@ -321,17 +360,26 @@ local function refresh()
         end
     end
 
-    if visible and not wasVisible and scale then
-        if player:GetAttribute("ReduceMotion") == true then
-            scale.Scale = 1
-        else
-            scale.Scale = 0.92
-            TweenService:Create(
-                scale,
-                TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                {Scale = 1}
-            ):Play()
-        end
+    if not latestRecap then
+        title.Text = CoreLocalization.text(localeId, "RECAP_NEXT_ROUND_LABEL")
+        hazard.Text = upcomingArena or CoreLocalization.text(localeId, "RECAP_NEXT_UP")
+        meta.Text = CoreLocalization.text(localeId, "SPLASH_RULE")
+        local newHazard = confirmedVote and confirmedVote.id
+        local color = UITheme.disasterAccent(newHazard, UITheme.Colors.Cyan)
+        accent.BackgroundColor3 = color
+        renderGlyph(glyphCanvas, newHazard, color)
+    end
+
+    if player:GetAttribute("ReduceMotion") == true then
+        if entrance then entrance:Cancel(); entrance = nil end
+        scale.Scale = 1
+    elseif not wasVisible and not touch then
+        scale.Scale = 0.96
+        entrance = TweenService:Create(
+            scale,
+            TweenInfo.new(0.19, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {Scale = 1})
+        entrance:Play()
     end
     wasVisible = visible
 end
@@ -369,7 +417,16 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
 
     currentPhase = phase
     preparingArena = phase == "intermission" and state.preparingArena == true
-    hasBallot = phase == "intermission" and FirstTimeExperience.hasVoteOptions(state)
+    voteOptions = phase == "intermission" and not preparingArena
+        and BallotReceipt.validId(state.ballotSerial)
+        and FirstTimeExperience.hasVoteOptions(state) and state.voteOptions or nil
+    local nextSerial = voteOptions and state.ballotSerial or nil
+    if nextSerial ~= voteSerial then confirmedVote = nil end
+    voteSerial = nextSerial
+    upcomingArena = phase == "intermission" and type(state.arenaName) == "string"
+        and CoreLocalization.arenaName(localeId, state.arenaName, state.arenaName) or nil
+    selectedHazard = preparingArena and type(state.selectedDisasterId) == "string"
+        and CoreLocalization.hazardName(localeId, state.selectedDisasterId) or nil
     local seconds = tonumber(state.seconds)
     intermissionSeconds = phase == "intermission" and seconds
         and seconds > 0 and seconds < math.huge
@@ -377,6 +434,20 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
 
     refresh()
 end))
+
+-- Only acknowledgments from VoteDisaster can produce a personal "voted"
+-- state here. A changed ballot or closed vote immediately clears it.
+voteEvent.OnClientEvent:Connect(function(serial, request, optionId)
+    if not voteOptions or serial ~= voteSerial or not BallotReceipt.validId(request)
+        or (confirmedVote and request <= confirmedVote.request) then return end
+    for _, option in ipairs(voteOptions) do
+        if option.id == optionId then
+            confirmedVote = {id = optionId, request = request}
+            if billboard and billboard.Enabled then refresh() end
+            return
+        end
+    end
+end)
 
 -- Only a server-sent personalized receipt may refine a recap with the
 -- true elimination cause. Out-of-order receipts from older rounds cannot
@@ -417,20 +488,48 @@ for _, attribute in ipairs({"Games", "DataLoaded", "ReduceMotion"}) do
     player:GetAttributeChangedSignal(attributeName):Connect(refresh)
 end
 
+local watchedMap, watchedLobby
+local mapConnections, lobbyConnections = {}, {}
+local function disconnectAll(connections)
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+    table.clear(connections)
+end
+
+local function bindLobby(lobby)
+    disconnectAll(lobbyConnections)
+    watchedLobby = lobby
+    if lobby then
+        local function floorChanged(child)
+            if watchedLobby == lobby and child.Name == "Floor" then task.defer(refresh) end
+        end
+        table.insert(lobbyConnections, lobby.ChildAdded:Connect(floorChanged))
+        table.insert(lobbyConnections, lobby.ChildRemoved:Connect(floorChanged))
+    end
+    refresh()
+end
+
+local function bindMap(map)
+    disconnectAll(mapConnections)
+    watchedMap = map
+    if map then
+        local function lobbyChanged(child)
+            if watchedMap ~= map or child.Name ~= "Lobby" then return end
+            task.defer(function()
+                if watchedMap == map then bindLobby(map:FindFirstChild("Lobby")) end
+            end)
+        end
+        table.insert(mapConnections, map.ChildAdded:Connect(lobbyChanged))
+        table.insert(mapConnections, map.ChildRemoved:Connect(lobbyChanged))
+    end
+    bindLobby(map and map:FindFirstChild("Lobby") or nil)
+end
+
 workspace.ChildAdded:Connect(function(child)
-    if child.Name == "GeneratedMap" then
-        task.defer(function()
-            build()
-            refresh()
-        end)
+    if child.Name == "GeneratedMap" and workspace:FindFirstChild("GeneratedMap") == child then
+        bindMap(child)
     end
 end)
-
 workspace.ChildRemoved:Connect(function(child)
-    if child.Name == "GeneratedMap" then
-        clear()
-    end
+    if child == watchedMap then bindMap(workspace:FindFirstChild("GeneratedMap")) end
 end)
-
-build()
-refresh()
+bindMap(workspace:FindFirstChild("GeneratedMap"))

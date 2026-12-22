@@ -1,3 +1,7 @@
+## Hall : la prochaine manche se lit sur le panneau
+
+Le panneau sépare le résultat précédent de la prochaine arène. Il indique si le vote est ouvert, s’il a été enregistré ou quel danger a été retenu. Dès la première visite, il rappelle que l’entrée dans la manche est automatique. Plus compact sur mobile, il reste lié au vrai sol du hall et ne reprend jamais le vote d’une autre manche.
+
 ## Noms en jeu : mêmes repères pour tous les avatars
 
 Les humains et les bots utilisent la même portée de noms et de barres de vie. Sur mobile et pendant la panne, les noms lointains se font moins envahissants ; le retour de la lumière restaure leur portée. Les réactions des bots restent masquées derrière les murs, et les noms s’adaptent dès le chargement de l’avatar sans attendre son panneau de réaction.
