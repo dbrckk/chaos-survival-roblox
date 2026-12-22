@@ -1,3 +1,7 @@
+## Boucliers : savoir si l’on est vraiment dans l’abri
+
+Le panneau d’un bouclier ou d’une liaison passe au vert avec « Dans l’abri » uniquement si ton avatar est dans son volume actif. Le message disparaît au-delà du bord ou au-dessus du plafond. Les dernières secondes pour commencer une liaison s’affichent au dixième. Le bouclier atténue les explosions, sans protéger de la lave ; l’absorption et les durées n’ont pas changé.
+
 ## Dalles de mobilité : bonus et transfert lisibles sur le terrain
 
 À Storm Harbor, les autres dalles indiquent le temps restant pour réussir le transfert. À Harbor et Classic, un bonus personnel est affiché « en réserve » pendant l’overdrive, quand il ne peut pas être dépensé. Les particules sont coupées en qualité basse ou en mouvement réduit. Aucun changement de poussée, de durée ni de récompense.

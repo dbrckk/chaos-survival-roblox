@@ -170,6 +170,14 @@ local function createTimer(banner, palette)
     CollectionService:AddTag(label, CLOCK_TAG)
 end
 
+-- Publish the actual server-authored volume for world clock copy only.
+-- Damage still uses contains/linkContains and the server's live floor.
+local function advertiseCoverage(model, from, to)
+    model:SetAttribute("ShieldCoverageA", from)
+    if to then model:SetAttribute("ShieldCoverageB", to) end
+    model:SetAttribute("ShieldCoverageExtent", Vector3.new(Shield.Radius, Shield.Height, Shield.LinkHalfWidth))
+end
+
 -- Four large defensive machines can create up to SIX real, temporary
 -- corridors as teammates coordinate. These are world-scaled volumetric
 -- links, not fullscreen HUD tricks. All sections are anchored and inert.
@@ -186,6 +194,7 @@ local function makeLink(folder, from, to, variant)
     model.Name = "ShieldCorridor" .. from.index .. "_" .. to.index
     model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
     model:SetAttribute("ShieldCorridor", true)
+    advertiseCoverage(model, from.center, to.center)
     model:SetAttribute("LinkedStations", 2)
     model:SetAttribute("ShieldCorridorActive", false)
     model:SetAttribute("ShieldAbsorbedDamage", 0)
@@ -251,6 +260,7 @@ local function build(folder, ground, index, variant)
     model.Name = "EmergencySkyShield" .. index
     model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
     model:SetAttribute("EmergencyTeamShield", true)
+    advertiseCoverage(model, ground)
     model:SetAttribute("ShieldIndex", index)
     model:SetAttribute("ShieldPhase", "Ready")
     model:SetAttribute("ShieldActiveUntil", 0)
