@@ -18,6 +18,9 @@ local fluxRulesInPlace = ReplicatedStorage:FindFirstChild("Shared")
 local FluxRelayRules = if fluxRulesInPlace
     then require(fluxRulesInPlace)
     else require("../shared/FluxRelayRules")
+local TornadoWindRules = if script
+    then require(ReplicatedStorage.Shared.TornadoWindRules)
+    else require("../shared/TornadoWindRules")
 local AISurvivorNetworkOwnership = if script
     then require(script.Parent.AISurvivorNetworkOwnership)
     else require("./AISurvivorNetworkOwnership")
@@ -746,6 +749,7 @@ local function createRig(record)
     record.failedTarget = nil
     record.failedTargetUntil = 0
     record.failedAreas = nil
+    record.tornadoRetreat = nil
     record.recoveryAttemptCount = 0
     record.lastRecoveryAt = 0
     record.lastProgressTarget = nil
@@ -911,6 +915,7 @@ local function sendToLobby(record)
     record.failedTarget = nil
     record.failedTargetUntil = 0
     record.failedAreas = nil
+    record.tornadoRetreat = nil
     record.nextObstaclePreviewAt = 0
     record.moveDirection = Vector3.zero
     record.lastMoveTarget = nil
@@ -1000,6 +1005,7 @@ local function sendToArena(record)
     record.failedTarget = nil
     record.failedTargetUntil = 0
     record.failedAreas = nil
+    record.tornadoRetreat = nil
     record.nextObstaclePreviewAt = 0
     record.model:SetAttribute("BotObstaclePreviewCount", 0)
     record.model:SetAttribute("BotObstacleAvoidedCount", 0)
@@ -5701,6 +5707,117 @@ local function maybeRoundGesture(record, humanoid, root, now)
     return false
 end
 
+-- Tornado used to be just a roaming score. A bot could hesitate or
+-- finish walking toward an old waypoint while already in the wind.
+-- Use a bounded ground retreat only when its whole path is verified;
+-- leave elevated routes, falls and more urgent hazards to their owners.
+local function tornadoGroundRetreat(record, humanoid, root, now)
+    local round = currentState.roundNumber
+    local model = hasDisaster("Tornado") and round and workspace:FindFirstChild("RoundTornado")
+    local zone = model and model:GetAttribute("Round") == round
+        and model:FindFirstChild("DangerZone")
+    if not zone or not zone:IsA("BasePart")
+        or humanoid.FloorMaterial == Enum.Material.Air or humanoid.SeatPart ~= nil
+        or humanoid:GetAttribute("ChaosFrozen") == true then
+        record.tornadoRetreat = nil
+        return nil
+    end
+    local origin, storm = root.Position, zone.Position
+    local plan = record.tornadoRetreat
+    local retained = plan and plan.zone == zone
+    local exposure = TornadoWindRules.zoneStrength(origin, storm)
+    if not TornadoWindRules.showExitCue(exposure, retained) then
+        record.tornadoRetreat = nil
+        return nil
+    end
+
+    local base = arenaBase()
+    if not base or not base.Anchored or not base.CanCollide then
+        record.tornadoRetreat = nil
+        return nil
+    end
+    local floorY = base.Position.Y + base.Size.Y * 0.5
+    local function onBase(point)
+        local p = base.CFrame:PointToObjectSpace(point)
+        return math.abs(p.X) <= base.Size.X * 0.5 - 1.5
+            and math.abs(p.Z) <= base.Size.Z * 0.5 - 1.5
+    end
+    if origin.Y < floorY + 2.0 or origin.Y > floorY + 5.2 or not onBase(origin) then
+        record.tornadoRetreat = nil
+        return nil
+    end
+    local lava = AISurvivorRules.activeLava(workspace, round)
+    if AISurvivorRules.lavaBand(lava, origin) == 0 then
+        record.tornadoRetreat = nil
+        return nil
+    end
+
+    if not retained or plan.base ~= base then
+        plan = {zone = zone, base = base, seenAt = now, nextPlan = 0}
+        record.tornadoRetreat = plan
+    end
+    if not AISurvivorRules.reactionReady(plan.seenAt, now, record.profile.ReactionSeconds) then
+        return nil
+    end
+
+    local sweeps = activeFloorSweepBands()
+    local function staysClear(destination)
+        if not onBase(destination)
+            or AISurvivorRules.lavaBand(lava, destination) == 0
+            or AISurvivorRules.lavaBand(lava, (origin + destination) * 0.5) == 0
+            or impactCorridorIntersects(origin, destination) then return false end
+        for _, band in ipairs(sweeps) do
+            if AISurvivorRules.floorSweepRoutePenalty(
+                origin, destination, band.CFrame, band.Size) > 0 then return false end
+        end
+        return exposure - TornadoWindRules.zoneStrength(destination, storm) >= 0.045
+    end
+    if now < plan.nextPlan then
+        local target = plan.target
+        if target and plan.storm and (storm - plan.storm).Magnitude <= 2.5
+            and (origin - target).Magnitude > 1.4 and staysClear(target) then return target end
+        return nil
+    end
+    plan.nextPlan = now + 0.36 + ((record.slot or 1) % 3) * 0.06
+    plan.target = nil
+    plan.storm = storm
+    local params = emergencyFloorProbeParams(record)
+    local floor = workspace:Raycast(origin, Vector3.new(0, -6.5, 0), params)
+    if not floor or floor.Instance ~= base or floor.Normal.Y < 0.78 then return nil end
+
+    local checked = 0
+    local function probe(dx, dz, distance)
+        if checked >= 3 then return false end
+        local step = Vector3.new(dx, 0, dz) * distance
+        local destination = origin + step
+        if not staysClear(destination) then return false end
+        checked += 1
+        -- Both endpoints and the intervening segment are on the same
+        -- rectangular base. A full-width cast checks walls and props.
+        if workspace:Blockcast(CFrame.new(origin), Vector3.new(2.35, 3.8, 2.35),
+            step, params) then return false end
+        plan.target = destination
+        return true
+    end
+
+    TornadoWindRules.walkRetreat(origin, storm, humanoid.WalkSpeed, 3, probe)
+    if not plan.target and checked < 3 and humanoid.WalkSpeed >= 6 then
+        -- Near the core, a single step cannot reach quiet air. Allow
+        -- a short supported move that reduces exposure, not a jump or
+        -- a synthetic exit. Alternate side preference by AI slot.
+        local x, z = origin.X - storm.X, origin.Z - storm.Z
+        local radius = math.sqrt(x * x + z * z)
+        local angle = radius > 0.1 and math.atan2(z, x)
+            or (record.slot or 1) * 2.13
+        local side = (record.slot or 1) % 2 == 0 and 1 or -1
+        local distance = math.clamp(humanoid.WalkSpeed * 0.60, 4.5, 9.0)
+        for _, offset in ipairs({0, side * 0.65, -side * 0.65}) do
+            if checked >= 3 or probe(math.cos(angle + offset), math.sin(angle + offset), distance) then break end
+        end
+    end
+    return plan.target
+end
+
 local function stepRecord(record, now)
     local model = record.model
     local humanoid = model and model:FindFirstChildOfClass("Humanoid")
@@ -5792,7 +5909,7 @@ local function stepRecord(record, now)
     -- turn pause, and stuck-recovery routines. Previously these routines
     -- returned before warning detection, allowing a bot to stand still
     -- through an incoming impact or a collapsing deck.
-    local urgentTarget = nil
+    local urgentTarget, windTarget
     if record.inRound and currentState.phase == "round" then
         urgentTarget = disappearingPlatformEscape(record, root, now)
         if not urgentTarget then
@@ -5803,6 +5920,12 @@ local function stepRecord(record, now)
         end
         if not urgentTarget then
             urgentTarget = skybridgeShutterEscape(record, root, now)
+        end
+        if not urgentTarget and not record.collapseEscapeHolding then
+            windTarget = tornadoGroundRetreat(record, humanoid, root, now)
+            urgentTarget = windTarget
+        else
+            record.tornadoRetreat = nil
         end
         -- An impossible elevated retreat must not hide a genuine
         -- meteor, bomb, sweep or shutter escape found above.
@@ -6287,7 +6410,7 @@ local function stepRecord(record, now)
             -- An imminent elevated collapse has a prevalidated real
             -- landing. Social spacing must not push that target off it.
             record.target = (skybridgeEscape or floorSweepEscape
-                or warnedEscape or physicalCollapseEscape
+                or warnedEscape or physicalCollapseEscape or windTarget ~= nil
                 or record.collapseEscapeDeck or record.collapseEscapeHolding)
                 and urgentTarget or separateTarget(record, urgentTarget)
             record.nextThink = now + 0.55

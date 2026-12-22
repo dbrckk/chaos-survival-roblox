@@ -1,3 +1,7 @@
+## Bots : sortir du vent au lieu de poursuivre un ancien trajet
+
+Un bot au sol réagit au vent réel de la tornade. Il peut s’en éloigner sur un trajet dégagé, même s’il venait de choisir un autre objectif. Il ne traverse ni mur, ni bord de l’arène pour fuir ; les dangers immédiats gardent la priorité. Sa vitesse, ses sauts et la force du vent ne changent pas.
+
 ## Bots : ne pas alterner entre deux chemins bloqués
 
 Un bot garde en mémoire jusqu’à trois destinations récemment bloquées. En rencontrer une deuxième ne lui fait plus oublier la première. Un palier au-dessus de l’obstacle reste un choix possible, et une urgence passe toujours avant cette mémoire. Aucun changement de vitesse, de saut ni de téléportation.
