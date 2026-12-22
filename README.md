@@ -1,3 +1,7 @@
+## Arènes : cinq signatures d’entrée
+
+Le lancement suit les lignes du décor : grille Classic, balises montantes Tower Run, axes sortants Crossroads, couronne Orbital, lignes de quai Storm Harbor. L’animation se coupe au changement de manche ou de carte. Sur mobile sous charge et en Mouvement réduit, elle se simplifie sans masquer les consignes ni ajouter d’obstacle.
+
 ## Collectes : le retour reste lisible pendant le chaos
 
 Une alerte urgente passe devant le message de collecte et coupe son effet lumineux. Si deux récompenses arrivent rapidement, la plus récente garde la priorité. Mouvement réduit garde un reflet fixe sans zoom. Sur mobile sous charge, l’effet se simplifie ou disparaît, sans modifier la récompense ni son affichage quand la place revient.

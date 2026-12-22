@@ -8,6 +8,7 @@ local VisualTheme = require(ReplicatedStorage.Shared.VisualTheme)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local ArenaRevealArt = require(script.Parent.ArenaRevealArt)
 local ArenaPresentation = require(ReplicatedStorage.Shared.ArenaPresentation)
@@ -20,6 +21,8 @@ local watchedMap, watchedArena
 local revealFolder
 local lastRevealKey
 local readyState
+local newestRound
+local touch = UserInputService.TouchEnabled
 local hazardHologram = nil
 local hazardHologramSignature = ""
 
@@ -65,7 +68,7 @@ local function showHazardHologram(arena, state)
     -- The top HUD already owns ready-phase hazard identification on touch.
     -- A world-centered billboard competes with the player and escape lanes.
     -- Keep it only for desktop spectacle, without affecting disaster cues.
-    if UserInputService.TouchEnabled then
+    if touch then
         clearHazardHologram()
         return
     end
@@ -204,7 +207,7 @@ local function clearReveal()
     end
 end
 
-local function playReveal(arena, base, variant, tier, reducedMotion)
+local function playReveal(arena, base, variant, tier, reducedMotion, key)
     clearReveal()
     local folder = Instance.new("Folder")
     folder.Name = "ArenaReadyAccentsLocal"
@@ -220,7 +223,10 @@ local function playReveal(arena, base, variant, tier, reducedMotion)
     for i, stroke in ipairs(plan) do
         task.delay(stroke.delay, function()
             -- No delayed neon survives a round or streamed map change.
-            if revealFolder ~= folder or not folder.Parent or not base.Parent then
+            if revealFolder ~= folder or lastRevealKey ~= key or not readyState
+                or folder.Parent ~= arena or arena ~= watchedArena or arena.Parent ~= watchedMap
+                or watchedMap.Parent ~= workspace or arena:FindFirstChild("Base") ~= base
+                or not base.CanCollide or arena:GetAttribute("VariantId") ~= variant then
                 return
             end
             local frame = baseArt * CFrame.new(stroke.x, 0, stroke.z)
@@ -255,8 +261,9 @@ end
 local function reconcile()
     local arena, state = watchedArena, readyState
     local base = arena and arena:FindFirstChild("Base")
-    if not state or not arena or arena.Parent ~= watchedMap
-        or not base or not base:IsA("BasePart")
+    if not state or not watchedMap or watchedMap.Parent ~= workspace
+        or not arena or arena.Parent ~= watchedMap
+        or not base or not base:IsA("BasePart") or not base.CanCollide
         or arena:GetAttribute("VariantId") ~= state.arenaId then
         clearReveal()
         clearHazardHologram()
@@ -266,12 +273,15 @@ local function reconcile()
     showHazardHologram(arena, state)
     -- Do not replay the same intro on every READY packet, streaming update,
     -- graphics change or variant tag delivery. READY owns the only trigger.
-    local key = tostring(state.roundNumber) .. "/" .. state.arenaId
+    local key = tostring(state.roundNumber) .. "/" .. tostring(state.ballotSerial) .. "/" .. state.arenaId
     if key == lastRevealKey then return end
     lastRevealKey = key
-    playReveal(arena, base, state.arenaId,
-        VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name,
-        player:GetAttribute("ReduceMotion") == true)
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    if touch and pressure >= 2 then return end
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
+    if touch and pressure >= 1 then tier = "Low" end
+    playReveal(arena, base, state.arenaId, tier,
+        player:GetAttribute("ReduceMotion") == true, key)
 end
 
 local function disconnectAll(list)
@@ -305,29 +315,41 @@ local function bindGeneratedMap(root)
     bindArena(root and root:FindFirstChild("Arena"))
     if not root then return end
     table.insert(rootConnections, root.ChildAdded:Connect(function(child)
-        if child.Name == "Arena" then bindArena(child) end
+        if watchedMap == root and child.Name == "Arena" then
+            bindArena(root:FindFirstChild("Arena"))
+        end
     end))
     table.insert(rootConnections, root.ChildRemoved:Connect(function(child)
-        if child == watchedArena then bindArena(root:FindFirstChild("Arena")) end
+        if watchedMap == root and child == watchedArena then bindArena(root:FindFirstChild("Arena")) end
     end))
 end
 
 workspace.ChildAdded:Connect(function(child)
-    if child.Name == "GeneratedMap" then bindGeneratedMap(child) end
+    if child.Name == "GeneratedMap" then bindGeneratedMap(workspace:FindFirstChild("GeneratedMap")) end
 end)
 workspace.ChildRemoved:Connect(function(child)
     if child == watchedMap then bindGeneratedMap(workspace:FindFirstChild("GeneratedMap")) end
 end)
 bindGeneratedMap(workspace:FindFirstChild("GeneratedMap"))
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local round = state.roundNumber
+    if type(round) == "number" then
+        if newestRound and round < newestRound then return end
+        newestRound = round
+    end
     readyState = state.phase == "ready" and type(state.arenaId) == "string"
         and type(state.roundNumber) == "number" and state or nil
     -- A cancelled READY can reuse the upcoming round number. A new
     -- genuine READY phase may show the intro again in that case.
     if not readyState then lastRevealKey = nil end
     reconcile()
+end))
+
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if touch and (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then
+        clearReveal()
+    end
 end)
 
 for _, attribute in ipairs({"VfxQualityTier", "ReduceMotion"}) do
