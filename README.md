@@ -1,3 +1,7 @@
+## Lave : braises proches et plateformes mieux dégagées
+
+Les braises apparaissent sur la lave près de la caméra, au lieu de sortir toujours du centre. Elles s’effacent quand on prend de la hauteur ou qu’on s’éloigne. L’éclairage d’ambiance se coupe en qualité basse ou sous charge ; la surface reste visible et distingue toujours la montée rapide. La hauteur et les dégâts de la lave ne changent pas.
+
 ## Tornade : contour conservé, débris réservés à la vue proche
 
 Les débris 3D suivent la caméra et se retirent quand la tornade est loin ou derrière la caméra. Sur mobile, ils se réduisent sous charge et disparaissent sous forte charge, sans retirer le contour ambré ni la silhouette de la tornade. Même si la tornade est déjà chargée à l’arrivée, le contour suit son déplacement réel. Le vent et son rayon ne changent pas.

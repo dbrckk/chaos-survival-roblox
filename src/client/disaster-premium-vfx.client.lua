@@ -8,6 +8,7 @@ local DisasterCosmeticRules = require(ReplicatedStorage.Shared.DisasterCosmeticR
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 
 local player = Players.LocalPlayer
+local touch = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 local lastRoundNumber = nil
 local activeDisasterCount = 1
@@ -25,7 +26,7 @@ local loopStarted = false
 local ensureRenderLoop
 
 local function quality()
-    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
 end
 
 -- CrackedLava is a native Roblox surface with actual fissure relief;
@@ -44,7 +45,7 @@ local function lavaSurfaceColor(lava, pulse)
         else Color3.fromRGB(193, 91 + math.floor(pulse * 8), 46)
 end
 
-local function localPart(name, size, color, material, className)
+local function localPart(name, size, color, material, className, frame, alpha)
     local p = Instance.new(className or "Part")
     p.Name = name
     p.Anchored = true
@@ -55,6 +56,8 @@ local function localPart(name, size, color, material, className)
     p.Size = size
     p.Color = color
     p.Material = material
+    if frame then p.CFrame = frame end
+    if alpha then p.Transparency = alpha end
     p.Parent = localFolder
     return p
 end
@@ -69,6 +72,47 @@ local function clearLava()
     lavaState = nil
 end
 
+local function syncLavaWarmth(state, tier, reduced)
+    local camera = workspace.CurrentCamera
+    local lava = state.lava
+    local size = lava.Size
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local x, z
+    if camera and not reduced then
+        local point = lava.CFrame:PointToObjectSpace(camera.CFrame.Position)
+        x, z = DisasterCosmeticRules.lavaNearfield(point.X, point.Y, point.Z,
+            size.X, size.Y, size.Z, touch, pressure, state.warm == true)
+    end
+    local warm = x ~= nil
+    state.warm = warm
+    if state.attachment.Parent == lava and warm then
+        local point = Vector3.new(x, size.Y * 0.5 + 0.16, z)
+        if state.attachment.Position ~= point then state.attachment.Position = point end
+    end
+    local embers, light = state.embers, state.light
+    if embers.Parent then
+        local rate = warm and DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, false, activeDisasterCount) or 0
+        if pressure >= 1 then rate *= 0.5 end
+        if math.abs(embers.Rate - rate) > 0.01 then embers.Rate = rate end
+        if embers.Enabled ~= warm then
+            embers.Enabled = warm
+            if not warm then embers:Clear() end
+        end
+    end
+    if light.Parent then
+        -- Keep lit footholds readable: no broad warning light in Low,
+        -- reduced motion or under GPU pressure. The lava material stays lit.
+        local lightOn = warm and tier.Name ~= "Low" and pressure < 1
+        if light.Enabled ~= lightOn then light.Enabled = lightOn end
+        if lightOn then
+            local range = 20 + 8 * tier.Scale
+            local brightness = (1 + math.sin(clock * 3.1) * 0.17) * tier.Scale
+            if math.abs(light.Range - range) > 0.01 then light.Range = range end
+            if math.abs(light.Brightness - brightness) > 0.015 then light.Brightness = brightness end
+        end
+    end
+end
+
 local function bindLava(lava)
     if not lava:IsA("BasePart") then return end
     local tier = quality()
@@ -76,10 +120,7 @@ local function bindLava(lava)
     if DisasterCosmeticRules.reusableLava(lavaState, lava) then
         -- Reconfigure existing GPU instances instead of recreating them
         -- when accessibility or tier changes during an active hazard.
-        local rate = DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, reduced, activeDisasterCount)
-        if lavaState.embers.Rate ~= rate then lavaState.embers.Rate = rate end
-        lavaState.light.Range = 20 + 8 * tier.Scale
-        lavaState.light.Brightness = 1.25 * tier.Scale
+        syncLavaWarmth(lavaState, tier, reduced)
         lavaState.surface.Transparency = lavaSurfaceAlpha(tier.Name, reduced, 0.5)
         return
     end
@@ -91,12 +132,10 @@ local function bindLava(lava)
         "LavaSurfaceLocal",
         Vector3.new(math.max(1, lava.Size.X - 1.2), 0.075, math.max(1, lava.Size.Z - 1.2)),
         lavaSurfaceColor(lava, 0.5),
-        Enum.Material.CrackedLava
+        Enum.Material.CrackedLava, nil,
+        lava.CFrame * CFrame.new(0, lava.Size.Y * 0.5 + 0.025, 0),
+        lavaSurfaceAlpha(tier.Name, reduced, 0.5)
     )
-    -- Place the overlay immediately: the dormant renderer may be sleeping
-    -- when a new lava part replicates, and must never show a piece at (0,0,0).
-    surface.CFrame = lava.CFrame * CFrame.new(0, lava.Size.Y * 0.5 + 0.025, 0)
-    surface.Transparency = lavaSurfaceAlpha(tier.Name, reduced, 0.5)
     table.insert(instances, surface)
 
     local attachment = Instance.new("Attachment")
@@ -108,7 +147,9 @@ local function bindLava(lava)
 
     local embers = Instance.new("ParticleEmitter")
     embers.Name = "LavaEmbers"
-    embers.Rate = DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, reduced, activeDisasterCount)
+    embers.Rate = 0
+    embers.Enabled = false
+    embers.LockedToPart = false
     embers.Lifetime = NumberRange.new(0.7, 1.5)
     embers.Speed = NumberRange.new(2.5, 6.5)
     embers.Acceleration = Vector3.new(0, 4.5, 0)
@@ -140,6 +181,7 @@ local function bindLava(lava)
     light.Range = 20 + 8 * tier.Scale
     light.Angle = 120
     light.Shadows = false
+    light.Enabled = false
     light.Parent = lava
     table.insert(instances, light)
 
@@ -151,6 +193,7 @@ local function bindLava(lava)
         light = light,
         instances = instances,
     }
+    syncLavaWarmth(lavaState, tier, reduced)
 
     if ensureRenderLoop then
         ensureRenderLoop()
@@ -390,11 +433,7 @@ end
 local function syncParticlePressure()
     local profile = quality()
     local reduced = player:GetAttribute("ReduceMotion") == true
-    if lavaState and lavaState.embers and lavaState.embers.Parent then
-        local rate = DisasterCosmeticRules.lavaEmberRate(
-            profile.ParticleScale, reduced, activeDisasterCount)
-        if lavaState.embers.Rate ~= rate then lavaState.embers.Rate = rate end
-    end
+    if lavaState then syncLavaWarmth(lavaState, profile, reduced) end
     for _, freeze in pairs(freezeStates) do
         if freeze.mist and freeze.mist.Parent then
             local rate = DisasterCosmeticRules.freezeMistRate(
@@ -441,6 +480,11 @@ end)
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(rebuildQuality)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(rebuildQuality)
+local function refreshLavaWarmth()
+    if lavaState then syncLavaWarmth(lavaState, quality(), player:GetAttribute("ReduceMotion") == true) end
+end
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(refreshLavaWarmth)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(refreshLavaWarmth)
 
 ensureRenderLoop = function()
     if loopStarted or (not lavaState and next(freezeStates) == nil) then return end
@@ -465,7 +509,9 @@ ensureRenderLoop = function()
                 local lava = lavaState.lava
                 local surface = lavaState.surface
                 if surface and surface.Parent then
-                    local pulse = reduceMotion and 0.5
+                    local static = reduceMotion or tier.Name == "Low"
+                        or (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1
+                    local pulse = static and 0.5
                         or (math.sin(clock * 2.8) + 1) * 0.5
                     local nextSize = Vector3.new(
                         math.max(1, lava.Size.X - 1.2),
@@ -480,32 +526,12 @@ ensureRenderLoop = function()
                     if surface.CFrame ~= nextFrame then surface.CFrame = nextFrame end
                     local nextColor = lavaSurfaceColor(lava, pulse)
                     if surface.Color ~= nextColor then surface.Color = nextColor end
-                    local nextAlpha = lavaSurfaceAlpha(tier.Name, reduceMotion, pulse)
-                    if surface.Transparency ~= nextAlpha then
+                    local nextAlpha = lavaSurfaceAlpha(tier.Name, static, pulse)
+                    if math.abs(surface.Transparency - nextAlpha) > 0.002 then
                         surface.Transparency = nextAlpha
                     end
                 end
-                if lavaState.attachment.Parent == lava then
-                    local emissionPoint = Vector3.new(0, lava.Size.Y * 0.5 + 0.16, 0)
-                    if lavaState.attachment.Position ~= emissionPoint then
-                        lavaState.attachment.Position = emissionPoint
-                    end
-                end
-                if lavaState.embers and lavaState.embers.Parent then
-                    local rate = DisasterCosmeticRules.lavaEmberRate(tier.ParticleScale, reduceMotion, activeDisasterCount)
-                    if lavaState.embers.Rate ~= rate then
-                        lavaState.embers.Rate = rate
-                    end
-                end
-                if lavaState.light and lavaState.light.Parent then
-                    local brightness = (
-                        1.0 + math.sin(clock * 3.1)
-                            * (reduceMotion and 0 or 0.22)
-                    ) * tier.Scale
-                    if lavaState.light.Brightness ~= brightness then
-                        lavaState.light.Brightness = brightness
-                    end
-                end
+                syncLavaWarmth(lavaState, tier, reduceMotion)
             end
 
             local serverNow = workspace:GetServerTimeNow()

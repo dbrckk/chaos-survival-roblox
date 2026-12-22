@@ -49,6 +49,22 @@ function DisasterCosmeticRules.lavaEmberRate(particleScale, reducedMotion, simul
         * DisasterCosmeticRules.pressureMultiplier(simultaneous)
 end
 
+-- Local camera coordinates relative to the lava slab. Only the optional
+-- warmth changes; the native surface stays visible at every distance.
+function DisasterCosmeticRules.lavaNearfield(x, y, z, width, height, depth, touch, pressure, resident)
+    local halfX, halfZ = width * 0.5, depth * 0.5
+    local above = y - height * 0.5
+    local edgeX, edgeZ = math.max(0, math.abs(x) - halfX), math.max(0, math.abs(z) - halfZ)
+    local reach = (touch and 27 or 38) + (resident and 5 or 0)
+    if not (above >= -2 and above * above + edgeX * edgeX + edgeZ * edgeZ <= reach * reach)
+        or (tonumber(pressure) or 0) >= 2 then return nil end
+    -- Birth points snap to a local 6-stud grid, never outside the slab.
+    -- Keep a margin even if a streamed hazard is temporarily narrower.
+    local limitX, limitZ = math.max(0, halfX - 1.2), math.max(0, halfZ - 1.2)
+    return math.clamp(math.floor(x / 6 + 0.5) * 6, -limitX, limitX),
+        math.clamp(math.floor(z / 6 + 0.5) * 6, -limitZ, limitZ)
+end
+
 function DisasterCosmeticRules.freezeMistRate(particleScale, reducedMotion, simultaneous)
     if reducedMotion == true then return 0 end
     return 8 * math.max(0, tonumber(particleScale) or 0)
