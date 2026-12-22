@@ -11,6 +11,7 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
 local GroundFx = require(script.Parent.LocomotionGroundFx)
 
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 
 local player = Players.LocalPlayer
@@ -408,7 +409,8 @@ end)
 
 mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
     if player:GetAttribute("ReduceMotion") == true
-        or type(payload) ~= "table" or roundPhase == "result" then
+        or not ArenaMechanicReceipt.isCurrent(payload, roundPhase, lastRoundNumber,
+            player, workspace:GetServerTimeNow()) or payload.relay == true then
         return
     end
     launchWeight = math.max(launchWeight,

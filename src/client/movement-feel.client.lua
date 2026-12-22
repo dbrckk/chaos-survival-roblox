@@ -14,6 +14,7 @@ local JumpLandingPreviewKit = require(script.Parent.JumpLandingPreviewKit)
 local LandingContactSignal = require(script.Parent.LandingContactSignal)
 local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 
 local player = Players.LocalPlayer
@@ -325,7 +326,9 @@ hazardImpactEvent.OnClientEvent:Connect(function(payload)
 end)
 
 mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
-    local boost = type(payload) == "table" and payload.overdrive == true
+    if not ArenaMechanicReceipt.isCurrent(payload, previousPhase, lastRoundNumber,
+        player, workspace:GetServerTimeNow()) or payload.relay == true then return end
+    local boost = payload.overdrive == true
     mechanicKick = math.max(mechanicKick, boost and 0.55 or 0.34)
 end)
 

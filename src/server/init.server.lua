@@ -1557,7 +1557,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             })
         end,
         OnArenaMechanicUsed = function(player, variantId, mechanicName, usedOverdrive)
-            if player.Parent ~= Players then
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or player.Parent ~= Players or eliminated[player.UserId] then
                 return
             end
 
@@ -1571,7 +1572,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             end
 
             arenaMechanicFeedbackEvent:FireClient(player, {
-                roundNumber = roundNumber,
+                roundNumber = hazardRoundNumber,
+                occurredAt = workspace:GetServerTimeNow(),
                 variantId = variantId,
                 mechanicName = mechanicName,
                 overdrive = usedOverdrive == true,
@@ -1627,6 +1629,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
                         shared += 1
                         arenaMechanicFeedbackEvent:FireClient(target, {
                             variantId = currentArenaVariant,
+                            roundNumber = hazardRoundNumber,
+                            occurredAt = workspace:GetServerTimeNow(),
+                            relay = true,
                             mechanicName = benefit.kind == "reserve"
                                 and "DASH RESERVE" or "DASH RECHARGED",
                             overdrive = false,
@@ -1647,6 +1652,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
             -- Their own DASH button separately shows the real reserve.
             arenaMechanicFeedbackEvent:FireClient(actor, {
                 variantId = currentArenaVariant,
+                roundNumber = hazardRoundNumber,
+                occurredAt = workspace:GetServerTimeNow(),
+                relay = true,
                 mechanicName = shared > 0 and "TEAM DASH SHARED"
                     or (actorKind == "reserve"
                         and "DASH RESERVE" or "DASH RECHARGED"),
@@ -1675,6 +1683,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
                     target:SetAttribute("RoundBotDashReceived", botHelp + 1)
                     arenaMechanicFeedbackEvent:FireClient(target, {
                         variantId = currentArenaVariant,
+                        roundNumber = hazardRoundNumber,
+                        occurredAt = workspace:GetServerTimeNow(),
+                        relay = true,
                         mechanicName = benefit.kind == "reserve"
                             and "ALLY DASH RESERVE" or "ALLY DASH SHARED",
                         overdrive = false,

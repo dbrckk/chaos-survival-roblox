@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
 local HapticFeedbackRules = require(ReplicatedStorage.Shared.HapticFeedbackRules)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
 local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
@@ -170,9 +171,13 @@ end)
 bindDash(player.Character)
 
 mechanicEvent.OnClientEvent:Connect(function(payload)
-    if type(payload) ~= "table" or payload.roundNumber ~= impactRound
-        or not liveCharacter() then return end
-    pulse(payload.overdrive == true and 0.42 or 0.28, 0.07, false, 26)
+    if not ArenaMechanicReceipt.isCurrent(payload, impactPhase, impactRound, player,
+        workspace:GetServerTimeNow()) or not liveCharacter() then return end
+    if payload.relay == true then
+        pulse(0.20, 0.05, false, 21)
+    else
+        pulse(payload.overdrive == true and 0.42 or 0.28, 0.07, false, 26)
+    end
 end)
 
 impactEvent.OnClientEvent:Connect(function(payload)

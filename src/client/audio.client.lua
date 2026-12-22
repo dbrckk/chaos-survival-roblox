@@ -26,6 +26,7 @@ local cosmeticStateEvent = remotes:WaitForChild("CosmeticState")
 local chaosShardCollectedEvent = remotes:WaitForChild("ChaosShardCollected")
 local hazardNearMissEvent = remotes:WaitForChild("HazardNearMiss")
 local hazardImpactFeedbackEvent = remotes:WaitForChild("HazardImpactFeedback")
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
 local mechanicFeedbackEvent = remotes:WaitForChild("ArenaMechanicFeedback")
 
 local playerGui = player:WaitForChild("PlayerGui")
@@ -1086,10 +1087,23 @@ end)
 hazardImpactFeedbackEvent.OnClientEvent:Connect(playSpatialImpact)
 
 mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
-    play("MobilityPad", 0.025)
-    if type(payload) == "table" and payload.overdrive == true then
+    local function stillCurrent()
+        return ArenaMechanicReceipt.isCurrent(payload, lastPhase, lastRoundCueNumber,
+            player, workspace:GetServerTimeNow()) and personalFocusKind() == nil
+    end
+    if not stillCurrent() then return end
+    if payload.relay == true then
+        -- A reserve is a small positive receipt, not a launch sound.
+        playRaw("Reward", 0.01, 0.24, 0.21)
+        return
+    end
+    playRaw("MobilityPad", 0.025, 0.88, -0.02)
+    task.delay(0.020, function()
+        if stillCurrent() then playRaw("Speed", 0.025, 0.22, 0.18) end
+    end)
+    if payload.overdrive == true then
         task.delay(0.045, function()
-            playRaw("Overdrive", 0.02, 0.24, 0.10)
+            if stillCurrent() then playRaw("Overdrive", 0.02, 0.24, 0.10) end
         end)
     end
 end)

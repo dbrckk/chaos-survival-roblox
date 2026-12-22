@@ -1,3 +1,7 @@
+## Relais de dash : confirmation distincte d’une propulsion
+
+Une recharge d’équipe reçoit un son court et une vibration légère, sans secousse de caméra ni jaillissement de propulsion. Les confirmations périmées ne se rejouent plus dans le hall ni dans une autre manche. Sur mobile, une alerte urgente garde la priorité et les particules décoratives s’effacent sous charge. Les charges, leurs conditions et les impulsions réelles ne changent pas.
+
 ## Arène rétrécissante : distinguer le bord d’un palier qui cède
 
 Un palier haut et stable continue de masquer l’alerte du sol. S’il commence à céder, le bandeau l’indique à la place du conseil « Rejoins le centre », sans suggérer de courir dans le vide. En saut, il indique de viser l’intérieur. Après une élimination, le suivi du bord s’arrête en mode spectateur. Les collisions et le rythme du rétrécissement ne changent pas.
