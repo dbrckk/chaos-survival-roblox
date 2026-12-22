@@ -1,3 +1,7 @@
+## Lobby : un contre-la-montre jouable et plus clair
+
+Le départ est signalé au vrai premier checkpoint. Une seule balise indique la prochaine étape, le chrono est traduit et l’arrivée est enregistrée une seule fois, même si le joueur reste sur place. Le meilleur temps est local à la session. Le parcours s’interrompt si le vote s’ouvre, si le joueur quitte le hall ou si son avatar est remplacé.
+
 ## Transitions : les effets au sol laissent la priorité aux dangers
 
 Les contours du départ et de la ruée finale restent à l’intérieur du plateau. Sur mobile et en mouvement réduit, ils deviennent un seul contour fixe qui s’estompe, sans halo sous les pieds. Ils s’effacent devant une alerte urgente sur mobile, sont absents sous Blackout et ne se rejouent pas pour une arrivée tardive en spectateur. Les vrais repères de danger restent intacts.

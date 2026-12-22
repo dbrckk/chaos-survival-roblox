@@ -36,13 +36,8 @@ local definitions = {
         offset = Vector3.new(-28, 6.5, 0),
         color = UITheme.Colors.Violet,
     },
-    {
-        id = "TimeTrial",
-        nameKey = "WAYFIND_TIME_TRIAL",
-        subtitleKey = "WAYFIND_TIME_TRIAL_SUB",
-        offset = Vector3.new(28, 6.5, 0),
-        color = UITheme.Colors.Gold,
-    },
+    -- The time trial owns its sign at checkpoint one, not a second
+    -- beacon on the opposite side of the lobby.
 }
 
 local function makeMarker(definition)

@@ -1,15 +1,19 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalizationService = game:GetService("LocalizationService")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
-local UITheme = require(ReplicatedStorage.Shared.UITheme)
-local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
+local Shared = ReplicatedStorage.Shared
+local UITheme = require(Shared.UITheme)
+local UIResponsive = require(Shared.UIResponsive)
+local CoreLocalization = require(Shared.CoreLocalization)
+local FirstTimeExperience = require(Shared.FirstTimeExperience)
+local RoundSnapshotOrder = require(Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
+local locale = LocalizationService.RobloxLocaleId
+local touch = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
-
 local folder = Instance.new("Folder")
 folder.Name = "LobbyTimeTrialLocal"
 folder.Parent = workspace
@@ -21,250 +25,182 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 17
 gui.Parent = player:WaitForChild("PlayerGui")
 
-local card = Instance.new("Frame")
-card.AnchorPoint = Vector2.new(0.5, 0)
-card.Position = UDim2.fromScale(0.5, 0.18)
-card.Size = UDim2.new(0.34, 0, 0, 48)
+local card = Instance.new("TextLabel")
+card.AnchorPoint = Vector2.new(0.5, 0.5)
+card.Position = UDim2.fromScale(0.5, 0.35)
+card.Size = UDim2.fromOffset(254, 36)
 card.BackgroundColor3 = UITheme.Colors.Panel
 card.BackgroundTransparency = 0.08
 card.BorderSizePixel = 0
+card.Font = Enum.Font.GothamBold
+card.TextColor3 = UITheme.Colors.Text
+card.TextScaled = true
 card.Visible = false
 card.Parent = gui
-UITheme.addCorner(card, UITheme.Corners.Pill)
-local cardStroke = UITheme.addStroke(card, UITheme.Colors.Cyan, 1.2, 0.34)
+UITheme.addCorner(card, UITheme.Corners.Small)
+UITheme.addStroke(card, UITheme.Colors.Gold, 1, 0.40)
+UITheme.addTextConstraint(card, 11, 16)
 
-local constraint = Instance.new("UISizeConstraint")
-constraint.MinSize = Vector2.new(220, 44)
-constraint.MaxSize = Vector2.new(390, 54)
-constraint.Parent = card
+-- One live marker for the four physical route locations. Reducing the
+-- visuals never changes the distance used to accept a checkpoint.
+local marker = Instance.new("Part")
+marker.Name = "ActivePracticeCheckpoint"
+marker.Shape = Enum.PartType.Cylinder
+marker.Size = Vector3.new(0.10, 8.5, 8.5)
+marker.Anchored = true
+marker.CanCollide = false
+marker.CanTouch = false
+marker.CanQuery = false
+marker.CastShadow = false
+marker.Material = Enum.Material.Neon
+marker.Transparency = 1
+marker.Parent = folder
 
-local label = Instance.new("TextLabel")
-label.Size = UDim2.fromScale(1, 1)
-label.BackgroundTransparency = 1
-label.Font = Enum.Font.GothamBlack
-label.Text = "PRACTICE COURSE  •  1/4"
-label.TextColor3 = UITheme.Colors.Text
-label.TextScaled = true
-label.Parent = card
+local sign = Instance.new("BillboardGui")
+sign.Name = "CheckpointLabel"
+sign.Adornee = marker
+sign.AlwaysOnTop = false
+sign.LightInfluence = 0.12
+sign.Size = UDim2.fromOffset(touch and 144 or 165, 29)
+sign.StudsOffsetWorldSpace = Vector3.new(0, 3.25, 0)
+sign.MaxDistance = touch and 62 or 85
+sign.Enabled = false
+sign.Parent = folder
 
-local scale = Instance.new("UIScale")
-scale.Scale = 1
-scale.Parent = card
+local title = Instance.new("TextLabel")
+title.Size = UDim2.fromScale(1, 1)
+title.BackgroundColor3 = UITheme.Colors.Panel
+title.BackgroundTransparency = 0.10
+title.BorderSizePixel = 0
+title.Font = Enum.Font.GothamBlack
+title.TextScaled = true
+title.Parent = sign
+UITheme.addCorner(title, UITheme.Corners.Small)
+UITheme.addTextConstraint(title, 10, 15)
 
 local offsets = {
-    Vector3.new(-27, 2.4, -19),
-    Vector3.new(27, 2.4, -19),
-    Vector3.new(27, 2.4, 19),
-    Vector3.new(-27, 2.4, 19),
+    Vector3.new(-27, 0, -19), Vector3.new(27, 0, -19),
+    Vector3.new(27, 0, 19), Vector3.new(-27, 0, 19),
 }
-
-local checkpointParts = {}
-local currentIndex = 1
-local startedAt = nil
-local bestTime = nil
-local activePhase = false
-local completedToken = 0
-
-local function quality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
-end
-
-local function makeCheckpoint(index, offset)
-    local part = Instance.new("Part")
-    part.Name = "PracticeCheckpoint" .. index
-    part.Shape = Enum.PartType.Cylinder
-    part.Size = Vector3.new(0.18, 8.5, 8.5)
-    part.CFrame = CFrame.new(Config.LobbyCenter + offset)
-        * CFrame.Angles(0, 0, math.rad(90))
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanTouch = false
-    part.CanQuery = false
-    part.CastShadow = false
-    part.Material = Enum.Material.Neon
-    part.Color = index == 1 and UITheme.Colors.Cyan or UITheme.Colors.Violet
-    part.Transparency = 0.72
-    part.Parent = folder
-
-    local billboard = Instance.new("BillboardGui")
-    billboard.Name = "CheckpointLabel"
-    billboard.Adornee = part
-    billboard.AlwaysOnTop = true
-    billboard.LightInfluence = 0
-    billboard.Size = UDim2.fromOffset(86, 28)
-    billboard.StudsOffsetWorldSpace = Vector3.new(0, 4.8, 0)
-    billboard.MaxDistance = 80
-    billboard.Parent = folder
-
-    local text = Instance.new("TextLabel")
-    text.Size = UDim2.fromScale(1, 1)
-    text.BackgroundColor3 = UITheme.Colors.Panel
-    text.BackgroundTransparency = 0.18
-    text.BorderSizePixel = 0
-    text.Font = Enum.Font.GothamBlack
-    text.Text = "CHECK " .. index
-    text.TextColor3 = part.Color
-    text.TextScaled = true
-    text.Parent = billboard
-    UITheme.addCorner(text, UITheme.Corners.Pill)
-
-    checkpointParts[index] = {
-        part = part,
-        billboard = billboard,
-        text = text,
-    }
-end
-
-for index, offset in ipairs(offsets) do
-    makeCheckpoint(index, offset)
-end
+local active, pending = false, false
+local checkpoint, startedAt, finish, bestTime = 1, nil, nil, nil
+local trackedCharacter, trackedFloor
 
 local function resetCourse()
-    currentIndex = 1
-    startedAt = nil
-
-    for index, bundle in ipairs(checkpointParts) do
-        bundle.part.Color = index == 1 and UITheme.Colors.Cyan or UITheme.Colors.Violet
-        bundle.part.Transparency = index == 1 and 0.34 or 0.78
-        bundle.text.TextColor3 = bundle.part.Color
-        bundle.text.Text = index == 1 and "START" or ("CHECK " .. index)
-    end
-
-    label.Text = bestTime
-        and string.format("PRACTICE COURSE  •  START  •  BEST %.2fs", bestTime)
-        or "PRACTICE COURSE  •  TOUCH START"
+    checkpoint, startedAt, finish = 1, nil, nil
+    trackedCharacter, trackedFloor = nil, nil
+    sign.Enabled, marker.Transparency, card.Visible = false, 1, false
 end
 
-local function pulseCard(color)
-    cardStroke.Color = color
-    scale.Scale = 1.06
-    TweenService:Create(
-        scale,
-        TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        {Scale = 1}
-    ):Play()
+local function liveDeckPosition()
+    local generated = workspace:FindFirstChild("GeneratedMap")
+    local lobby = generated and generated:FindFirstChild("Lobby")
+    local floor = lobby and lobby:FindFirstChild("Floor")
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not floor or not floor:IsA("BasePart") or not floor.CanCollide
+        or not root or not root:IsA("BasePart") or not root:IsDescendantOf(workspace)
+        or not humanoid or humanoid.Health <= 0 then return nil end
+    local localPos = floor.CFrame:PointToObjectSpace(root.Position)
+    local rise = localPos.Y - floor.Size.Y * 0.5
+    if math.abs(localPos.X) > floor.Size.X * 0.5
+        or math.abs(localPos.Z) > floor.Size.Z * 0.5 or rise < 0 or rise > 18 then return nil end
+    return floor, character, localPos, rise
 end
 
-local function completeCheckpoint()
-    local now = os.clock()
-
-    if currentIndex == 1 and not startedAt then
-        startedAt = now
+local function setCard(text)
+    local visible = text ~= nil
+    if touch and visible then
+        local camera = workspace.CurrentCamera
+        local viewport = camera and camera.ViewportSize
+        visible = viewport ~= nil and UIResponsive.mobileOptionalNoticeFits(viewport)
+        if visible then
+            local lane = UIResponsive.mobileEscalationToast(viewport)
+            card.Position = UDim2.fromScale(lane.centerXScale, lane.centerYScale)
+            card.Size = UDim2.fromOffset(math.min(254, math.floor(viewport.X * lane.widthScale)), 34)
+        end
     end
+    if visible and card.Text ~= text then card.Text = text end
+    card.Visible = visible
+end
 
-    local bundle = checkpointParts[currentIndex]
-    if bundle then
-        bundle.part.Transparency = 0.88
-        bundle.text.Text = "DONE"
-        bundle.text.TextColor3 = UITheme.Colors.Green
-    end
-
-    if currentIndex >= #checkpointParts then
-        local elapsed = startedAt and math.max(0, now - startedAt) or 0
-        if not bestTime or elapsed < bestTime then
-            bestTime = elapsed
-            label.Text = string.format("NEW BEST  •  %.2fs", elapsed)
-            pulseCard(UITheme.Colors.Gold)
+local function sample(now)
+    local floor, character, localPos, rise = liveDeckPosition()
+    if not floor then resetCourse(); return end
+    if trackedFloor ~= floor or trackedCharacter ~= character then resetCourse() end
+    trackedFloor, trackedCharacter = floor, character
+    -- A completed run is latched. Standing in the finish circle during
+    -- the recap cannot submit another time or extend the recap timer.
+    if finish then
+        if now >= finish.untilAt then
+            resetCourse()
+            return
         else
-            label.Text = string.format("FINISH  •  %.2fs  •  BEST %.2fs", elapsed, bestTime)
-            pulseCard(UITheme.Colors.Green)
+            setCard(finish.text)
+            return
         end
-
-        completedToken += 1
-        local token = completedToken
-        task.delay(2.0, function()
-            if token == completedToken then
-                resetCourse()
-            end
-        end)
-        return
     end
 
-    currentIndex += 1
-    local nextBundle = checkpointParts[currentIndex]
-    nextBundle.part.Color = UITheme.Colors.Cyan
-    nextBundle.part.Transparency = 0.32
-    nextBundle.text.Text = "NEXT"
-    nextBundle.text.TextColor3 = UITheme.Colors.Cyan
-    pulseCard(UITheme.Colors.Cyan)
+    local offset = offsets[checkpoint]
+    local distance = (Vector3.new(localPos.X, 0, localPos.Z) - offset).Magnitude
+    if distance <= 5.4 and rise <= 6.0 then
+        if checkpoint == 1 then
+            startedAt = now
+        elseif checkpoint == #offsets then
+            local elapsed = now - startedAt
+            local record = bestTime == nil or elapsed < bestTime
+            if record then bestTime = elapsed end
+            local copy = CoreLocalization.text(locale,
+                record and "TRIAL_NEW_BEST" or "TRIAL_FINISH", elapsed)
+            finish = {text = copy, untilAt = now + 2.0}
+            marker.Color = UITheme.Colors.Green
+            title.TextColor3 = marker.Color
+            title.Text = CoreLocalization.text(locale, "TRIAL_FINISH", elapsed)
+            setCard(copy)
+            return
+        end
+        checkpoint += 1
+        offset = offsets[checkpoint]
+    end
+
+    local localY = floor.Size.Y * 0.5 + 0.23
+    local frame = floor.CFrame * CFrame.new(offset.X, localY, offset.Z)
+        * CFrame.Angles(0, 0, math.rad(90))
+    if marker.CFrame ~= frame then marker.CFrame = frame end
+    local color = checkpoint == 1 and UITheme.Colors.Gold or UITheme.Colors.Cyan
+    if marker.Color ~= color then marker.Color = color; title.TextColor3 = color end
+    local copy = checkpoint == 1 and CoreLocalization.text(locale, "TRIAL_START")
+        or CoreLocalization.text(locale, "TRIAL_CHECKPOINT", checkpoint, #offsets)
+    if title.Text ~= copy then title.Text = copy end
+    marker.Transparency, sign.Enabled = 0.60, true
+
+    local status
+    if startedAt then
+        status = CoreLocalization.text(locale, "TRIAL_TIMER", checkpoint - 1, #offsets, now - startedAt)
+    elseif bestTime and distance <= 13 then
+        status = CoreLocalization.text(locale, "TRIAL_BEST", bestTime)
+    end
+    setCard(status)
 end
 
-local function setActive(active)
-    activePhase = active
-    card.Visible = active
-
-    for _, bundle in ipairs(checkpointParts) do
-        bundle.part.Transparency = active and bundle.part.Transparency or 1
-        bundle.billboard.Enabled = active
-    end
-
-    if active then
-        resetCourse()
-    else
-        completedToken += 1
-        startedAt = nil
-    end
+local schedule
+schedule = function()
+    if not active or pending then return end
+    pending = true
+    task.delay(startedAt and 0.10 or 0.15, function()
+        pending = false
+        if not active then return end
+        sample(os.clock())
+        schedule()
+    end)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    local phase = tostring(state.phase or "waiting")
-    -- Voting is the primary action in the lobby. The optional practice
-    -- course used to stay fully visible during voting and covered the
-    -- top hazard card plus the beginner's voting instruction on phones.
-    -- Disable its checkpoint HUD/world billboards whenever a ballot opens.
-    local shouldBeActive = phase == "waiting"
-        or (phase == "intermission"
-            and not FirstTimeExperience.hasVoteOptions(state))
-    if shouldBeActive ~= activePhase then
-        setActive(shouldBeActive)
-    end
-end)
-
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
-    local tier = quality()
-    for index, bundle in ipairs(checkpointParts) do
-        bundle.billboard.MaxDistance = tier.Name == "Low" and 58 or 80
-        if activePhase and index ~= currentIndex then
-            bundle.part.Transparency = tier.Name == "Low" and 0.88 or 0.78
-        end
-    end
-end)
-
-task.spawn(function()
-    while true do
-        if not activePhase then
-            task.wait(0.25)
-            continue
-        end
-
-        task.wait(0.10)
-
-        local character = player.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local bundle = checkpointParts[currentIndex]
-        if not root or not root:IsA("BasePart") or not bundle then
-            continue
-        end
-
-        local distance = (root.Position - bundle.part.Position).Magnitude
-        if distance <= 5.4 then
-            completeCheckpoint()
-        elseif startedAt then
-            local elapsed = os.clock() - startedAt
-            label.Text = string.format(
-                "PRACTICE COURSE  •  %d/%d  •  %.2fs",
-                currentIndex,
-                #checkpointParts,
-                elapsed
-            )
-        end
-    end
-end)
-
-resetCourse()
-card.Visible = false
-for _, bundle in ipairs(checkpointParts) do
-    bundle.part.Transparency = 1
-    bundle.billboard.Enabled = false
-end
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local allowed = state.preparingArena ~= true and (state.phase == "waiting"
+        or (state.phase == "intermission" and not FirstTimeExperience.hasVoteOptions(state)))
+    if active == allowed then return end
+    active = allowed
+    if active then schedule() else resetCourse() end
+end))
+player.CharacterRemoving:Connect(resetCourse)
