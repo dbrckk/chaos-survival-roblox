@@ -1,3 +1,7 @@
+## Première partie : essayer un geste utile sans attendre
+
+En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. Le repère disparaît au premier boost et ne suit pas la caméra lorsqu’on regarde la partie. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).
+
 ## Rendu : éclairage natif Realistic et effets adaptés au jeu
 
 Le niveau de rendu Realistic et le tone mapping natif sont intégrés au fichier de place. Les cinq arènes conservent leurs matériaux PBR approuvés et leurs profils de ciel, de brume et de lumière. L’image reste nette pendant la manche ; le bloom se concentre sur les hautes lumières et tombe sous charge mobile. Les transitions du hall ne réécrivent plus l’exposition ou la brume d’un danger actif. [Périmètre et validation](docs/NATIVE_RENDER_PIPELINE.md).

@@ -10,6 +10,7 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local SpectatorTargetRules = require(ReplicatedStorage.Shared.SpectatorTargetRules)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
+local LobbyArrivalGuide = require(script.Parent.LobbyArrivalGuide)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -184,6 +185,8 @@ end
 local roundActive = false
 local lastRoundNumber = nil
 local practiceMode = false
+local practiceGuide = LobbyArrivalGuide.new(workspace)
+local refreshPracticeGuide
 local selectedArrivalMode = false
 local practiceLayout = false
 -- Track exactly which native camera/subject we took over. Once another
@@ -384,6 +387,7 @@ local function reconcileCamera(camera)
         elseif restoreCamera then
             restoreCamera()
         end
+        if refreshPracticeGuide then refreshPracticeGuide(camera) end
     end)
 end
 
@@ -588,8 +592,33 @@ local function confirmedLobbyAvatar()
     local floor = lobby and lobby:FindFirstChild("Floor")
     if not floor or not floor:IsA("BasePart") or not floor.CanCollide then return false end
     local point = floor.CFrame:PointToObjectSpace(root.Position)
-    return SpectatorTargetRules.inLobbyFootprint(point.X, point.Y, point.Z,
+    local inside = SpectatorTargetRules.inLobbyFootprint(point.X, point.Y, point.Z,
         floor.Size.X, floor.Size.Y, floor.Size.Z)
+    return inside, lobby, floor, root
+end
+
+refreshPracticeGuide = function(camera)
+    local hum = localHumanoid()
+    local state = latestState
+    local seconds = state and (state.botShowdown == true and tonumber(state.botShowdownSeconds)
+        or tonumber(state.seconds))
+    if not practiceMode or not roundActive or not seconds or seconds <= 5
+        or player:GetAttribute("RoundParticipant") ~= false
+        or player:GetAttribute("RoundEliminated") ~= false
+        or (tonumber(player:GetAttribute("LobbyPracticeUses")) or 0) > 0
+        or not camera or camera.CameraType ~= Enum.CameraType.Custom
+        or not hum then
+        practiceGuide:clear()
+        return false
+    end
+
+    local inside, lobby, floor, root = confirmedLobbyAvatar()
+    if not inside or hum.FloorMaterial == Enum.Material.Air
+        or (camera.CameraSubject ~= hum and camera.CameraSubject ~= root) then
+        practiceGuide:clear()
+        return false
+    end
+    return practiceGuide:show(lobby, floor, root)
 end
 
 local function allowedLobbyMode(hum)
@@ -789,13 +818,17 @@ local function refresh()
             clearTargetHealth()
             restoreCamera()
             local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
+            local marked = refreshPracticeGuide(workspace.CurrentCamera)
             showLines(CoreLocalization.text(localeId,
                 eliminatedInLobby and "SPECTATOR_LOBBY_STATUS"
-                    or (uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING")), roundSummary())
+                    or (uses > 0 and "SPECTATOR_PRACTICED"
+                        or (marked and "SPECTATOR_TRAINING_MARKED" or "SPECTATOR_TRAINING"))), roundSummary())
         else
+            practiceGuide:clear()
             spectateIndex(false)
         end
     else
+        practiceGuide:clear()
         practiceMode = false
         practiceButton.Visible = false
         card.Visible = false
@@ -851,6 +884,7 @@ end)
 local observedLocalCharacter = nil
 local localCharacterConnections = {}
 local function releaseLocalCharacter()
+    practiceGuide:clear()
     observedLocalCharacter = nil
     for _, connection in ipairs(localCharacterConnections) do
         connection:Disconnect()
