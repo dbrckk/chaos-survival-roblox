@@ -1,3 +1,7 @@
+## Orbital : les rampes restent lisibles, sans animer toute l’arène
+
+Les traits lumineux se limitent aux rampes proches : deux ou trois rampes maximum sur mobile, aucune en qualité basse ou en mouvement réduit. Les panneaux fixes restent disponibles sur les rampes praticables. Les célébrations de combo sont traduites et ne rejouent pas d’ancien événement lors du chargement d’une rampe. Aucun changement de trajet, de collision ou de score.
+
 ## Effondrement : repères détaillés seulement près de l’action
 
 Les plateformes qui vont céder restent orange à distance. Le contour et la croix ne se chargent que près du joueur ou de la caméra. Le son tient compte de la distance au bord du tablier, pas seulement à son centre : il peut avertir un joueur au bout d’une longue passerelle, sans sonner pour une passerelle éloignée. Les délais et les collisions ne changent pas.
