@@ -1,3 +1,7 @@
+## Classic Grid : le balisage du circuit s’efface si le trajet devient dangereux
+
+Seul le prochain segment est balisé. Les chevrons se retirent si un balayage, un impact annoncé, la lave, un obstacle ou le bord actuel du plateau coupe le passage. La borne suivante reste repérable et le circuit ne modifie ni son ordre ni son délai. Les directions ouest utilisent les abréviations françaises NO et SO.
+
 ## Tower Run : propulsion et effet alignés sur la vraie passerelle
 
 Sur les passerelles orientées nord–sud, le boost utilise désormais la longueur restante dans le vrai sens de course. L’effet part du point d’activation confirmé et s’arrête avant le bord. Il ne se rejoue pas en retard et ne s’affiche pas sur un tablier condamné. Les plafonds de vitesse et les conditions du combo ne changent pas.
