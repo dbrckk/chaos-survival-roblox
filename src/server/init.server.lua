@@ -2861,11 +2861,11 @@ while true do
                 soleSurvivor = survived
                     and resultSnapshot.soleSurvivorUserId == p.UserId,
                 roundNumber = roundNumber,
-                practiceRound = rewardStatus == "practice",
-                rewardsUnavailable = rewardStatus == "unverified",
                 coins = reportGains and (survived and (winCoins + streakBonusCoins + fusionBonusCoins)
                     or Config.ParticipationCoins) or 0,
                 xp = reportGains and (survived and winXP or Config.ParticipationXP) or 0,
+                practiceRound = rewardStatus == "practice",
+                rewardsUnavailable = rewardStatus == "unverified",
                 streak = survivalStreak,
                 streakBonusCoins = reportGains and survived and streakBonusCoins or 0,
                 fusionBonusCoins = reportGains and fusionBonusCoins or 0,
