@@ -65,6 +65,28 @@ local token = 0
 local touchDevice = UserInputService.TouchEnabled
 local pendingReward = nil
 local rewardFits = true
+local toastTweens = {}
+local activeBurst
+local toastHiding = false
+
+local function cancelToastTweens()
+    for _, tween in ipairs(toastTweens) do tween:Cancel() end
+    table.clear(toastTweens)
+end
+
+local function hideToast(releaseLane)
+    token += 1
+    cancelToastTweens()
+    toastHiding = false
+    label.Visible = false
+    if releaseLane and touchDevice then MobileHudNotices.release("shard") end
+end
+
+local function clearBurst()
+    if not activeBurst then return end
+    for _, part in ipairs(activeBurst) do part:Destroy() end
+    activeBurst = nil
+end
 
 local rewardTextLimit = UITheme.addTextConstraint(label, 12, 23)
 
@@ -86,9 +108,8 @@ local function updateRewardLayout()
     if not rewardFits and label.Visible then
         -- A viewport rotation can invalidate the lane while a toast is live.
         -- The gameplay reward remains authoritative on the server.
-        token += 1
-        label.Visible = false
-        MobileHudNotices.release("shard")
+        pendingReward = nil
+        hideToast(true)
     end
 end
 
@@ -108,7 +129,11 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindRewardCamera)
 bindRewardCamera()
 
 local function worldBurst(position, reward, source)
-    if typeof(position) ~= "Vector3" then
+    if typeof(position) ~= "Vector3" or not (position.Magnitude < 1e7) then return end
+
+    clearBurst()
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    if touchDevice and (pressure >= 2 or MobileHudNotices.current() == "imminent-hazard") then
         return
     end
 
@@ -119,6 +144,7 @@ local function worldBurst(position, reward, source)
     local supply = source == "DistrictCache"
     local cargo = source == "HarborCargo"
     local reduced = player:GetAttribute("ReduceMotion") == true
+    local compact = reduced or tier.Name == "Low" or (touchDevice and pressure >= 1)
     -- The server source already distinguishes pickups; match that source
     -- with recognizably different shapes and color, not extra geometry.
     local primary = signal and Color3.fromRGB(255, 178, 72)
@@ -146,6 +172,13 @@ local function worldBurst(position, reward, source)
     core.Color = primary
     core.Transparency = 0.04
     core.Parent = workspace
+    activeBurst = {core}
+    Debris:AddItem(core, 0.40)
+    if compact then
+        -- A brief stationary glint: no expanding ring, light or motes.
+        TweenService:Create(core, TweenInfo.new(0.20), {Transparency = 1}):Play()
+        return
+    end
 
     local ring = Instance.new("Part")
     ring.Name = "ShardPickupRingLocal"
@@ -165,15 +198,14 @@ local function worldBurst(position, reward, source)
     ring.Color = secondary
     ring.Transparency = 0.16
     ring.Parent = workspace
+    table.insert(activeBurst, ring)
 
     TweenService:Create(
         core,
         TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         {
-            Size = reduced and Vector3.new(2.4, 2.4, 2.4)
-                or ((signal or supply or cargo) and Vector3.new(5.2, 5.2, 5.2)
-                    or (golden and Vector3.new(5.6, 5.6, 5.6)
-                        or Vector3.new(4.2, 4.2, 4.2))),
+            Size = (signal or supply or cargo) and Vector3.new(5.2, 5.2, 5.2)
+                or (golden and Vector3.new(5.6, 5.6, 5.6) or Vector3.new(4.2, 4.2, 4.2)),
             Transparency = 1,
         }
     ):Play()
@@ -182,10 +214,8 @@ local function worldBurst(position, reward, source)
         ring,
         TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         {
-            Size = reduced and Vector3.new(0.10, 4.0, 4.0)
-                or ((signal or supply or cargo) and Vector3.new(0.10, 12.0, 12.0)
-                    or (golden and Vector3.new(0.10, 11.5, 11.5)
-                        or Vector3.new(0.10, 8.5, 8.5))),
+            Size = (signal or supply or cargo) and Vector3.new(0.10, 12.0, 12.0)
+                or (golden and Vector3.new(0.10, 11.5, 11.5) or Vector3.new(0.10, 8.5, 8.5)),
             Transparency = 1,
         }
     ):Play()
@@ -224,7 +254,6 @@ local function worldBurst(position, reward, source)
         TweenService:Create(light, TweenInfo.new(0.22), {Brightness = 0}):Play()
     end
 
-    Debris:AddItem(core, 0.40)
     Debris:AddItem(ring, 0.40)
 end
 
@@ -239,25 +268,32 @@ end
 
 local function clearPickupNotice()
     pendingReward = nil
-    token += 1
-    label.Visible = false
-    if touchDevice then MobileHudNotices.release("shard") end
+    hideToast(true)
+    clearBurst()
 end
 
-local function show(payload)
-    if not eligible(payload) then return end
-    local reward, total, goldenFlag, source = payload.reward, payload.total, payload.golden, payload.source
-    if touchDevice and not rewardFits then
+local function tweenToast(target, info, properties)
+    local tween = TweenService:Create(target, info, properties)
+    table.insert(toastTweens, tween)
+    tween:Play()
+end
+
+local function show(pending)
+    if pendingReward ~= pending then return end
+    local payload = pending.payload
+    if os.clock() > pending.deadline or not eligible(payload) or not rewardFits then
+        pendingReward = nil
         return
     end
     if touchDevice and not MobileHudNotices.claim("shard", 10) then
-        -- Retain only the latest pickup, not a backlog obscuring survival.
-        pendingReward = {deadline = os.clock() + 2.5, payload = payload}
-        return
+        return -- keep the same deadline; retrying never extends it
     end
     pendingReward = nil
     token += 1
     local current = token
+    cancelToastTweens()
+    toastHiding = false
+    local reward, total, goldenFlag, source = payload.reward, payload.total, payload.golden, payload.source
 
     local golden = goldenFlag == true or (tonumber(reward) or 1) >= 3
     local shardTotal = math.max(1, math.floor(tonumber(total) or 1))
@@ -278,66 +314,68 @@ local function show(payload)
             and Color3.fromRGB(61, 174, 155))
         or (golden and Color3.fromRGB(255, 165, 55) or UITheme.Colors.Violet)
     label.Visible = true
-    label.TextTransparency = 1
-    label.BackgroundTransparency = 1
-    scale.Scale = 0.78
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    label.TextTransparency = reduced and 0 or 1
+    label.BackgroundTransparency = reduced and 0.12 or 1
+    scale.Scale = reduced and 1 or 0.78
 
-    TweenService:Create(
-        label,
-        TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {TextTransparency = 0, BackgroundTransparency = 0.12}
-    ):Play()
-    TweenService:Create(
-        scale,
-        TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        {Scale = 1}
-    ):Play()
+    if not reduced then
+        tweenToast(label, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {TextTransparency = 0, BackgroundTransparency = 0.12})
+        tweenToast(scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Scale = 1})
+    end
 
     local holdSeconds = (source == "DistrictSignal"
         or source == "DistrictCache" or source == "HarborCargo")
         and 1.50 or ((not golden and shardTotal == 1) and 1.65 or 1.05)
     task.delay(holdSeconds, function()
-        if current ~= token then
+        if current ~= token then return end
+        if player:GetAttribute("ReduceMotion") == true then
+            hideToast(true)
             return
         end
-
-        TweenService:Create(
-            label,
-            TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {TextTransparency = 1, BackgroundTransparency = 1}
-        ):Play()
-        TweenService:Create(
-            scale,
-            TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {Scale = 0.9}
-        ):Play()
-
+        cancelToastTweens()
+        toastHiding = true
+        tweenToast(label, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {TextTransparency = 1, BackgroundTransparency = 1})
+        tweenToast(scale, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {Scale = 0.9})
         task.wait(0.23)
-        if current == token then
-            label.Visible = false
-            if touchDevice then
-                MobileHudNotices.release("shard")
-            end
-        end
+        if current == token then hideToast(true) end
     end)
 end
 
 if touchDevice then
-    MobileHudNotices.Changed:Connect(function(owner)
+    MobileHudNotices.Changed:Connect(function()
+        local owner = MobileHudNotices.current()
+        if owner == "imminent-hazard" then clearBurst() end
         if owner ~= nil and owner ~= "shard" and label.Visible then
-            token += 1
-            label.Visible = false
+            hideToast(false)
         elseif owner == nil and pendingReward then
-            local pending = pendingReward
-            pendingReward = nil
-            if os.clock() <= pending.deadline then
-                task.defer(function()
-                    if os.clock() <= pending.deadline then show(pending.payload) end
-                end)
-            end
+            -- Read the record again before showing it. A new pickup or
+            -- phase change can supersede this deferred release callback.
+            task.defer(show, pendingReward)
         end
     end)
 end
+
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") ~= true then return end
+    clearBurst()
+    if toastHiding then
+        hideToast(true)
+    elseif label.Visible then
+        cancelToastTweens()
+        label.TextTransparency, label.BackgroundTransparency, scale.Scale = 0, 0.12, 1
+    end
+end)
+
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if touchDevice and (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then
+        clearBurst()
+    end
+end)
 
 ReplicatedStorage.Remotes.RoundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     local nextRound = tonumber(state.roundNumber)
@@ -350,10 +388,15 @@ player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
     if player:GetAttribute("RoundEliminated") == true then clearPickupNotice() end
 end)
 
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
+    if player:GetAttribute("RoundParticipant") ~= true then clearPickupNotice() end
+end)
+
 event.OnClientEvent:Connect(function(payload)
     if not eligible(payload) then return end
     local reward = math.clamp(math.floor(tonumber(payload.reward) or 1), 1, 100)
-    show(payload)
+    pendingReward = {deadline = os.clock() + 2.5, payload = payload}
+    show(pendingReward)
     worldBurst(payload.position, reward, payload.source)
 end)
 

@@ -1,3 +1,7 @@
+## Collectes : le retour reste lisible pendant le chaos
+
+Une alerte urgente passe devant le message de collecte et coupe son effet lumineux. Si deux récompenses arrivent rapidement, la plus récente garde la priorité. Mouvement réduit garde un reflet fixe sans zoom. Sur mobile sous charge, l’effet se simplifie ou disparaît, sans modifier la récompense ni son affichage quand la place revient.
+
 ## Audio : appuis et atterrissages plus distincts
 
 Les pas et les réceptions n’ont plus le même traitement sonore, et le métal corrodé de Storm Harbor se distingue du bois des quais. Une alerte immédiate baisse brièvement les appuis, sans couvrir les autres sons d’action. Le volume et le mode muet restent appliqués après un chargement tardif ou un remplacement d’avatar. Aucun nouveau son à télécharger.
