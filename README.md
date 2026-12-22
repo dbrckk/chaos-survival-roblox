@@ -1,3 +1,7 @@
+## Traces de dangers : pas de marques suspendues dans le vide
+
+Les cratères, brûlures et traces de gel ne sont dessinés que sur une surface de l’arène réellement présente et praticable. Près d’un bord, la marque est réduite ou retirée. Si un support bouge, se ferme ou disparaît, ses traces se retirent. Le rendu des avertissements et les zones de dégâts ne changent pas.
+
 ## Dash : prise en charge de la manette
 
 La touche RB/R1 déclenche le dash sur manette, avec l’icône du bouton quand Roblox en fournit une. Le clavier conserve son raccourci et l’écran tactile son bouton. Le nom du dash, sa recharge et sa réserve restent visibles ensemble. Le menu Roblox et la saisie de texte bloquent les déclenchements involontaires. Les règles de déplacement ne changent pas.

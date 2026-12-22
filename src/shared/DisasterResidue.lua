@@ -89,4 +89,11 @@ function DisasterResidue.impactLifetime(tierName)
     return 5.5
 end
 
+-- Conservative radial margin inside a contacted deck's local rectangle.
+-- Keep visual strokes shy of the real ledge, never forming a fake floor.
+function DisasterResidue.edgeClearance(width, depth, x, z)
+    return math.max(0, math.min(width * 0.5 - math.abs(x),
+        depth * 0.5 - math.abs(z)) - 0.15)
+end
+
 return DisasterResidue
