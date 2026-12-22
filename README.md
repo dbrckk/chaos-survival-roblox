@@ -1,3 +1,7 @@
+## Bilan fiable et nouveau rang
+
+Le score, l’issue de la manche et les exploits restent visibles en mode entraînement si le profil est en lecture seule, sans afficher de gains non confirmés. Un changement de rang réellement attribué peut apparaître dans le bilan et le rappel du lobby. [Règles et vérifications](docs/BILAN_PROFIL_CHAOS_SURVIVAL_2026-12-22.md).
+
 ## Bots alliés : aider sans foncer dans un danger
 
 Les bots écartent un relais ou un générateur si leur trajet traverse un impact annoncé. Si l’alerte arrive pendant l’approche, ils libèrent la console. Pour une liaison, ils estiment leur temps de marche avant de partir et n’abandonnent pas leur route pour un bouclier qui expirera trop tôt ou protégera moins longtemps. Les charges, distances d’activation et règles de combat restent les mêmes.

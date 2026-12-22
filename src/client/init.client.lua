@@ -2331,13 +2331,15 @@ local function showRoundFeedback(feedback)
         table.insert(extras, CoreLocalization.text(localeId, "RESULT_EXTRA_PARKOUR", parkourXP))
     end
 
-    resultReward.Text = feedback.spectating == true
-        and CoreLocalization.text(localeId, "RESULT_SPECTATOR_REWARD")
-        or (feedback.rewardsUnavailable == true
-            and CoreLocalization.text(localeId, "RESULT_REWARDS_UNAVAILABLE")
-            or (feedback.pendingRewards == true
-                and CoreLocalization.text(localeId, "RESULT_REWARDS_PENDING")
-                or CoreLocalization.text(localeId, "COINS_XP", shownCoins, shownXP)))
+    local rewardStatus = ResultPresentation.rewardStatus(feedback)
+    if rewardStatus == "applied" then
+        resultReward.Text = CoreLocalization.text(localeId, "COINS_XP", shownCoins, shownXP)
+    else
+        local rewardKey = rewardStatus == "practice" and "RESULT_PRACTICE_REWARD"
+            or (rewardStatus == "unverified" and "RESULT_REWARDS_UNAVAILABLE"
+                or (rewardStatus == "pending" and "RESULT_REWARDS_PENDING" or "RESULT_SPECTATOR_REWARD"))
+        resultReward.Text = CoreLocalization.text(localeId, rewardKey)
+    end
     if animateArrival then
         resultNext.Text = CoreLocalization.text(localeId, "RESULT_LOBBY_SOON")
     end
@@ -2353,10 +2355,9 @@ local function showRoundFeedback(feedback)
     local replay = if prioritizeAdvice then nil else ResultPresentation.replayHighlight(feedback, localeId)
     resultMilestone.Visible = replay ~= nil
     resultMilestone.Text = replay and replay.Text or ""
-    resultMilestone.TextColor3 = replay and replay.Kind == "completed"
+    resultMilestone.TextColor3 = replay and (replay.Kind == "completed" or replay.Kind == "rank")
         and UITheme.Colors.Gold or UITheme.Colors.Green
-    if feedback.pendingRewards ~= true and feedback.rewardsUnavailable ~= true
-        and #extras > 0 and not touchDevice then
+    if rewardStatus == "applied" and #extras > 0 and not touchDevice then
         resultReward.Text ..= "   •   " .. table.concat(extras, "   •   ")
     end
 
@@ -2562,9 +2563,13 @@ local function showRoundFeedback(feedback)
         -- just because the Coins/XP receipt hasn't loaded.
         local _, eliminationTip = ResultPresentation.eliminationCopy(feedback, localeId)
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_NEXT_TRY", eliminationTip)
-    elseif feedback.rewardsUnavailable == true then
+    elseif rewardStatus == "practice" then
+        resultTip.Text = localizedMedals[1]
+            and CoreLocalization.text(localeId, "RESULT_MEDALS", localizedMedals[1])
+            or CoreLocalization.text(localeId, "RESULT_PRACTICE_TIP")
+    elseif rewardStatus == "unverified" then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_UNAVAILABLE_TIP")
-    elseif feedback.pendingRewards == true then
+    elseif rewardStatus == "pending" then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_TIP")
     elseif firstChaos then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_FIRST_CHAOS")

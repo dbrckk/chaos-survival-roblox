@@ -266,6 +266,33 @@ function ResultPresentation.withEliminationStamp(feedback, stamp)
     return copy
 end
 
+-- Distinguish a known read-only profile from a reward transaction
+-- whose outcome is uncertain. Only a settled writable result can claim a rank.
+function ResultPresentation.rewardStatus(feedback)
+    if type(feedback) ~= "table" or feedback.spectating == true then return "spectator" end
+    if feedback.rewardsUnavailable == true then return "unverified" end
+    if feedback.practiceRound == true then return "practice" end
+    if feedback.pendingRewards == true then return "pending" end
+    return "applied"
+end
+
+local RANK_FR = {SILVER = "ARGENT", GOLD = "OR", ELITE = "ÉLITE",
+    MYTHIC = "MYTHIQUE", LEGEND = "LÉGENDE"}
+
+local function rankName(rank, localeId)
+    return (french(localeId) and RANK_FR[rank]) or rank
+end
+
+function ResultPresentation.arenaRankPromotion(feedback)
+    if ResultPresentation.rewardStatus(feedback) ~= "applied"
+        or type(feedback.arenaMastery) ~= "table" then return nil end
+    local rank = feedback.arenaRankUp
+    if type(rank) == "string" and rank ~= "" and rank == feedback.arenaMastery.tier then
+        return rank
+    end
+    return nil
+end
+
 function ResultPresentation.lobbyReplayCue(feedback, localeId)
     if type(feedback) ~= "table" or feedback.spectating == true then
         return nil
@@ -275,6 +302,10 @@ function ResultPresentation.lobbyReplayCue(feedback, localeId)
         if feedback.soleSurvivor == true then
             return fr and "CHAMPION — DÉFENDS TA PLACE"
                 or "CHAMPION — DEFEND YOUR TITLE"
+        end
+        local rank = ResultPresentation.arenaRankPromotion(feedback)
+        if rank then
+            return (fr and "SURVÉCU — RANG " or "SURVIVED — RANK ") .. rankName(rank, localeId)
         end
         return fr and "SURVÉCU — REJOUE !" or "SURVIVED — PLAY AGAIN!"
     end
@@ -536,12 +567,7 @@ local function rewardCount(value)
 end
 
 function ResultPresentation.replayHighlight(feedback, localeId)
-    if type(feedback) ~= "table"
-        or feedback.spectating == true
-        or feedback.pendingRewards == true
-        or feedback.rewardsUnavailable == true then
-        return nil
-    end
+    if ResultPresentation.rewardStatus(feedback) ~= "applied" then return nil end
     local fr = french(localeId)
     local coins = rewardCount(feedback.challengeCoins)
     local xp = rewardCount(feedback.challengeXP)
@@ -552,6 +578,12 @@ function ResultPresentation.replayHighlight(feedback, localeId)
                     coins, fr and "PIÈCES" or "COINS", xp),
             Kind = "completed",
         }
+    end
+
+    local rank = ResultPresentation.arenaRankPromotion(feedback)
+    if rank then
+        return {Text = (fr and "NOUVEAU RANG D’ARÈNE : " or "NEW ARENA RANK: ") .. rankName(rank, localeId),
+            Kind = "rank"}
     end
 
     -- On a lost round, existing ResultTip still teaches how to avoid
@@ -565,7 +597,7 @@ function ResultPresentation.replayHighlight(feedback, localeId)
         if missing > 0 then
             return {
                 Text = (fr and "PROCHAIN RANG " or "NEXT RANK ")
-                    .. tostring(mastery.nextTier)
+                    .. rankName(mastery.nextTier, localeId)
                     .. string.format("  •  %d %s", missing,
                         fr and "POINTS RESTANTS" or "POINTS TO GO"),
                 Kind = "progress",

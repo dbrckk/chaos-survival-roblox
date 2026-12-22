@@ -2645,6 +2645,7 @@ while true do
     RoundSettlement.eachPlayer(contestants, function(p)
         if p.Parent == Players then
             local survived = survivedById[p.UserId] == true
+            local writableAtStart = PlayerData.canMutate(p)
             local survivalStreak, bestSessionStreak = SessionStreak.update(
                 p:GetAttribute("SessionSurvivalStreak"),
                 p:GetAttribute("BestSessionSurvivalStreak"),
@@ -2665,7 +2666,7 @@ while true do
                 end
             end
 
-            if survived then
+            if writableAtStart and survived then
                 PlayerData.add(p, "Coins", winCoins + streakBonusCoins + fusionBonusCoins)
                 PlayerData.add(p, "XP", winXP)
                 PlayerData.add(p, "Wins", 1)
@@ -2690,38 +2691,35 @@ while true do
                     PlayerData.add(p, "DoubleChaosSurvivals", 1)
                     progressQuest(p, "survive_double", 1)
                 end
-            else
+            elseif writableAtStart then
                 PlayerData.add(p, "Coins", Config.ParticipationCoins)
                 PlayerData.add(p, "XP", Config.ParticipationXP)
                 GameAnalytics.economySource(p, Config.ParticipationCoins, "RoundParticipation", selected.Id, roundSettings.Solo)
                 progressQuest(p, "coins_earned", Config.ParticipationCoins)
             end
 
-            local masteryGain = Mastery.roundGain(survived)
-            local arenaMasteryRaw, arenaMasteryPoints = Mastery.add(
-                p:GetAttribute("ArenaMastery"),
-                tostring(currentArenaVariant),
-                masteryGain
-            )
-            p:SetAttribute("ArenaMastery", arenaMasteryRaw)
-
-            local disasterMasteryRaw = p:GetAttribute("DisasterMastery")
-            local primaryDisasterMasteryPoints = 0
-            for _, disaster in ipairs(selectedSet) do
-                local nextRaw, points = Mastery.add(
-                    disasterMasteryRaw,
-                    tostring(disaster.Id),
-                    masteryGain
+            local masteryGain = 0
+            local arenaMasteryState, disasterMasteryState, arenaRankUp
+            if writableAtStart and PlayerData.canMutate(p) then
+                masteryGain = Mastery.roundGain(survived)
+                local arenaRaw, arenaPoints, priorArenaPoints = Mastery.add(
+                    p:GetAttribute("ArenaMastery"), tostring(currentArenaVariant), masteryGain
                 )
-                disasterMasteryRaw = nextRaw
-                if disaster.Id == selected.Id then
-                    primaryDisasterMasteryPoints = points
-                end
-            end
-            p:SetAttribute("DisasterMastery", disasterMasteryRaw)
+                p:SetAttribute("ArenaMastery", arenaRaw)
+                arenaMasteryState = Mastery.state(arenaPoints)
+                arenaRankUp = Mastery.state(priorArenaPoints).tier ~= arenaMasteryState.tier
+                    and arenaMasteryState.tier or nil
 
-            local arenaMasteryState = Mastery.state(arenaMasteryPoints)
-            local disasterMasteryState = Mastery.state(primaryDisasterMasteryPoints)
+                local disasterRaw = p:GetAttribute("DisasterMastery")
+                local primaryPoints = 0
+                for _, disaster in ipairs(selectedSet) do
+                    local nextRaw, points = Mastery.add(disasterRaw, tostring(disaster.Id), masteryGain)
+                    disasterRaw = nextRaw
+                    if disaster.Id == selected.Id then primaryPoints = points end
+                end
+                p:SetAttribute("DisasterMastery", disasterRaw)
+                disasterMasteryState = Mastery.state(primaryPoints)
+            end
 
             local roundShardCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundChaosShards")) or 0))
             local roundNearMissCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundNearMisses")) or 0))
@@ -2739,13 +2737,13 @@ while true do
             -- During a no-save session medals remain cosmetic, but the
             -- result must not claim earned persistent XP that the DataStore
             -- owner refused to commit.
-            local parkourXP = PlayerData.canMutate(p)
+            local parkourXP = writableAtStart and PlayerData.canMutate(p)
                 and ParkourFlow.bonusXP(roundParkourBest) or 0
             local oldParkourRecord = math.clamp(
                 math.floor(tonumber(p:GetAttribute("ParkourBestRecord")) or 0),
                 0, 7
             )
-            if roundParkourBest > oldParkourRecord then
+            if writableAtStart and roundParkourBest > oldParkourRecord then
                 -- One monotonic DataSchema v9 record across ALL five arenas.
                 -- PlayerData.add refuses mutation if DataStore ownership
                 -- is unavailable: never claim persistent success offline.
@@ -2767,7 +2765,7 @@ while true do
             -- A player who earns ACE then dies still earned that skill.
             -- PlayerData.progressQuestEvent requires DataStore session
             -- ownership and advances only quests subscribed to parkour_ace.
-            if roundParkourBest >= ParkourFlow.AceJumps then
+            if writableAtStart and roundParkourBest >= ParkourFlow.AceJumps then
                 progressQuest(p, "parkour_ace", 1)
             end
 
@@ -2804,7 +2802,7 @@ while true do
                 disasterMasteryName = selected.Name,
             })
 
-            if challengeCompleted then
+            if challengeCompleted and writableAtStart and PlayerData.canMutate(p) then
                 PlayerData.add(p, "Coins", challengeCoins)
                 PlayerData.add(p, "XP", challengeXP)
                 progressQuest(p, "coins_earned", challengeCoins)
@@ -2854,26 +2852,31 @@ while true do
                 )
             end
 
-            AchievementService.evaluate(p)
+            if writableAtStart then AchievementService.evaluate(p) end
+            local rewardStatus = RoundSettlement.rewardStatus(writableAtStart, PlayerData.canMutate(p))
+            local reportGains = rewardStatus == "applied"
 
             roundFeedbackEvent:FireClient(p, {
                 survived = survived,
                 soleSurvivor = survived
                     and resultSnapshot.soleSurvivorUserId == p.UserId,
                 roundNumber = roundNumber,
-                coins = survived and (winCoins + streakBonusCoins + fusionBonusCoins) or Config.ParticipationCoins,
-                xp = survived and winXP or Config.ParticipationXP,
+                practiceRound = rewardStatus == "practice",
+                rewardsUnavailable = rewardStatus == "unverified",
+                coins = reportGains and (survived and (winCoins + streakBonusCoins + fusionBonusCoins)
+                    or Config.ParticipationCoins) or 0,
+                xp = reportGains and (survived and winXP or Config.ParticipationXP) or 0,
                 streak = survivalStreak,
-                streakBonusCoins = survived and streakBonusCoins or 0,
-                fusionBonusCoins = fusionBonusCoins,
+                streakBonusCoins = reportGains and survived and streakBonusCoins or 0,
+                fusionBonusCoins = reportGains and fusionBonusCoins or 0,
                 fusionName = fusionName,
                 shardCount = roundShardCount,
-                shardCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundShardCoins")) or 0)),
+                shardCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundShardCoins")) or 0)) or 0,
                 districtCacheCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCaches")) or 0)),
-                districtCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCoins")) or 0)),
+                districtCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCoins")) or 0)) or 0,
                 districtSignalCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictSignals")) or 0)),
-                signalCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundSignalCoins")) or 0)),
-                flowCoins = roundFlowCoins,
+                signalCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundSignalCoins")) or 0)) or 0,
+                flowCoins = reportGains and roundFlowCoins or 0,
                 nearMissCount = roundNearMissCount,
                 mechanicUses = roundMechanicUses,
                 challengeId = roundChallenge.Id,
@@ -2881,8 +2884,8 @@ while true do
                 challengeProgress = challengeProgress,
                 challengeTarget = roundChallenge.Target,
                 challengeCompleted = challengeCompleted,
-                challengeCoins = challengeCoins,
-                challengeXP = challengeXP,
+                challengeCoins = reportGains and challengeCoins or 0,
+                challengeXP = reportGains and challengeXP or 0,
                 medals = medals,
                 -- Visible, truthful cooperation receipt; these counts do
                 -- not add Coins or XP beyond the existing payouts.
@@ -2895,7 +2898,7 @@ while true do
                 botDashReceived = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBotDashReceived")) or 0)),
                 parkourBest = roundParkourBest,
-                parkourXP = parkourXP,
+                parkourXP = reportGains and parkourXP or 0,
                 momentumBest = roundMomentumBest,
                 bestSessionStreak = bestSessionStreak,
                 crewRounds = math.max(
@@ -2922,11 +2925,12 @@ while true do
                     survived,
                     eliminationCauses[p.UserId]
                 ),
-                arenaMastery = arenaMasteryState,
+                arenaMastery = reportGains and arenaMasteryState or nil,
                 arenaMasteryName = roundSettings.ArenaName,
-                disasterMastery = disasterMasteryState,
+                arenaRankUp = reportGains and arenaRankUp or nil,
+                disasterMastery = reportGains and disasterMasteryState or nil,
                 disasterMasteryName = selected.Name,
-                masteryGain = masteryGain,
+                masteryGain = reportGains and masteryGain or 0,
             })
         end
     end, function(p, err)
