@@ -24,6 +24,37 @@ function NearMissVisualRules.isForRound(payload, phase, roundNumber, participant
             or payload.kind == "JumpShock")
 end
 
+-- Each presentation channel owns its own cursor. A replay, a delayed
+-- success or an older total must not make a new card/sound/vibration.
+function NearMissVisualRules.receiptObserver()
+    local latestRound, latestTotal = 0, 0
+    return function(payload, phase, roundNumber, participant, eliminated, now)
+        if not NearMissVisualRules.isForRound(payload, phase, roundNumber, participant, eliminated)
+            or not finite(now) or not finite(payload.occurredAt)
+            or not finite(payload.total) or payload.total < 1
+            or payload.total ~= math.floor(payload.total) then return false end
+        local age = now - payload.occurredAt
+        if age < -0.25 or age > 1.25 or roundNumber < latestRound
+            or (roundNumber == latestRound and payload.total <= latestTotal) then return false end
+        latestRound, latestTotal = roundNumber, payload.total
+        return true
+    end
+end
+
+function NearMissVisualRules.nextChain(previousAt, previousCount, now)
+    if finite(previousAt) and finite(previousCount) and previousCount >= 1
+        and now >= previousAt and now - previousAt <= 5 then
+        return previousCount + 1
+    end
+    return 1
+end
+
+function NearMissVisualRules.pulseDiameter(preferred, width, depth, x, z)
+    local room = math.min(width * 0.5 - math.abs(x), depth * 0.5 - math.abs(z))
+    local fit = math.min(preferred, (room - 0.22) * 2)
+    return fit >= 1.8 and fit or nil
+end
+
 function NearMissVisualRules.clearance(payload)
     if type(payload) ~= "table" then return nil end
     local distance, radius = payload.distance, payload.radius

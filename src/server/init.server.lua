@@ -1132,6 +1132,8 @@ end
 local function runDisasterSet(selected, contestants, roundSettings)
     local roundStartedAt = os.clock()
     local hazardRoundNumber = roundNumber
+    local nearMissChains = {}
+    local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
     local fusionName = #selected > 1 and ChaosFusion.name(selected[1].Id, selected[2].Id) or nil
     local roundActive = true
     local overdriveActive = false
@@ -1534,12 +1536,20 @@ local function runDisasterSet(selected, contestants, roundSettings)
             player:SetAttribute("RoundNearMisses", total)
             bumpMomentum(player)
 
+            local occurredAt = workspace:GetServerTimeNow()
+            local chain = nearMissChains[player.UserId]
+            local consecutive = NearMissVisualRules.nextChain(
+                chain and chain.at, chain and chain.count, occurredAt)
+            nearMissChains[player.UserId] = {at = occurredAt, count = consecutive}
+
             hazardNearMissEvent:FireClient(player, {
                 roundNumber = hazardRoundNumber,
                 kind = kind,
                 distance = distance,
                 radius = radius,
                 total = total,
+                occurredAt = occurredAt,
+                consecutive = consecutive,
             })
         end,
         OnArenaMechanicUsed = function(player, variantId, mechanicName, usedOverdrive)

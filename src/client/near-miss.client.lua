@@ -10,6 +10,8 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local LandingSurfaceResolver = require(script.Parent.LandingSurfaceResolver)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -177,8 +179,7 @@ detail.TextColor3 = UITheme.Colors.Muted
 detail.TextScaled = true
 detail.Parent = card
 
-local combo = 0
-local lastNearMissAt = 0
+local acceptReceipt = NearMissVisualRules.receiptObserver()
 local activeCardTweens = {}
 
 local function cancelCardTweens()
@@ -224,24 +225,46 @@ local function quality()
         player:GetAttribute("VfxQualityTier"), touchDevice)
 end
 
-local function pulseWorld(color, severity)
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
+local groundQuery = RaycastParams.new()
+groundQuery.FilterType = Enum.RaycastFilterType.Include
+groundQuery.RespectCanCollide = true
+
+local function pulseWorld(color, severity, character, humanoid)
+    local root = character:FindFirstChild("HumanoidRootPart")
     if not root or not root:IsA("BasePart") or root.Parent ~= character
-        or not mobileWorldPulseAllowed() then
+        or humanoid.FloorMaterial == Enum.Material.Air
+        or quality().Name == "Low" or not mobileWorldPulseAllowed() then
         return
     end
 
-    local profile = quality()
-    if profile.Name == "Low" then return end
-    local strength = math.clamp(tonumber(severity) or 0.5, 0.2, 1)
+    local map = workspace:FindFirstChild("GeneratedMap")
+    local arena = map and map:FindFirstChild("Arena")
+    if not arena then return end
+    groundQuery.FilterDescendantsInstances = {arena}
+    local reach = math.clamp(humanoid.HipHeight + root.Size.Y * 0.5 + 0.9, 3.6, 7)
+    local contact = workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), groundQuery)
+    local floor = contact and contact.Instance
+    if not floor or not floor:IsA("Part") or floor.Shape ~= Enum.PartType.Block
+        or contact.Normal.Y < 0.99 or floor.CFrame.UpVector.Y < 0.99
+        or not ((floor.Parent == arena and floor.Name == "Base")
+            or floor.Parent == arena:FindFirstChild("Platforms")) then return end
+    local _, _, skinOffset = LandingSurfaceResolver.resolve(
+        arena, floor, contact.Position, contact.Normal, contact.Material)
+    if not skinOffset then return end
 
+    local relative = floor.CFrame:PointToObjectSpace(contact.Position)
+    local strength = math.clamp(tonumber(severity) or 0.5, 0.2, 1)
+    local diameter = NearMissVisualRules.pulseDiameter(
+        3.8 + 2.8 * strength, floor.Size.X, floor.Size.Z, relative.X, relative.Z)
+    if not diameter then return end
+    local initial = math.min(2.6, diameter * 0.72)
     local ring = Instance.new("Part")
     ring.Name = "NearMissWorldPulse"
     ring.Shape = Enum.PartType.Cylinder
-    ring.Size = Vector3.new(0.05, 2.6, 2.6)
-    ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.65, 0))
-        * CFrame.Angles(0, 0, math.rad(90))
+    ring.Size = Vector3.new(0.05, initial, initial)
+    ring.CFrame = CFrame.fromMatrix(
+        contact.Position + contact.Normal * (skinOffset + 0.025),
+        contact.Normal, floor.CFrame.LookVector)
     ring.Anchored = true
     ring.CanCollide = false
     ring.CanTouch = false
@@ -261,11 +284,7 @@ local function pulseWorld(color, severity)
             Enum.EasingDirection.Out
         ),
         {
-            Size = Vector3.new(
-                0.05,
-                3.8 + 2.8 * strength,
-                3.8 + 2.8 * strength
-            ),
+            Size = Vector3.new(0.05, diameter, diameter),
             Transparency = 1,
         }
     ):Play()
@@ -293,23 +312,18 @@ local function readableKind(kind)
 end
 
 local function show(payload)
-    if not NearMissVisualRules.isForRound(payload, currentPhase, lastRoundNumber,
-        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
-        return
-    end
+    if not acceptReceipt(payload, currentPhase, lastRoundNumber,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated"),
+        workspace:GetServerTimeNow()) then return end
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if humanoid and humanoid.Health <= 0 then return end
+    if not humanoid or humanoid.Health <= 0 then return end
     local visual = NearMissVisualRules.profile(
         player:GetAttribute("ReduceMotion") == true
     )
-    local now = os.clock()
-    if now - lastNearMissAt <= 5 then
-        combo += 1
-    else
-        combo = 1
-    end
-    lastNearMissAt = now
+    local consecutive = payload.consecutive
+    local combo = type(consecutive) == "number" and consecutive >= 2
+        and consecutive <= payload.total and consecutive % 1 == 0 and consecutive or 1
 
     if touchDevice and (not nearMissFits
         or not MobileHudNotices.claim("near-miss", 30)) then
@@ -350,7 +364,7 @@ local function show(payload)
     -- Reduced motion retains the readable near-miss result, but removes
     -- the expanding ground shock, edge flash and spring-scale card reveal.
     if visual.WorldPulse then
-        pulseWorld(accent, strength)
+        pulseWorld(accent, strength, character, humanoid)
     end
 
     card.Visible = true
@@ -410,7 +424,7 @@ local function show(payload)
     end)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then
         return
     end
@@ -433,11 +447,9 @@ stateEvent.OnClientEvent:Connect(function(state)
     phaseKnown = true
     currentPhase = nextPhase
     if changed then
-        combo = 0
-        lastNearMissAt = 0
         clearPresentation()
     end
-end)
+end))
 
 player.CharacterRemoving:Connect(clearPresentation)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()

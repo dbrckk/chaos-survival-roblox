@@ -167,11 +167,14 @@ impactEvent.OnClientEvent:Connect(function(payload)
     pulse(0.18 + proximity * 0.62, 0.06 + proximity * 0.08, proximity > 0.52)
 end)
 
+local acceptNearMiss = NearMissVisualRules.receiptObserver()
 nearMissEvent.OnClientEvent:Connect(function(payload)
-    if not NearMissVisualRules.isForRound(payload, impactPhase, impactRound,
-        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
-        return
-    end
+    if not acceptNearMiss(payload, impactPhase, impactRound,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated"),
+        workspace:GetServerTimeNow()) then return end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then return end
     local strength = NearMissVisualRules.feedbackStrength(payload)
     pulse(0.16 + 0.18 * strength, payload.kind == "JumpShock" and 0.055 or 0.040, false)
 end)
@@ -195,7 +198,7 @@ feedbackEvent.OnClientEvent:Connect(function(feedback)
     end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local number = tonumber(state.roundNumber)
     if number and impactRound and number < impactRound then return end
@@ -210,7 +213,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         pulse(0.30, 0.08, false)
     end
     lastFinalRush = finalRush
-end)
+end))
 
 
 player:GetAttributeChangedSignal("HapticsDisabled"):Connect(function()

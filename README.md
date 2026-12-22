@@ -1,3 +1,7 @@
+## Esquives de justesse : un retour fiable qui ne flotte plus
+
+La série d’esquives suit le moment des réussites côté serveur, pas celui où les notifications arrivent. Une confirmation trop tardive ou répétée ne rejoue ni carte, ni son, ni vibration. L’anneau vert ne s’affiche que sur un vrai sol sous l’avatar ; près du bord, il rétrécit ou disparaît plutôt que de flotter dans le vide. Le score, l’élan et les dégâts ne changent pas.
+
 ## Gel : voir quoi faire et combien de temps le saut reste bloqué
 
 Avant l’impulsion, le bandeau indique de rester au sol ou d’atterrir si le joueur est en l’air. Une fois gelé, il affiche le temps restant d’après l’horloge serveur. Si l’estimation expire avant la fin confirmée, « Saut bloqué » reste affiché sans chiffre. La teinte locale s’éteint hors gel et ne s’active pas en mouvement réduit. Le ralentissement, la durée et les règles de saut ne changent pas.

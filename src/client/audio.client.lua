@@ -1066,11 +1066,14 @@ chaosShardCollectedEvent.OnClientEvent:Connect(function(payload)
     end
 end)
 
+local acceptNearMiss = NearMissVisualRules.receiptObserver()
 hazardNearMissEvent.OnClientEvent:Connect(function(payload)
-    if not NearMissVisualRules.isForRound(payload, lastPhase, lastRoundCueNumber,
-        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated")) then
-        return
-    end
+    if not acceptNearMiss(payload, lastPhase, lastRoundCueNumber,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated"),
+        workspace:GetServerTimeNow()) then return end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then return end
     local strength = NearMissVisualRules.feedbackStrength(payload)
     if payload.kind == "JumpShock" then
         playRaw("Reward", 0, 0.38, 0.17)
