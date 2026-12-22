@@ -6,6 +6,10 @@ local MovementSafety = if script then
     require(script.Parent.MovementSafety)
     else require("./MovementSafety")
 
+local SkyrailPresentationRules = if script
+    then require(game:GetService("ReplicatedStorage").Shared.SkyrailPresentationRules)
+    else require("../shared/SkyrailPresentationRules")
+
 local SkyrailSlipstream = {}
 SkyrailSlipstream.Cooldown = 4.5
 SkyrailSlipstream.MinRunSpeed = 9
@@ -160,8 +164,8 @@ function SkyrailSlipstream.tryTrigger(ctx, sensor, bridge, hit, ready, now)
     if not direction then return false end
     local relative = bridge.CFrame:PointToObjectSpace(root.Position)
     local span = math.max(bridge.Size.X, bridge.Size.Z)
-    local along = bridge.Size.X > bridge.Size.Z
-        and relative.X or relative.Z
+    local along = SkyrailPresentationRules.longitudinal(
+        relative.X, relative.Z, bridge.Size.X > bridge.Size.Z)
     local axis = bridge.Size.X > bridge.Size.Z
         and bridge.CFrame.RightVector or bridge.CFrame.LookVector
     local travelSign = direction:Dot(axis) >= 0 and 1 or -1
@@ -217,6 +221,7 @@ function SkyrailSlipstream.tryTrigger(ctx, sensor, bridge, hit, ready, now)
     sensor:SetAttribute("SkyrailRunDirection", travelSign)
     sensor:SetAttribute("SkyrailUsedAt", usedAt)
     bridge:SetAttribute("SkyrailUsedAt", usedAt)
+    bridge:SetAttribute("SkyrailVisualReceipt", SkyrailPresentationRules.stamp(usedAt, tier, travelSign, along))
     if player then
         player:SetAttribute("RoundSkyrailFlowCombo", tier)
         player:SetAttribute("RoundSkyrailFlowBest", math.max(

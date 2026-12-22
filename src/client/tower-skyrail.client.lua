@@ -5,10 +5,16 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalizationService = game:GetService("LocalizationService")
 local Debris = game:GetService("Debris")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
+local SkyrailPresentationRules = require(ReplicatedStorage.Shared.SkyrailPresentationRules)
+local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local player = Players.LocalPlayer
+local locale = LocalizationService.RobloxLocaleId
+local touch = UserInputService.TouchEnabled
 
 local art = Instance.new("Folder")
 art.Name = "TowerSkyrailLocal"
@@ -174,32 +180,33 @@ end
 
 -- One-shot courier flare. It uses existing bridge transforms, with
 -- a bounded local part count and no per-frame server replication.
-local function surgeBurst(bridge, tier, reduced)
+local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
     if reduced or tier == "Low" or not bridge or not bridge.Parent
         or not bridge.CanCollide
         or bridge:GetAttribute("CollapsePhase") ~= nil then
         return
     end
     local camera = workspace.CurrentCamera
-    if camera and (camera.CFrame.Position - bridge.Position).Magnitude > 120 then
+    if not camera or (camera.CFrame.Position - bridge.Position).Magnitude > (touch and 76 or 110) then
         return
     end
     local alongX = bridge.Size.X > bridge.Size.Z
     local axis = alongX and bridge.CFrame.RightVector or bridge.CFrame.LookVector
-    local travelSign = bridge:GetAttribute("SkyrailRunDirection") == -1 and -1 or 1
     local direction = axis * travelSign
-    local rank = math.clamp(tonumber(bridge:GetAttribute("SkyrailFlowTier")) or 1, 1, 3)
-    local pieces = tier == "High" and (rank == 3 and 10 or 8)
-        or (rank == 3 and 6 or 4)
+    local span = math.max(bridge.Size.X, bridge.Size.Z)
+    local cross = math.min(bridge.Size.X, bridge.Size.Z)
+    if cross < 1.8 then return end
+    local travel = SkyrailPresentationRules.bounds(span, burstOffset, travelSign)
+    if not travel then return end
+    local pieces = touch and (rank == 3 and 5 or 4)
+        or (tier == "High" and (rank == 3 and 10 or 8) or (rank == 3 and 6 or 4))
     local top = bridge.Size.Y * 0.5 + 0.13
     for index = 1, pieces do
-        local side = (index % 2 == 0) and 1 or -1
-        local offset = (index - (pieces + 1) * 0.5) / pieces
-        local start = bridge.CFrame * CFrame.new(
-            alongX and offset * 3 or side * 1.4,
-            top,
-            alongX and side * 1.4 or offset * 3
-        )
+        local side = index % 2 == 0 and 1 or -1
+        local stagger = (index - 1) / pieces * math.min(1.3, travel * 0.28)
+        local long = burstOffset + travelSign * stagger
+        local lateral = side * math.min(cross * 0.32, 1.4)
+        local start = bridge.CFrame * routeTransform(alongX, alongX and long or -long, top, lateral)
         local p = Instance.new("Part")
         p.Name = "SkyrailImpulseFacet"
         p.Size = Vector3.new(0.19, 0.09, 0.65)
@@ -214,7 +221,7 @@ local function surgeBurst(bridge, tier, reduced)
         p.CanQuery = false
         p.CastShadow = false
         p.Parent = art
-        local finish = start.Position + direction * 5.4
+        local finish = start.Position + direction * (travel - stagger)
         TweenService:Create(p,
             TweenInfo.new(0.40, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
             {CFrame = CFrame.lookAt(finish, finish + direction),
@@ -243,7 +250,8 @@ local function surgeBurst(bridge, tier, reduced)
         label.Font = Enum.Font.GothamBlack
         label.TextScaled = true
         label.TextColor3 = rank == 3 and colors.Gold or colors.Cyan
-        label.Text = rank == 3 and "SKYRAIL ACE ×3" or "SKYRAIL CHAIN ×2"
+        label.Text = CoreLocalization.text(locale,
+            rank == 3 and "SKYRAIL_WORLD_ACE" or "SKYRAIL_WORLD_CHAIN")
         label.Parent = display
         local rounded = Instance.new("UICorner")
         rounded.CornerRadius = UDim.new(0, 7)
@@ -279,12 +287,17 @@ local function rebuild(platforms, tier, reduced, ordered)
             if draw then draw(os.clock()) end
         end))
         table.insert(signalConnections, bridge:GetAttributeChangedSignal(
-            "SkyrailUsedAt"
+            "SkyrailVisualReceipt"
         ):Connect(function()
-            if bridge.Parent == currentPlatforms and bridge.CanCollide
-                and bridge:GetAttribute("CollapsePhase") == nil then
+            local shutter = bridge:GetAttribute("BridgeShutterPhase")
+            if bridge.Parent ~= currentPlatforms or not bridge:IsDescendantOf(workspace)
+                or not bridge.CanCollide or bridge:GetAttribute("CollapsePhase") ~= nil
+                or (shutter ~= nil and shutter ~= "Idle") then return end
+            local rank, direction, offset = SkyrailPresentationRules.read(
+                bridge:GetAttribute("SkyrailVisualReceipt"), workspace:GetServerTimeNow())
+            if rank then
                 activeSurges[bridge] = os.clock() + 0.8
-                surgeBurst(bridge, tier, reduced)
+                surgeBurst(bridge, tier, reduced, rank, direction, offset)
             end
         end))
     end
@@ -372,7 +385,7 @@ end
 task.spawn(function()
     while art.Parent do
         local platforms = findPlatforms()
-        local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
+        local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
         local reduced = player:GetAttribute("ReduceMotion") == true
         local ordered = readBridges(platforms)
         local changed = platforms ~= currentPlatforms or tier ~= currentTier

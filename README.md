@@ -1,3 +1,7 @@
+## Tower Run : propulsion et effet alignés sur la vraie passerelle
+
+Sur les passerelles orientées nord–sud, le boost utilise désormais la longueur restante dans le vrai sens de course. L’effet part du point d’activation confirmé et s’arrête avant le bord. Il ne se rejoue pas en retard et ne s’affiche pas sur un tablier condamné. Les plafonds de vitesse et les conditions du combo ne changent pas.
+
 ## Crossroads : savoir quand une arche Flux est utilisable
 
 Les arches affichent le temps d’ouverture ou d’attente d’après l’horloge serveur. Elles tiennent compte de la recharge personnelle après un boost. L’indication « Suite » ne s’affiche que pour la bonne paire et si le temps de marche estimé laisse une marge. Les effets de réussite proches ne se rejouent pas après un retard de chargement. Les fenêtres, la poussée et le score n’ont pas changé.
