@@ -154,6 +154,12 @@ function CameraOcclusionRules.chooseStructuralBlockers(candidates, maximum)
     return picked
 end
 
+-- A closing route has to read as real geometry, even when it happens
+-- to overlap the camera ray. Unknown transient phases are conservative.
+function CameraOcclusionRules.protectRoute(collapsePhase, shutterPhase)
+    return collapsePhase ~= nil or (shutterPhase ~= nil and shutterPhase ~= "Idle")
+end
+
 function CameraOcclusionRules.localModifier()
     -- Other survivors remain visible and recognizable even when their
     -- character briefly blocks most of the third-person camera.

@@ -519,8 +519,8 @@ describe("Result presentation", function()
             eliminationCause = "JumpShock",
         }, "fr-fr")
         expect(enTitle).toBe("KNOCKED OFF BY SHOCKWAVE")
-        expect(string.find(enTip, "jump", 1, true) ~= nil).toBe(true)
-        expect(string.find(frTip, "Saute", 1, true) ~= nil).toBe(true)
+        expect(string.find(enTip, "JUMP!", 1, true) ~= nil).toBe(true)
+        expect(string.find(frTip, "SAUTE !", 1, true) ~= nil).toBe(true)
         expect(frTitle).toBe("ÉJECTÉ PAR L'ONDE DE CHOC")
     end)
 
@@ -530,7 +530,7 @@ describe("Result presentation", function()
             eliminationCause = "Meteor",
         })
         expect(meteorTitle).toBe("HIT BY METEOR")
-        expect(string.find(meteorTip, "orange warning circle", 1, true) ~= nil).toBe(true)
+        expect(string.find(meteorTip, "diamond-marked boundary", 1, true) ~= nil).toBe(true)
         expect(ResultPresentation.title({
             survived = false,
             eliminationCause = "Meteor",

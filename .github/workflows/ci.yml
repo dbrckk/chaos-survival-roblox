@@ -1857,9 +1857,10 @@ jobs:
               )
 
           allowed_literal = {
+              # The aftermath no longer owns a blur; any reintroduction
+              # (including by this script) fails the existing exact check.
               "src/client/disaster-aftermath.client.lua": {
                   "ColorCorrectionEffect",
-                  "BlurEffect",
               },
               "src/client/freeze-status.client.lua": {
                   "ColorCorrectionEffect",

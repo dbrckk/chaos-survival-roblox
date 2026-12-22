@@ -31,7 +31,7 @@ function SkybridgeShutters.canComplete(ctx, now)
         + SkybridgeShutters.RaisedSeconds + 2 <= deadline
 end
 
-function SkybridgeShutters.gateFor(bridge, folder)
+function SkybridgeShutters.gateFor(bridge, folder, roundNumber)
     if typeof(bridge) ~= "Instance" or not bridge:IsA("BasePart")
         or bridge:GetAttribute("ChaosSkybridge") ~= true
         or not bridge.CanCollide or not folder then
@@ -63,21 +63,22 @@ function SkybridgeShutters.gateFor(bridge, folder)
     gate:SetAttribute("BridgeShutter", true)
     gate:SetAttribute("BridgeName", bridge.Name)
     gate:SetAttribute("ShutterPhase", "Idle")
+    gate:SetAttribute("ShutterRound", roundNumber)
     gate.Parent = folder
     -- Client-only locale/accessibility notice follows this real object.
     -- Tags replicate with streamed-in gates; no descendant polling.
     CollectionService:AddTag(gate, "TowerSkybridgeShutter")
 
-    -- A flush, non-colliding warning strip is readable BEFORE the shutter
-    -- emerges from beneath the deck. This avoids an invisible late blocker
-    -- and preserves the genuine jumpable bridge collision.
+    -- Paint above the actual walking skin, not the physical collider:
+    -- MapBuilder's opaque PlatformPanel ends at physicalTop + 0.105.
+    -- The thin stripe has no touch/query/collision and never moves the gate.
     local stripe = Instance.new("Part")
     stripe.Name = "BridgeShutterWarning" .. bridge.Name
     stripe.Size = alongX
-        and Vector3.new(1.1, 0.08, width)
-        or Vector3.new(width, 0.08, 1.1)
+        and Vector3.new(1.1, 0.05, width)
+        or Vector3.new(width, 0.05, 1.1)
     stripe.CFrame = bridge.CFrame * CFrame.new(
-        0, bridge.Size.Y * 0.5 + 0.055, 0
+        0, bridge.Size.Y * 0.5 + 0.145, 0
     )
     stripe.Anchored = true
     stripe.CanCollide = false
@@ -107,6 +108,17 @@ function SkybridgeShutters.setPhase(state, phase, timestamp)
     -- never get struck by a gate which still appears to be inactive.
     gate.CanCollide = false
     gate.CanQuery = false
+    if phase == "Warning" or phase == "Raised" then
+        local startedAt = timestamp or workspace:GetServerTimeNow()
+        local duration = phase == "Warning" and SkybridgeShutters.WarningSeconds
+            or SkybridgeShutters.RaisedSeconds
+        -- One atomic receipt, keyed to this phase, prevents a start
+        -- from one replicated phase pairing with an end from another.
+        gate:SetAttribute("ShutterClock", string.format(
+            "%s:%.6f:%.6f", phase, startedAt, startedAt + duration))
+    else
+        gate:SetAttribute("ShutterClock", nil)
+    end
     if phase == "Warning" then
         gate.CFrame = state.lowered
         gate.Color = Color3.fromRGB(233, 180, 72)
@@ -203,8 +215,9 @@ function SkybridgeShutters.start(ctx, arena)
     folder.Name = "SkybridgeShutters"
     folder.Parent = mechanics
     local states = {}
+    local round = math.max(1, math.floor(tonumber(ctx.RoundNumber) or 1))
     for _, bridge in ipairs(bridges) do
-        local state = SkybridgeShutters.gateFor(bridge, folder)
+        local state = SkybridgeShutters.gateFor(bridge, folder, round)
         if not state then
             folder:Destroy()
             return false
@@ -229,7 +242,6 @@ function SkybridgeShutters.start(ctx, arena)
     task.spawn(function()
         task.wait(5.4)
         local cycle = 0
-        local round = math.max(1, math.floor(tonumber(ctx.RoundNumber) or 1))
         while active and ctx.Active()
             and arena.Parent and platforms.Parent and folder.Parent do
             if not SkybridgeShutters.canComplete(ctx, os.clock()) then break end

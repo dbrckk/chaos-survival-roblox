@@ -37,4 +37,48 @@ function RoundJourneyRules.replayStarted(lastFinishedRound, nextState)
         and nextId == finished + 1
 end
 
+-- Local presentation only: a spectator or a client joining mid-round
+-- must not mistake a global state update for its own starting signal.
+function RoundJourneyRules.countdownCue(model, state, admitted)
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return "ignore" end
+    local number = tonumber(state.roundNumber)
+    if not number or number < 1 or number >= math.huge
+        or number ~= math.floor(number) then number = nil end
+    local phase = state.phase
+    if number and model.round and number < model.round then return "ignore" end
+    if number and number ~= model.round then
+        model.round, model.ballot = number, nil
+        model.ready, model.started, model.closed = false, false, false
+    end
+    -- Cancelled READY does not spend the server's round number. A new
+    -- ballot may legitimately launch the same number on its next attempt.
+    local ballot = tonumber(state.ballotSerial)
+    if phase == "ready" and ballot and ballot >= 1 and ballot < math.huge
+        and ballot == math.floor(ballot) then
+        if model.ballot and ballot < model.ballot then return "ignore" end
+        if model.ballot and ballot > model.ballot and not model.started then
+            model.ready, model.closed = false, false
+        end
+        model.ballot = ballot
+    end
+
+    if phase == "ready" then
+        if not number or model.closed or model.started then return "ignore" end
+        model.ready = admitted == true
+        return model.ready and "ready" or "hide"
+    elseif phase == "round" then
+        if not number or model.closed then return "ignore" end
+        if admitted ~= true then
+            model.started = true
+            return "hide"
+        end
+        if model.started then return "hold" end
+        model.started = true
+        return model.ready and "go" or "hide"
+    end
+    if model.round then model.closed = true end
+    model.ready = false
+    return "hide"
+end
+
 return RoundJourneyRules

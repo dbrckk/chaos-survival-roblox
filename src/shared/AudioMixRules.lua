@@ -28,4 +28,13 @@ function AudioMixRules.gains(muted, musicVolume, effectsVolume)
         AudioMixRules.percent(effectsVolume) / 100
 end
 
+-- A short personal warning clears space in the mix, without raising the
+-- warning bus, suppressing impacts, or changing the user's volume prefs.
+function AudioMixRules.hazardFocus(phase, personalCue, effectsGain)
+    if phase == "round" and personalCue == true and effectsGain > 0 then
+        return 0.62, 0.54, 0.70
+    end
+    return 1, 1, 1
+end
+
 return AudioMixRules

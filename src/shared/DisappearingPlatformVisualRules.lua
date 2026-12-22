@@ -40,4 +40,42 @@ function Rules.layout(width, depth, remaining, fixed, thickness)
         2 * math.sqrt(markX * markX + markZ * markZ), math.atan2(markZ, markX)
 end
 
+function Rules.bridgeStripeOffset(length, skybridge)
+    -- Approach stripes sit near the two ends of a real skybridge. On
+    -- generic narrow decks, retain the original compact warning.
+    if skybridge then
+        return math.max(0, length - math.clamp(length * 0.30, 2, 5))
+    end
+    return length * 0.31
+end
+
+-- Use distance to the true oriented deck, not its center: a survivor
+-- at the end of a long bridge still needs the nearby warning.
+function Rules.surfaceDistanceSquared(x, y, z, width, height, depth)
+    local dx = math.max(0, math.abs(x) - width * 0.5)
+    local dz = math.max(0, math.abs(z) - depth * 0.5)
+    local dy = y - height * 0.5
+    return dx * dx + dy * dy + dz * dz
+end
+
+function Rules.drawDistance(tier, alreadyDrawn)
+    local base = tier == "Low" and 66 or (tier == "Medium" and 88 or 112)
+    return base + (alreadyDrawn and 9 or 0)
+end
+
+function Rules.audibleWindow(now, started, deadline, distanceSquared, bridge)
+    local reach = bridge and 24 or 16
+    return finite(now) and finite(started) and finite(deadline)
+        and now >= started - 0.15 and deadline > started and deadline - now >= 0.16
+        and distanceSquared <= reach * reach
+end
+
+-- Prefer the warning nearest the player's feet; then the one that
+-- disappears first. Ordinal only breaks an otherwise equivalent tie.
+function Rules.prefersAudible(distance, deadline, ordinal, current)
+    return not current or distance < current.distance
+        or (distance == current.distance and (deadline < current.finish
+            or (deadline == current.finish and ordinal < current.ordinal)))
+end
+
 return Rules

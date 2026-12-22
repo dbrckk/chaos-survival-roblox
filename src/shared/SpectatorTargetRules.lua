@@ -9,9 +9,22 @@ end
 -- A late entrant is not on the committed round roster. They can learn
 -- movement on the lobby practice pads, then return to spectating, without
 -- granting participation, rewards or access to the active arena. Eliminated
--- contestants must not get a second in-round attempt through this UI.
+-- contestants have a separate, verified spectator-to-lobby camera action.
 function SpectatorTargetRules.canPractice(roundActive, participant, eliminated)
     return roundActive == true and participant == false and eliminated == false
+end
+
+-- Eliminated players keep their roster and result. This is only an
+-- optional camera handoff once their new, live rig is inside the lobby.
+function SpectatorTargetRules.canWatchFromLobby(roundActive, participant, eliminated,
+    matchingElimination, insideLobby)
+    return roundActive == true and participant == true and eliminated == true
+        and matchingElimination == true and insideLobby == true
+end
+
+function SpectatorTargetRules.inLobbyFootprint(x, y, z, width, thickness, depth)
+    return math.abs(x) <= width * 0.5 and math.abs(z) <= depth * 0.5
+        and y >= thickness * 0.5 - 1 and y <= thickness * 0.5 + 24
 end
 
 -- Apply the default only to confirmed new touch-only arrivals. An

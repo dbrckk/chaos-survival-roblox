@@ -12,6 +12,8 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local AttentionBudgetRules = require(ReplicatedStorage.Shared.AttentionBudgetRules)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local BallotReceipt = require(ReplicatedStorage.Shared.BallotReceipt)
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
+local RoundJourneyRules = require(ReplicatedStorage.Shared.RoundJourneyRules)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -398,7 +400,7 @@ UITheme.addStroke(rookieCoach, UITheme.Colors.Blue, 1, 0.48)
 local countdownCard = Instance.new("Frame")
 countdownCard.Name = "RoundCountdown"
 countdownCard.AnchorPoint = Vector2.new(0.5, 0.5)
-countdownCard.Position = UDim2.fromScale(0.5, 0.46)
+countdownCard.Position = UDim2.fromScale(0.5, 0.37)
 countdownCard.Size = touchDevice
     and UDim2.new(0.50, 0, 0, 122)
     or UDim2.new(0.34, 0, 0, 136)
@@ -479,7 +481,21 @@ countdownSub.Parent = countdownCard
 UITheme.addTextConstraint(countdownSub, 11, 17)
 
 local countdownToken = 0
-local previousRoundPhase = nil
+local countdownModel = {}
+local currentReadySnapshot
+
+local function admittedForStart()
+    return FirstTimeExperience.admittedForStart(player:GetAttribute("RoundParticipant"),
+        player:GetAttribute("RoundEliminated"), player:GetAttribute("ArenaSpawnClear"))
+end
+
+local function hideCountdown()
+    countdownToken += 1
+    countdownCard.Visible = false
+    countdownGlyph.Visible = false
+    countdownGlyphSecondary.Visible = false
+    countdownModel.artKey = nil
+end
 
 local function cleanReadyTitle(value)
     local text = tostring(value or "CHAOS")
@@ -503,11 +519,18 @@ local function hazardGuidance(state, compact)
         local copy = nil
 
         if compact then
-            copy = action or hazardHint
+            copy = (state.phase == "ready" and CoreLocalization.voteTactic(localeId, disasterId, true))
+                or action or hazardHint
         elseif action and hazardHint then
             copy = action .. "  •  " .. hazardHint
         else
             copy = action or hazardHint
+        end
+
+        -- Combo headers describe the tactic, not an instruction to jump
+        -- immediately. The personal countdown owns the actual timing.
+        if disasterId == "JumpShock" then
+            copy = CoreLocalization.text(localeId, "JUMP_SHOCK_AT_SIGNAL")
         end
 
         if copy and copy ~= "" then
@@ -523,7 +546,6 @@ local function hazardGuidance(state, compact)
 end
 
 local function presentCountdown(state)
-    local phase = tostring(state.phase or "")
     local seconds = math.max(0, math.floor(tonumber(state.seconds) or 0))
 
     -- The top HUD already contains the disaster name, guidance and a
@@ -537,8 +559,10 @@ local function presentCountdown(state)
         return
     end
 
-    if phase == "ready" then
-        local alreadyVisible = previousRoundPhase == "ready" and countdownCard.Visible
+    local mode = RoundJourneyRules.countdownCue(countdownModel, state, admittedForStart())
+    if mode == "ignore" or mode == "hold" then return end
+    if mode == "ready" then
+        local alreadyVisible = countdownCard.Visible
         countdownToken += 1
         countdownCard.Visible = true
         countdownCard.BackgroundTransparency = 0.04
@@ -554,30 +578,26 @@ local function presentCountdown(state)
         local primaryId = state.disasterIds and state.disasterIds[1]
         local secondaryId = state.disasterIds and state.disasterIds[2]
 
-        countdownGlyph.Position = UDim2.fromScale(
-            state.doubleChaos and 0.78 or 0.82,
-            0.52
-        )
-        countdownGlyph.Size = UDim2.fromScale(
-            state.doubleChaos and 0.22 or 0.28,
-            state.doubleChaos and 0.58 or 0.68
-        )
-        renderHazardGlyph(
-            countdownGlyph,
-            primaryId,
-            accent,
-            state.doubleChaos and 0.72 or 0.66
-        )
-
-        if state.doubleChaos and secondaryId then
-            renderHazardGlyph(
-                countdownGlyphSecondary,
-                secondaryId,
-                UITheme.disasterAccent(secondaryId, UITheme.Colors.Violet),
-                0.72
+        local artKey = tostring(state.roundNumber) .. ":" .. tostring(primaryId)
+            .. ":" .. tostring(secondaryId) .. ":" .. tostring(state.doubleChaos == true)
+        if countdownModel.artKey ~= artKey then
+            countdownModel.artKey = artKey
+            countdownGlyph.Position = UDim2.fromScale(
+                state.doubleChaos and 0.78 or 0.82, 0.52
             )
-        else
-            countdownGlyphSecondary.Visible = false
+            countdownGlyph.Size = UDim2.fromScale(
+                state.doubleChaos and 0.22 or 0.28,
+                state.doubleChaos and 0.58 or 0.68
+            )
+            renderHazardGlyph(countdownGlyph, primaryId, accent,
+                state.doubleChaos and 0.72 or 0.66)
+
+            if state.doubleChaos and secondaryId then
+                renderHazardGlyph(countdownGlyphSecondary, secondaryId,
+                    UITheme.disasterAccent(secondaryId, UITheme.Colors.Violet), 0.72)
+            else
+                countdownGlyphSecondary.Visible = false
+            end
         end
 
         local survivorCount = math.max(
@@ -620,10 +640,9 @@ local function presentCountdown(state)
         return
     end
 
-    if previousRoundPhase == "ready" and phase == "round" then
+    if mode == "go" then
         if player:GetAttribute("ReduceMotion") == true then
-            countdownToken += 1
-            countdownCard.Visible = false
+            hideCountdown()
             return
         end
         countdownToken += 1
@@ -632,7 +651,7 @@ local function presentCountdown(state)
         countdownCard.BackgroundTransparency = 0.02
         countdownKicker.Text = CoreLocalization.text(localeId, "SURVIVE")
         countdownKicker.TextColor3 = UITheme.Colors.Green
-        countdownMain.Text = "GO!"
+        countdownMain.Text = CoreLocalization.text(localeId, "ROUND_START_GO")
         countdownSub.Text = CoreLocalization.text(localeId, "GO_SUB")
         countdownScale.Scale = 0.82
         TweenService:Create(
@@ -641,7 +660,7 @@ local function presentCountdown(state)
             {Scale = 1.08}
         ):Play()
 
-        task.delay(0.58, function()
+        task.delay(0.42, function()
             if token ~= countdownToken then
                 return
             end
@@ -665,10 +684,7 @@ local function presentCountdown(state)
         return
     end
 
-    countdownToken += 1
-    countdownGlyph.Visible = false
-    countdownGlyphSecondary.Visible = false
-    countdownCard.Visible = false
+    hideCountdown()
 end
 
 local dailyToast = Instance.new("Frame")
@@ -1755,6 +1771,29 @@ resultMeta.ZIndex = 22
 resultMeta.Text = ""
 resultMeta.Parent = resultCard
 
+local resultSurvivalTrack = Instance.new("Frame")
+do
+    local rail = resultSurvivalTrack
+    rail.Name = "SurvivalTimeline"
+    rail.AnchorPoint = Vector2.new(0.5, 0)
+    rail.Position = UDim2.fromScale(0.5, 0.687)
+    rail.Size = UDim2.new(0.66, 0, 0, 3)
+    rail.BackgroundColor3 = UITheme.Colors.PanelSoft
+    rail.BorderSizePixel = 0
+    rail.Visible = false
+    rail.ZIndex = 22
+    rail.Parent = resultCard
+    UITheme.addCorner(rail, UITheme.Corners.Pill)
+    local fill = Instance.new("Frame")
+    fill.Name = "Played"
+    fill.Size = UDim2.fromScale(0, 1)
+    fill.BackgroundColor3 = UITheme.Colors.Cyan
+    fill.BorderSizePixel = 0
+    fill.ZIndex = rail.ZIndex + 1
+    fill.Parent = rail
+    UITheme.addCorner(fill, UITheme.Corners.Pill)
+end
+
 local resultTip = Instance.new("TextLabel")
 resultTip.Name = "ResultTip"
 resultTip.Size = UDim2.new(1, -28, 0.082, 0)
@@ -2292,27 +2331,33 @@ local function showRoundFeedback(feedback)
         table.insert(extras, CoreLocalization.text(localeId, "RESULT_EXTRA_PARKOUR", parkourXP))
     end
 
-    resultReward.Text = feedback.spectating == true
-        and CoreLocalization.text(localeId, "RESULT_SPECTATOR_REWARD")
-        or (feedback.rewardsUnavailable == true
-            and CoreLocalization.text(localeId, "RESULT_REWARDS_UNAVAILABLE")
-            or (feedback.pendingRewards == true
-                and CoreLocalization.text(localeId, "RESULT_REWARDS_PENDING")
-                or CoreLocalization.text(localeId, "COINS_XP", shownCoins, shownXP)))
+    local rewardStatus = ResultPresentation.rewardStatus(feedback)
+    if rewardStatus == "applied" then
+        resultReward.Text = CoreLocalization.text(localeId, "COINS_XP", shownCoins, shownXP)
+    else
+        local rewardKey = rewardStatus == "practice" and "RESULT_PRACTICE_REWARD"
+            or (rewardStatus == "unverified" and "RESULT_REWARDS_UNAVAILABLE"
+                or (rewardStatus == "pending" and "RESULT_REWARDS_PENDING" or "RESULT_SPECTATOR_REWARD"))
+        resultReward.Text = CoreLocalization.text(localeId, rewardKey)
+    end
     if animateArrival then
         resultNext.Text = CoreLocalization.text(localeId, "RESULT_LOBBY_SOON")
     end
     local prioritizeAdvice = touchDevice and not survived and not isSpectator
     -- Give the tip two readable lines on short touch screens without
     -- moving the return timer or adding another overlay.
-    resultTip.Size = UDim2.new(1, -28, prioritizeAdvice and 0.178 or 0.082, 0)
+    local timeline, actualTime, plannedTime = ResultPresentation.survivalTimeline(feedback)
+    resultSurvivalTrack.Visible = timeline ~= nil
+    if timeline then resultSurvivalTrack.Played.Size = UDim2.fromScale(timeline, 1) end
+    resultMeta.Size = UDim2.new(1, -28, timeline and 0.114 or 0.13, 0)
+    resultTip.Position = UDim2.new(0, 14, timeline and 0.715 or 0.705, 0)
+    resultTip.Size = UDim2.new(1, -28, prioritizeAdvice and 0.173 or 0.082, 0)
     local replay = if prioritizeAdvice then nil else ResultPresentation.replayHighlight(feedback, localeId)
     resultMilestone.Visible = replay ~= nil
     resultMilestone.Text = replay and replay.Text or ""
-    resultMilestone.TextColor3 = replay and replay.Kind == "completed"
+    resultMilestone.TextColor3 = replay and (replay.Kind == "completed" or replay.Kind == "rank")
         and UITheme.Colors.Gold or UITheme.Colors.Green
-    if feedback.pendingRewards ~= true and feedback.rewardsUnavailable ~= true
-        and #extras > 0 and not touchDevice then
+    if rewardStatus == "applied" and #extras > 0 and not touchDevice then
         resultReward.Text ..= "   •   " .. table.concat(extras, "   •   ")
     end
 
@@ -2384,8 +2429,11 @@ local function showRoundFeedback(feedback)
     local teamDashShared = math.max(0, math.floor(tonumber(feedback.teamDashShared) or 0))
     local botDashReceived = math.max(0, math.floor(tonumber(feedback.botDashReceived) or 0))
     local blastHPSaved = math.max(0, math.floor(tonumber(feedback.blastHPSaved) or 0))
+    local corridorHPSaved = math.max(0, math.floor(tonumber(feedback.corridorHPSaved) or 0))
+    local shieldKey = corridorHPSaved > 0 and corridorHPSaved == blastHPSaved
+        and "RESULT_BLAST_CORRIDOR_TAG" or "RESULT_BLAST_SHIELD_TAG"
     local shieldTag = blastHPSaved > 0
-        and CoreLocalization.text(localeId, "RESULT_BLAST_SHIELD_TAG", blastHPSaved) or nil
+        and CoreLocalization.text(localeId, shieldKey, blastHPSaved) or nil
     if shieldTag then table.insert(tags, shieldTag) end
     if botDashReceived > 0 then
         table.insert(tags, CoreLocalization.text(localeId, "RESULT_BOT_BACKUP_TAG", botDashReceived))
@@ -2448,8 +2496,10 @@ local function showRoundFeedback(feedback)
                 .. tostring(disasterMastery.tier or "ROOKIE")
         )
     end
-    local timePlayed = feedback.elapsedSeconds ~= nil
-        and CoreLocalization.text(localeId, "RESULT_TIME_PLAYED", feedback.elapsedSeconds)
+    local timePlayed = timeline
+        and CoreLocalization.text(localeId, "RESULT_SURVIVAL_TIMELINE", actualTime, plannedTime)
+        or (feedback.elapsedSeconds ~= nil
+            and CoreLocalization.text(localeId, "RESULT_TIME_PLAYED", feedback.elapsedSeconds))
     if timePlayed then table.insert(tags, timePlayed) end
 
     if touchDevice then
@@ -2513,9 +2563,13 @@ local function showRoundFeedback(feedback)
         -- just because the Coins/XP receipt hasn't loaded.
         local _, eliminationTip = ResultPresentation.eliminationCopy(feedback, localeId)
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_NEXT_TRY", eliminationTip)
-    elseif feedback.rewardsUnavailable == true then
+    elseif rewardStatus == "practice" then
+        resultTip.Text = localizedMedals[1]
+            and CoreLocalization.text(localeId, "RESULT_MEDALS", localizedMedals[1])
+            or CoreLocalization.text(localeId, "RESULT_PRACTICE_TIP")
+    elseif rewardStatus == "unverified" then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_UNAVAILABLE_TIP")
-    elseif feedback.pendingRewards == true then
+    elseif rewardStatus == "pending" then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_REWARDS_TIP")
     elseif firstChaos then
         resultTip.Text = CoreLocalization.text(localeId, "RESULT_FIRST_CHAOS")
@@ -2692,7 +2746,7 @@ showVotes = function(options)
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
     local voteClass = UIResponsive.classify(viewport, touchDevice)
-    local compactVote = touchDevice and voteClass.tinyHeight
+    local compactVote = touchDevice and (voteClass.tinyHeight or voteClass.veryNarrow)
     -- During the first three ballots, three card numbers plus vote counts
     -- look like mandatory objectives. Prefer one visible "CHOOSE" action.
     local gamesPlayed = FirstTimeExperience.effectiveGames(
@@ -2705,7 +2759,7 @@ showVotes = function(options)
         -- buttons/glyphs and preserve gamepad focus during all vote changes.
         local structure = table.create(#options)
         for i, option in ipairs(options) do
-            structure[i] = {id = option.id, name = option.name, hint = option.hint}
+            structure[i] = {id = option.id, name = option.name, hint = option.hint, style = option.style}
         end
         structureKey = FirstTimeExperience.voteRenderKey(structure, ballot.serial, compactVote)
             .. (beginnerVote and "|beginner" or "|normal")
@@ -2718,18 +2772,9 @@ showVotes = function(options)
     votes.Visible = structureKey ~= nil
     if not structureKey then return end
 
-    local maxVotes = 0
-    local leaders = 0
-    for _, option in ipairs(options) do
-        maxVotes = math.max(maxVotes, tonumber(option.votes) or 0)
-    end
-    if maxVotes > 0 then
-        for _, option in ipairs(options) do
-            if (tonumber(option.votes) or 0) == maxVotes then leaders += 1 end
-        end
-    end
+    local maxVotes, leaders = BallotReceipt.leadership(options)
 
-    for index, option in ipairs(options) do
+    for _, option in ipairs(options) do
         if not voteCards[option.id] then
             local accentColor = UITheme.disasterAccent(option.id, UITheme.Colors.Cyan)
 
@@ -2742,6 +2787,7 @@ showVotes = function(options)
             button.AutoButtonColor = false
             button.Text = ""
             button.ClipsDescendants = false
+            button:SetAttribute("ServerConfirmedSound", true)
             button.Parent = votes
             UITheme.addCorner(button, UITheme.Corners.Large)
             UITheme.addPressFeedback(button, 0.955)
@@ -2759,23 +2805,20 @@ showVotes = function(options)
             accent.Parent = button
             UITheme.addCorner(accent, UITheme.Corners.Pill)
 
-            local indexBadge = Instance.new("TextLabel")
-            indexBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
-            indexBadge.Size = UDim2.fromScale(
-                compactVote and 0.18 or 0.22,
-                compactVote and 0.17 or 0.20
-            )
-            indexBadge.BackgroundColor3 = accentColor
-            indexBadge.BackgroundTransparency = 0.12
-            indexBadge.BorderSizePixel = 0
-            indexBadge.Font = Enum.Font.GothamBlack
-            indexBadge.Text = string.format("%02d", index)
-            indexBadge.TextColor3 = UITheme.Colors.Text
-            indexBadge.TextScaled = true
-            indexBadge.Parent = button
-            indexBadge.Visible = not beginnerVote
-            UITheme.addTextConstraint(indexBadge, 12, 20)
-            UITheme.addCorner(indexBadge, UITheme.Corners.Pill)
+            local styleBadge = Instance.new("TextLabel")
+            styleBadge.Name = "VotePlaystyle"
+            styleBadge.Position = UDim2.fromScale(0.06, compactVote and 0.08 or 0.10)
+            styleBadge.Size = UDim2.fromScale(0.44, compactVote and 0.17 or 0.20)
+            styleBadge.BackgroundColor3 = accentColor:Lerp(UITheme.Colors.Panel, 0.80)
+            styleBadge.BorderSizePixel = 0
+            styleBadge.Font = Enum.Font.GothamBold
+            styleBadge.Text = CoreLocalization.voteStyle(localeId, option.style) or ""
+            styleBadge.TextColor3 = UITheme.Colors.Text
+            styleBadge.TextScaled = true
+            styleBadge.Visible = styleBadge.Text ~= ""
+            styleBadge.Parent = button
+            UITheme.addTextConstraint(styleBadge, 8, 14)
+            UITheme.addCorner(styleBadge, UITheme.Corners.Pill)
 
             local statusBadge = Instance.new("TextLabel")
             statusBadge.AnchorPoint = Vector2.new(1, 0)
@@ -2833,12 +2876,9 @@ showVotes = function(options)
             local action = CoreLocalization.hazardAction(localeId, option.id)
             local localizedHint = CoreLocalization.hazardHint(localeId, option.id)
                 or tostring(option.hint or "")
-            if (compactVote or beginnerVote) and action then
-                hintLabel.Text = action
-            else
-                hintLabel.Text = action and (action .. "  •  " .. localizedHint) or localizedHint
-            end
-            hintLabel.TextColor3 = UITheme.Colors.Muted
+            hintLabel.Text = CoreLocalization.voteTactic(localeId, option.id, compactVote or beginnerVote)
+                or action or localizedHint
+            hintLabel.TextColor3 = UITheme.Colors.Text
             hintLabel.TextScaled = true
             hintLabel.TextWrapped = true
             hintLabel.Visible = true
@@ -2878,7 +2918,8 @@ showVotes = function(options)
                 end)
             end)
 
-            voteCards[optionId] = {update = function(count, status, leading)
+            voteCards[optionId] = {update = function(count, status, leaderStatus)
+                local leading = leaderStatus == "leading"
                 local selected = status == "confirmed"
                 local pending = status == "pending"
                 local accentPick = selected and UITheme.Colors.Green
@@ -2893,8 +2934,9 @@ showVotes = function(options)
                 accent.BackgroundColor3 = accentPick
                 accent.Size = UDim2.new(1, 0, 0, status and 7 or 5)
 
-                statusBadge.Visible = not beginnerVote and leading and not status
-                statusBadge.Text = CoreLocalization.text(localeId, compactVote and "TOP" or "LEADING")
+                statusBadge.Visible = not beginnerVote and leaderStatus ~= nil and not status
+                statusBadge.Text = CoreLocalization.text(localeId, leaderStatus == "tied"
+                    and "VOTE_TIED_LEAD" or (compactVote and "TOP" or "LEADING"))
                 statusBadge.TextColor3 = UITheme.Colors.Panel
                 statusBadge.BackgroundColor3 = UITheme.Colors.Gold
                 statusBadge.BackgroundTransparency = 0.05
@@ -2916,23 +2958,35 @@ showVotes = function(options)
                 end
             end}
         end
-        local count = tonumber(option.votes) or 0
+        local count = BallotReceipt.voteCount(option.votes)
         local pending = ballot.pending and ballot.pending.option == option.id
         local status = pending and "pending"
             or (ballot.confirmed == option.id and "confirmed")
             or (ballot.retry and ballot.retry.option == option.id and "retry") or nil
         local card = voteCards[option.id]
-        local leading = leaders == 1 and count == maxVotes
-        if card.count ~= count or card.status ~= status or card.leading ~= leading then
-            card.update(count, status, leading)
-            card.count, card.status, card.leading = count, status, leading
+        local leaderStatus = BallotReceipt.leaderStatus(count, maxVotes, leaders)
+        if card.count ~= count or card.status ~= status or card.leaderStatus ~= leaderStatus then
+            card.update(count, status, leaderStatus)
+            card.count, card.status, card.leaderStatus = count, status, leaderStatus
         end
     end
 end
 
 voteEvent.OnClientEvent:Connect(function(serial, requestId, optionId)
+    local previous = ballot.confirmed
     if BallotReceipt.confirm(ballot, serial, requestId, optionId) and ballot.isOpen then
         showVotes(currentHudVoteOptions)
+        -- Play the existing UI cue only for an accepted, current choice.
+        -- Pending, stale, and duplicate taps never sound like a success.
+        if BallotReceipt.shouldPlayConfirmation(ballot, requestId, previous)
+            and player:GetAttribute("AudioMuted") ~= true
+            and AudioMixRules.percent(player:GetAttribute("EffectsVolume")) > 0 then
+            local cue = game:GetService("SoundService"):FindFirstChild("Vote")
+            if cue and cue:IsA("Sound") and cue.SoundGroup and cue.SoundGroup.Volume > 0 then
+                cue.TimePosition = 0
+                cue:Play()
+            end
+        end
     end
 end)
 
@@ -3289,8 +3343,11 @@ local function localizedStateCopy(state)
     if phase == "round" and state.botShowdown == true then
         -- Only the spectator presentation uses the shorter finale timer.
         -- Keep state.seconds unchanged for hazards and round mechanics.
-        displayTitle = CoreLocalization.text(localeId, "BOT_SHOWDOWN")
-        displayHint = CoreLocalization.text(localeId, "BOT_SHOWDOWN_HINT")
+        local lastStanding = state.botShowdownLastStanding == true
+        displayTitle = CoreLocalization.text(localeId, lastStanding
+            and "BOT_SHOWDOWN_LAST" or "BOT_SHOWDOWN")
+        displayHint = CoreLocalization.text(localeId, lastStanding
+            and "BOT_SHOWDOWN_LAST_HINT" or "BOT_SHOWDOWN_HINT")
     elseif phase == "intermission" and state.preparingArena == true then
         displayTitle = CoreLocalization.text(localeId, "PREPARING_NEXT_ARENA")
         local chosen = type(state.selectedDisasterId) == "string"
@@ -3310,7 +3367,7 @@ local function localizedStateCopy(state)
             displayTitle
         )
         local primary = state.disasterIds and state.disasterIds[1]
-        if state.doubleChaos then
+        if state.doubleChaos or primary == "JumpShock" or (phase == "ready" and touchDevice) then
             displayHint = hazardGuidance(state, true) or displayHint
         else
             displayHint = CoreLocalization.hazardHint(localeId, primary) or displayHint
@@ -3339,21 +3396,24 @@ local function refreshRookieCoach()
     if phase == "ready" or phase == "round" then
         if player:GetAttribute("RoundEliminated") == true then
             coachKey = "FIRST_OUT"
-        elseif player:GetAttribute("RoundParticipant") ~= true then
-            coachKey = "FIRST_WATCH"
+        elseif player:GetAttribute("RoundParticipant") == false then
+            coachKey = phase == "ready" and "FIRST_READY_WATCH" or "FIRST_WATCH"
         elseif phase == "round" then
             coachKey = "FIRST_ROUND"
-        elseif touchDevice then
-            coachKey = "FIRST_READY"
+        elseif admittedForStart() then
+            local generated = workspace:FindFirstChild("GeneratedMap")
+            local arena = generated and generated:FindFirstChild("Arena")
+            coachKey = FirstTimeExperience.readyRouteKey(
+                currentReadySnapshot, arena and arena:GetAttribute("VariantId"))
         else
-            coachKey = UserInputService.GamepadEnabled
-                and "GAMEPAD_CONTROLS" or "KEYBOARD_CONTROLS"
+            coachKey = "FIRST_READY_MAP_LOADING"
         end
     elseif votingOpen then
         coachKey = "FIRST_VOTE"
     elseif phase == "waiting" or phase == "intermission" then
-        coachKey = touchDevice and "FIRST_WAIT_TOUCH"
-            or (UserInputService.GamepadEnabled and "FIRST_WAIT_GAMEPAD"
+        local input = UserInputService.PreferredInput
+        coachKey = input == Enum.PreferredInput.Touch and "FIRST_WAIT_TOUCH"
+            or (input == Enum.PreferredInput.Gamepad and "FIRST_WAIT_GAMEPAD"
                 or "FIRST_WAIT_KEYBOARD")
     elseif phase == "result" then
         coachKey = "FIRST_RESULT"
@@ -3366,27 +3426,37 @@ local function refreshRookieCoach()
 end
 
 -- RoundState and player attributes can reach the client in either order.
-for _, attribute in ipairs({
-    "Games", "SessionRoundsPlayed", "RoundParticipant", "RoundEliminated",
-}) do
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshRookieCoach)
+for _, attribute in ipairs({"Games", "SessionRoundsPlayed"}) do
     player:GetAttributeChangedSignal(attribute):Connect(refreshRookieCoach)
 end
+for _, attribute in ipairs({"RoundParticipant", "RoundEliminated", "ArenaSpawnClear"}) do
+    player:GetAttributeChangedSignal(attribute):Connect(function()
+        refreshRookieCoach()
+        if currentReadySnapshot then
+            presentCountdown(currentReadySnapshot)
+        elseif not admittedForStart() then
+            hideCountdown()
+        end
+    end)
+end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     -- A malformed RoundState must not crash or replace a valid HUD.
-    if type(state) ~= "table" then return end
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
+    local observedRound = tonumber(state.roundNumber)
+    if observedRound and (observedRound < 1 or observedRound >= math.huge
+        or observedRound ~= math.floor(observedRound)) then observedRound = nil end
+    if observedRound and lastObservedRoundNumber
+        and observedRound < lastObservedRoundNumber then return end
+    currentReadySnapshot = state.phase == "ready" and state or nil
     BallotReceipt.sync(ballot, state.ballotSerial, state.phase == "intermission"
         and FirstTimeExperience.hasVoteOptions(state) and state.preparingArena ~= true)
     presentCountdown(state)
 
     local previousHudPhase = currentHudPhase
     currentHudPhase = tostring(state.phase or "waiting")
-    local observedRound = tonumber(state.roundNumber)
-    if observedRound and observedRound > 0 and observedRound < math.huge
-        and (not lastObservedRoundNumber or observedRound > lastObservedRoundNumber)
-    then
-        lastObservedRoundNumber = observedRound
-    end
+    if observedRound then lastObservedRoundNumber = observedRound end
     currentHudVoteOptions = state.voteOptions
     currentHudPreparing = currentHudPhase == "intermission" and state.preparingArena == true
     local gamesPlayed = FirstTimeExperience.effectiveGames(
@@ -3412,7 +3482,7 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     local firstLobby = gamesPlayed <= 0
     local votingOpen = currentHudPhase == "intermission"
-        and FirstTimeExperience.hasVoteOptions(state)
+        and not currentHudPreparing and FirstTimeExperience.hasVoteOptions(state)
     local activeGameplay = state.phase == "round" or state.phase == "ready"
     -- A first-time player should learn ONE thing: wait, optionally vote,
     -- move, then survive. The rewards/shop/collections dock can wait until
@@ -3528,7 +3598,12 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     refreshRookieCoach()
 
-    if state.phase == "ready" then
+    local watchingFinale = state.phase == "round" and state.botShowdown == true
+    if watchingFinale then
+        setTimerPalette(UITheme.Colors.PanelRaised, state.botShowdownLastStanding == true
+            and UITheme.Colors.Gold or UITheme.Colors.Violet)
+        timer.Rotation = 0
+    elseif state.phase == "ready" then
         setTimerPalette(UITheme.Colors.Blue, UITheme.Colors.Cyan)
         timer.Rotation = 0
     elseif state.phase == "round" and (state.seconds or 0) <= 5 then
@@ -3541,10 +3616,17 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     local primaryDisasterId = state.disasterIds and state.disasterIds[1]
     local activeUiAccent = UITheme.disasterAccent(primaryDisasterId, UITheme.Colors.Cyan)
-    topAccent.BackgroundColor3 = activeUiAccent
-    topStroke.Color = state.doubleChaos and UITheme.Colors.Violet or activeUiAccent
+    local finaleAccent = watchingFinale and (state.botShowdownLastStanding == true
+        and UITheme.Colors.Gold or UITheme.Colors.Violet) or nil
+    topAccent.BackgroundColor3 = finaleAccent or activeUiAccent
+    topStroke.Color = finaleAccent or (state.doubleChaos and UITheme.Colors.Violet or activeUiAccent)
 
-    if state.doubleChaos then
+    if finaleAccent then
+        top.BackgroundColor3 = UITheme.Colors.Panel
+        topGradient.Color = ColorSequence.new(
+            finaleAccent:Lerp(UITheme.Colors.Panel, 0.79), UITheme.Colors.Panel
+        )
+    elseif state.doubleChaos then
         top.BackgroundColor3 = Color3.fromRGB(63, 28, 88)
         topGradient.Color = ColorSequence.new(
             Color3.fromRGB(86, 38, 118),
@@ -3561,8 +3643,13 @@ stateEvent.OnClientEvent:Connect(function(state)
     -- Remove stale touch targets when an intermission vote closes.
     showVotes(votingOpen and currentHudVoteOptions or nil)
 
-    previousRoundPhase = tostring(state.phase or "")
-end)
+    -- The boot overlay must yield to real controls and live match cues.
+    -- Keep the local handoff sticky if the splash script loads afterward.
+    if (votingOpen or activeGameplay or currentHudPhase == "result")
+        and gui.Parent and gui.Parent:GetAttribute("ChaosHUDHasLiveScreen") ~= true then
+        gui.Parent:SetAttribute("ChaosHUDHasLiveScreen", true)
+    end
+end))
 
 
 -- Signal only after this HUD has connected every initial-state listener.

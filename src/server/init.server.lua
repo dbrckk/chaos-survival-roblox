@@ -393,10 +393,12 @@ assert(#disasters >= 3, "At least 3 valid disasters are required")
 local roundNumber = 0
 local currentArenaVariant = "Classic"
 local recentArenaVariantIds = {currentArenaVariant}
+local playedArenaCycle = {}
 local studioE2EArenaIndex = 0
 local recentPrimaryDisasterIds = {}
 local recentFusionPairs = {}
 local lastPlayedDisasters = {}
+local lastPlayedOptions = {}
 local nextStandardChallenge = 1
 local currentVotes = {}
 local currentOptions = {}
@@ -410,6 +412,7 @@ local allowSocialSignal = RateLimiter.new(1.5)
 local allowSocialReaction = RateLimiter.new(0.8)
 local reactionRoundByUser = {}
 local lastRoundState = {
+    snapshotSerial = 1,
     phase = "waiting",
     title = "WAITING FOR PLAYERS",
     hint = "",
@@ -417,7 +420,6 @@ local lastRoundState = {
 }
 
 local function broadcast(payload)
-    lastRoundState = payload
     pcall(AISurvivorService.setRoundState, payload)
     if payload.phase == "ready" then
         -- The first READY broadcast also spawns/positions the committed
@@ -432,13 +434,17 @@ local function broadcast(payload)
         payload.contestantCount = readyHumans
             + AISurvivorService.roundRosterCount()
     end
+    -- Cache the fully assembled packet; a late join gets the exact same
+    -- ordered state as an already-connected spectator.
+    payload.snapshotSerial = lastRoundState.snapshotSerial + 1
+    lastRoundState = payload
     stateEvent:FireAllClients(payload)
 end
 
 -- Remote only carries intent: physics, participant state, and cooldown are
 -- evaluated on the authoritative server against this live phase.
 PhaseDashService.start(phaseDashEvent, function()
-    return lastRoundState.phase
+    return lastRoundState.phase, roundNumber
 end)
 
 performancePulseEvent.OnServerEvent:Connect(function(player, payload)
@@ -579,13 +585,15 @@ socialSignalEvent.OnServerEvent:Connect(function(player, action)
 end)
 
 
-socialReactionEvent.OnServerEvent:Connect(function(player, reactionId)
+socialReactionEvent.OnServerEvent:Connect(function(player, reactionId, resultRound)
     if player.Parent ~= Players then
         return
     end
 
+    local acceptedRound = SocialExperienceRules.resultReactionRound(lastRoundState, player.UserId)
     local reactionKey = SocialExperienceRules.reactionKey(reactionId)
-    if not reactionKey
+    if not acceptedRound or resultRound ~= acceptedRound or acceptedRound ~= roundNumber
+        or not reactionKey
         or not SocialExperienceRules.canReact(
             lastRoundState.phase,
             #Players:GetPlayers(),
@@ -595,16 +603,17 @@ socialReactionEvent.OnServerEvent:Connect(function(player, reactionId)
         return
     end
 
-    if reactionRoundByUser[player.UserId] == roundNumber
+    if reactionRoundByUser[player.UserId] == acceptedRound
         or not allowSocialReaction(player.UserId)
     then
         return
     end
-    reactionRoundByUser[player.UserId] = roundNumber
+    reactionRoundByUser[player.UserId] = acceptedRound
 
     socialReactionEvent:FireAllClients({
         userId = player.UserId,
         reactionId = tostring(reactionId),
+        roundNumber = acceptedRound,
     })
     GameAnalytics.custom(
         player,
@@ -821,7 +830,7 @@ local function chooseVoteOptions()
         recentPrimaryDisasterIds,
         3
     )
-    return shuffle(RoundVariety.distinctBallot(pool, 3))
+    return shuffle(RoundVariety.rotatingBallot(pool, lastPlayedOptions, lastPlayedDisasters))
 end
 
 local function validOption(id)
@@ -1125,6 +1134,9 @@ end
 
 local function runDisasterSet(selected, contestants, roundSettings)
     local roundStartedAt = os.clock()
+    local hazardRoundNumber = roundNumber
+    local nearMissChains = {}
+    local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
     local fusionName = #selected > 1 and ChaosFusion.name(selected[1].Id, selected[2].Id) or nil
     local roundActive = true
     local overdriveActive = false
@@ -1209,6 +1221,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         -- This is a per-round server-only statistic, never a cash grant.
         player:SetAttribute("RoundBotDashReceived", 0)
         player:SetAttribute("RoundBlastHPSaved", 0)
+        player:SetAttribute("RoundCorridorHPSaved", 0)
         player:SetAttribute("RoundParticipant", true)
         player:SetAttribute("RoundEliminationHint", nil)
         player:SetAttribute("RoundEliminated", false)
@@ -1245,12 +1258,14 @@ local function runDisasterSet(selected, contestants, roundSettings)
         player:SetAttribute("RoundFluxWeaveBest", 0)
         player:SetAttribute("RoundFluxWeaveNextParity", -1)
         player:SetAttribute("RoundFluxWeaveDeadline", 0)
+        player:SetAttribute("RoundFluxRelayPersonalReadyAt", 0)
         -- Crossroads mastery is earned at most once and spent at most
         -- once in this round, never carried into another arena.
         player:SetAttribute("RoundFluxJunctionBoostEarned", false)
         player:SetAttribute("RoundFluxJunctionBoostReady", false)
         player:SetAttribute("RoundOverdriveUses", 0)
         player:SetAttribute("RoundFlowCoins", 0)
+        player:SetAttribute("RoundFlowCreditedCoins", 0)
         player:SetAttribute("RoundMomentum", 0)
         player:SetAttribute("RoundMomentumBest", 0)
         player:SetAttribute("RoundPeakTier", 0)
@@ -1503,14 +1518,21 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 end
             end
         end,
-        OnBlastProtection = function(player, saved)
-            if AISurvivorService.isBotSubject(player) or player.Parent ~= Players
+        OnBlastProtection = function(player, saved, source)
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or AISurvivorService.isBotSubject(player) or player.Parent ~= Players
                 or eliminated[player.UserId] then return end
             player:SetAttribute("RoundBlastHPSaved",
                 (tonumber(player:GetAttribute("RoundBlastHPSaved")) or 0) + saved)
+            if source == "Corridor" then
+                player:SetAttribute("RoundCorridorHPSaved",
+                    (tonumber(player:GetAttribute("RoundCorridorHPSaved")) or 0) + saved)
+            end
         end,
         OnHazardNearMiss = function(player, kind, distance, radius)
-            if player.Parent ~= Players or not allowHazardNearMiss(player.UserId) then
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or player.Parent ~= Players or eliminated[player.UserId]
+                or not allowHazardNearMiss(player.UserId) then
                 return
             end
 
@@ -1518,15 +1540,25 @@ local function runDisasterSet(selected, contestants, roundSettings)
             player:SetAttribute("RoundNearMisses", total)
             bumpMomentum(player)
 
+            local occurredAt = workspace:GetServerTimeNow()
+            local chain = nearMissChains[player.UserId]
+            local consecutive = NearMissVisualRules.nextChain(
+                chain and chain.at, chain and chain.count, occurredAt)
+            nearMissChains[player.UserId] = {at = occurredAt, count = consecutive}
+
             hazardNearMissEvent:FireClient(player, {
+                roundNumber = hazardRoundNumber,
                 kind = kind,
                 distance = distance,
                 radius = radius,
                 total = total,
+                occurredAt = occurredAt,
+                consecutive = consecutive,
             })
         end,
         OnArenaMechanicUsed = function(player, variantId, mechanicName, usedOverdrive)
-            if player.Parent ~= Players then
+            if not roundActive or hazardRoundNumber ~= roundNumber
+                or player.Parent ~= Players or eliminated[player.UserId] then
                 return
             end
 
@@ -1540,6 +1572,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             end
 
             arenaMechanicFeedbackEvent:FireClient(player, {
+                roundNumber = hazardRoundNumber,
+                occurredAt = workspace:GetServerTimeNow(),
                 variantId = variantId,
                 mechanicName = mechanicName,
                 overdrive = usedOverdrive == true,
@@ -1595,6 +1629,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
                         shared += 1
                         arenaMechanicFeedbackEvent:FireClient(target, {
                             variantId = currentArenaVariant,
+                            roundNumber = hazardRoundNumber,
+                            occurredAt = workspace:GetServerTimeNow(),
+                            relay = true,
                             mechanicName = benefit.kind == "reserve"
                                 and "DASH RESERVE" or "DASH RECHARGED",
                             overdrive = false,
@@ -1615,6 +1652,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
             -- Their own DASH button separately shows the real reserve.
             arenaMechanicFeedbackEvent:FireClient(actor, {
                 variantId = currentArenaVariant,
+                roundNumber = hazardRoundNumber,
+                occurredAt = workspace:GetServerTimeNow(),
+                relay = true,
                 mechanicName = shared > 0 and "TEAM DASH SHARED"
                     or (actorKind == "reserve"
                         and "DASH RESERVE" or "DASH RECHARGED"),
@@ -1643,6 +1683,9 @@ local function runDisasterSet(selected, contestants, roundSettings)
                     target:SetAttribute("RoundBotDashReceived", botHelp + 1)
                     arenaMechanicFeedbackEvent:FireClient(target, {
                         variantId = currentArenaVariant,
+                        roundNumber = hazardRoundNumber,
+                        occurredAt = workspace:GetServerTimeNow(),
+                        relay = true,
                         mechanicName = benefit.kind == "reserve"
                             and "ALLY DASH RESERVE" or "ALLY DASH SHARED",
                         overdrive = false,
@@ -1681,20 +1724,24 @@ local function runDisasterSet(selected, contestants, roundSettings)
             local amount = math.clamp(
                 math.floor(tonumber(reward) or 0), 0, 2)
             if amount <= 0 then return false end
+            local credited = PlayerData.canMutate(player) and amount or 0
             player:SetAttribute("RoundDistrictSignals", 1)
-            player:SetAttribute("RoundSignalCoins", amount)
-            PlayerData.add(player, "Coins", amount)
+            player:SetAttribute("RoundSignalCoins", credited)
+            if credited > 0 then PlayerData.add(player, "Coins", credited) end
             chaosShardCollectedEvent:FireClient(player, {
                 reward = amount,
+                creditedCoins = credited,
+                creditedFlowCoins = 0,
+                roundNumber = roundNumber,
                 total = 1,
                 position = position,
                 golden = false,
                 flowBonus = 0,
                 source = "DistrictSignal",
             })
-            progressQuest(player, "coins_earned", amount)
+            if credited > 0 then progressQuest(player, "coins_earned", credited) end
             GameAnalytics.economySource(
-                player, amount, "DistrictSignal",
+                player, credited, "DistrictSignal",
                 currentArenaVariant, roundSettings.Solo
             )
             GameAnalytics.custom(
@@ -1706,7 +1753,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             return true
         end,
         OnCollected = function(player, reward, position, golden, source)
-            if player.Parent ~= Players
+            if not roundActive or player.Parent ~= Players
                 or player:GetAttribute("DataLoaded") ~= true
                 or eliminated[player.UserId]
             then
@@ -1723,19 +1770,21 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 return
             end
 
+            local writable = PlayerData.canMutate(player)
+            local credited = writable and amount or 0
             local isDistrictCache = source == "DistrictCache"
             local total = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundChaosShards")) or 0))
                 + (isDistrictCache and 0 or 1)
             local shardCoinTotal = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundShardCoins")) or 0))
-                + (isDistrictCache and 0 or amount)
+                + (isDistrictCache and 0 or credited)
             local districtTotal = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundDistrictCaches")) or 0))
                 + (isDistrictCache and 1 or 0)
             local districtCoins = math.max(0,
                 math.floor(tonumber(player:GetAttribute("RoundDistrictCoins")) or 0))
-                + (isDistrictCache and amount or 0)
+                + (isDistrictCache and credited or 0)
             local flowBonus = 0
             if FlowCombo.qualifies(lastMechanicAt[player.UserId], os.clock(), flowComboClaimed[player.UserId]) then
                 flowComboClaimed[player.UserId] = true
@@ -1752,10 +1801,18 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 player:SetAttribute("RoundFlowCoins", flowTotal)
             end
 
-            PlayerData.add(player, "Coins", amount + flowBonus)
+            local creditedFlow = writable and flowBonus or 0
+            if credited + creditedFlow > 0 then
+                PlayerData.add(player, "Coins", credited + creditedFlow)
+                player:SetAttribute("RoundFlowCreditedCoins", creditedFlow
+                    + (tonumber(player:GetAttribute("RoundFlowCreditedCoins")) or 0))
+            end
 
             chaosShardCollectedEvent:FireClient(player, {
                 reward = amount,
+                creditedCoins = credited,
+                creditedFlowCoins = creditedFlow,
+                roundNumber = roundNumber,
                 total = total,
                 position = position,
                 golden = golden == true,
@@ -1769,11 +1826,13 @@ local function runDisasterSet(selected, contestants, roundSettings)
             if not isDistrictCache then
                 progressQuest(player, "collect_shard", 1)
             end
-            progressQuest(player, "coins_earned", amount + flowBonus)
+            if credited + creditedFlow > 0 then
+                progressQuest(player, "coins_earned", credited + creditedFlow)
+            end
 
             GameAnalytics.economySource(
                 player,
-                amount,
+                credited,
                 source == "DistrictCache" and "DistrictCache"
                     or (source == "HarborCargo" and "HarborCargo"
                         or (golden == true and "GoldenChaosShard"
@@ -1784,7 +1843,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             if flowBonus > 0 then
                 GameAnalytics.economySource(
                     player,
-                    flowBonus,
+                    creditedFlow,
                     "FlowCombo",
                     currentArenaVariant,
                     roundSettings.Solo
@@ -2009,16 +2068,15 @@ local function runDisasterSet(selected, contestants, roundSettings)
                 endedEarly = true
                 break
             end
-            if botShowdownDeadlineAt == nil then
-                -- Respect the original physical round end as well as
-                -- the spectator budget. Delayed 1 Hz ticks must not keep
-                -- the round alive after its active hazards have ended.
-                botShowdownDeadlineAt = math.min(
-                    ctx.RoundEndsAt,
-                    os.clock() + math.min(t, roundSettings.Solo and 4 or 6)
-                )
-            end
-            local remaining = botShowdownDeadlineAt - os.clock()
+            -- In solo, a real last bot standing gets a short coda
+            -- rather than the whole finale. Recheck live numbers on the
+            -- same tick and never rewind or extend the physical deadline.
+            local now = os.clock()
+            botShowdownDeadlineAt = SoloRules.botFinaleDeadline(
+                botShowdownDeadlineAt, now, ctx.RoundEndsAt, t,
+                roundSettings.Solo, aiSurvivorsAlive
+            )
+            local remaining = botShowdownDeadlineAt - now
             if remaining <= 0 then
                 endedEarly = true
                 break
@@ -2110,6 +2168,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
             seconds = t,
             botShowdown = botShowdownActive,
             botShowdownSeconds = botShowdownSeconds,
+            botShowdownLastStanding = botShowdownActive and aiSurvivorsAlive == 1,
             doubleChaos = #selected > 1,
             fusionName = fusionName,
             soloMode = roundSettings.Solo,
@@ -2119,6 +2178,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             contestantCount = #contestants + AISurvivorService.roundRosterCount(),
             aiSurvivors = aiSurvivorsAlive,
             lastSurvivorUserId = (survivorsAlive == 1 and humanSurvivorsAlive == 1) and lastSurvivorUserId() or nil,
+            lastSurvivorBotSlot = (survivorsAlive == 1 and aiSurvivorsAlive == 1)
+                and AISurvivorService.soleAliveRoundSlot() or nil,
             arenaMechanicName = arenaMechanic and arenaMechanic.name or nil,
             arenaMechanicHint = arenaMechanic and arenaMechanic.hint or nil,
             -- This mode is derived only AFTER the real arena mechanic
@@ -2130,6 +2191,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             overdrive = overdriveActive,
             overdriveSeconds = overdriveActive and math.max(1, t - overdriveEndRemaining) or 0,
             finalRush = finalRushActive,
+            skyNetworkCue = SkySpineSwitchyard.roundCue(
+                ctx, finalRushActive, workspace:GetServerTimeNow()),
             challengeId = roundChallenge.Id,
             challengeTitle = roundChallenge.Title,
             challengeShort = roundChallenge.Short,
@@ -2211,7 +2274,8 @@ while true do
         local order = ArenaVariants.Order
         currentArenaVariant = order[((studioE2EArenaIndex - 1) % #order) + 1]
     else
-        currentArenaVariant = ArenaVariants.chooseRecent(recentArenaVariantIds)
+        currentArenaVariant = RoundVariety.arenaFromCycle(
+            ArenaVariants.Order, playedArenaCycle, recentArenaVariantIds)
     end
     local arenaDefinition = ArenaVariants.get(currentArenaVariant)
     local intermissionSettings = SoloRules.resolve(Config, readyPlayerCount())
@@ -2273,6 +2337,7 @@ while true do
                     id = d.Id,
                     name = d.Name,
                     hint = d.Hint,
+                    style = RoundVariety.playstyle(d.Id),
                     votes = voteCounts[d.Id] or 0,
                 })
             end
@@ -2547,9 +2612,11 @@ while true do
     markCrewRound(contestants)
 
     roundNumber = upcomingRoundNumber
+    RoundVariety.markArenaPlayed(playedArenaCycle, currentArenaVariant, ArenaVariants.Order)
     recentArenaVariantIds = ArenaVariants.pushRecent(recentArenaVariantIds, currentArenaVariant, 2)
     recentPrimaryDisasterIds = RoundVariety.pushRecent(recentPrimaryDisasterIds, selected.Id, 2)
     lastPlayedDisasters = readyDisasterIds
+    lastPlayedOptions = currentOptions
 
     -- Do not count a candidate fusion that never reached ROUND: players may
     -- leave during READY and cancel it. Recent pairs describe *played*
@@ -2589,7 +2656,8 @@ while true do
             function(player) return player.Parent == Players end, alive
         )
     local survivors = #survivorUserIds
-    local aiSurvivorsAtFinish = AISurvivorService.aliveRoundCount()
+    local survivorAISlots = AISurvivorService.aliveRoundSlots()
+    local aiSurvivorsAtFinish = #survivorAISlots
     local feedbackDisasterName = selectedSet[1].Name
     if #selectedSet > 1 then
         feedbackDisasterName = selectedSet[1].Name .. " + " .. selectedSet[2].Name
@@ -2601,11 +2669,10 @@ while true do
         roundNumber = roundNumber,
         seconds = roundSettings.PostRoundSeconds,
         elapsedSeconds = roundElapsed,
+        plannedSeconds = roundSettings.RoundSeconds,
         participantUserIds = participantUserIds,
         survivorUserIds = survivorUserIds,
-        aiSurvivorsAlive = aiSurvivorsAtFinish,
-        soleAliveAISlot = aiSurvivorsAtFinish == 1
-            and AISurvivorService.soleAliveRoundSlot() or nil,
+        survivorAISlots = survivorAISlots,
         contestantCount = #contestants + AISurvivorService.roundRosterCount(),
         doubleChaos = #selectedSet > 1,
         fusionName = fusionName,
@@ -2624,6 +2691,7 @@ while true do
     RoundSettlement.eachPlayer(contestants, function(p)
         if p.Parent == Players then
             local survived = survivedById[p.UserId] == true
+            local writableAtStart = PlayerData.canMutate(p)
             local survivalStreak, bestSessionStreak = SessionStreak.update(
                 p:GetAttribute("SessionSurvivalStreak"),
                 p:GetAttribute("BestSessionSurvivalStreak"),
@@ -2644,7 +2712,7 @@ while true do
                 end
             end
 
-            if survived then
+            if writableAtStart and survived then
                 PlayerData.add(p, "Coins", winCoins + streakBonusCoins + fusionBonusCoins)
                 PlayerData.add(p, "XP", winXP)
                 PlayerData.add(p, "Wins", 1)
@@ -2669,38 +2737,35 @@ while true do
                     PlayerData.add(p, "DoubleChaosSurvivals", 1)
                     progressQuest(p, "survive_double", 1)
                 end
-            else
+            elseif writableAtStart then
                 PlayerData.add(p, "Coins", Config.ParticipationCoins)
                 PlayerData.add(p, "XP", Config.ParticipationXP)
                 GameAnalytics.economySource(p, Config.ParticipationCoins, "RoundParticipation", selected.Id, roundSettings.Solo)
                 progressQuest(p, "coins_earned", Config.ParticipationCoins)
             end
 
-            local masteryGain = Mastery.roundGain(survived)
-            local arenaMasteryRaw, arenaMasteryPoints = Mastery.add(
-                p:GetAttribute("ArenaMastery"),
-                tostring(currentArenaVariant),
-                masteryGain
-            )
-            p:SetAttribute("ArenaMastery", arenaMasteryRaw)
-
-            local disasterMasteryRaw = p:GetAttribute("DisasterMastery")
-            local primaryDisasterMasteryPoints = 0
-            for _, disaster in ipairs(selectedSet) do
-                local nextRaw, points = Mastery.add(
-                    disasterMasteryRaw,
-                    tostring(disaster.Id),
-                    masteryGain
+            local masteryGain = 0
+            local arenaMasteryState, disasterMasteryState, arenaRankUp
+            if writableAtStart and PlayerData.canMutate(p) then
+                masteryGain = Mastery.roundGain(survived)
+                local arenaRaw, arenaPoints, priorArenaPoints = Mastery.add(
+                    p:GetAttribute("ArenaMastery"), tostring(currentArenaVariant), masteryGain
                 )
-                disasterMasteryRaw = nextRaw
-                if disaster.Id == selected.Id then
-                    primaryDisasterMasteryPoints = points
-                end
-            end
-            p:SetAttribute("DisasterMastery", disasterMasteryRaw)
+                p:SetAttribute("ArenaMastery", arenaRaw)
+                arenaMasteryState = Mastery.state(arenaPoints)
+                arenaRankUp = Mastery.state(priorArenaPoints).tier ~= arenaMasteryState.tier
+                    and arenaMasteryState.tier or nil
 
-            local arenaMasteryState = Mastery.state(arenaMasteryPoints)
-            local disasterMasteryState = Mastery.state(primaryDisasterMasteryPoints)
+                local disasterRaw = p:GetAttribute("DisasterMastery")
+                local primaryPoints = 0
+                for _, disaster in ipairs(selectedSet) do
+                    local nextRaw, points = Mastery.add(disasterRaw, tostring(disaster.Id), masteryGain)
+                    disasterRaw = nextRaw
+                    if disaster.Id == selected.Id then primaryPoints = points end
+                end
+                p:SetAttribute("DisasterMastery", disasterRaw)
+                disasterMasteryState = Mastery.state(primaryPoints)
+            end
 
             local roundShardCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundChaosShards")) or 0))
             local roundNearMissCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundNearMisses")) or 0))
@@ -2718,13 +2783,13 @@ while true do
             -- During a no-save session medals remain cosmetic, but the
             -- result must not claim earned persistent XP that the DataStore
             -- owner refused to commit.
-            local parkourXP = PlayerData.canMutate(p)
+            local parkourXP = writableAtStart and PlayerData.canMutate(p)
                 and ParkourFlow.bonusXP(roundParkourBest) or 0
             local oldParkourRecord = math.clamp(
                 math.floor(tonumber(p:GetAttribute("ParkourBestRecord")) or 0),
                 0, 7
             )
-            if roundParkourBest > oldParkourRecord then
+            if writableAtStart and roundParkourBest > oldParkourRecord then
                 -- One monotonic DataSchema v9 record across ALL five arenas.
                 -- PlayerData.add refuses mutation if DataStore ownership
                 -- is unavailable: never claim persistent success offline.
@@ -2746,7 +2811,7 @@ while true do
             -- A player who earns ACE then dies still earned that skill.
             -- PlayerData.progressQuestEvent requires DataStore session
             -- ownership and advances only quests subscribed to parkour_ace.
-            if roundParkourBest >= ParkourFlow.AceJumps then
+            if writableAtStart and roundParkourBest >= ParkourFlow.AceJumps then
                 progressQuest(p, "parkour_ace", 1)
             end
 
@@ -2758,7 +2823,8 @@ while true do
                 roundMomentumBest,
                 roundFlowCoins,
                 survived,
-                roundPeakTier
+                roundPeakTier,
+                roundParkourBest
             )
             local challengeCompleted = challengeProgress >= roundChallenge.Target
             local challengeCoins = challengeCompleted and roundChallenge.Coins or 0
@@ -2782,7 +2848,7 @@ while true do
                 disasterMasteryName = selected.Name,
             })
 
-            if challengeCompleted then
+            if challengeCompleted and writableAtStart and PlayerData.canMutate(p) then
                 PlayerData.add(p, "Coins", challengeCoins)
                 PlayerData.add(p, "XP", challengeXP)
                 progressQuest(p, "coins_earned", challengeCoins)
@@ -2832,26 +2898,31 @@ while true do
                 )
             end
 
-            AchievementService.evaluate(p)
+            if writableAtStart then AchievementService.evaluate(p) end
+            local rewardStatus = RoundSettlement.rewardStatus(writableAtStart, PlayerData.canMutate(p))
+            local reportGains = rewardStatus == "applied"
 
             roundFeedbackEvent:FireClient(p, {
                 survived = survived,
                 soleSurvivor = survived
                     and resultSnapshot.soleSurvivorUserId == p.UserId,
                 roundNumber = roundNumber,
-                coins = survived and (winCoins + streakBonusCoins + fusionBonusCoins) or Config.ParticipationCoins,
-                xp = survived and winXP or Config.ParticipationXP,
+                coins = reportGains and (survived and (winCoins + streakBonusCoins + fusionBonusCoins)
+                    or Config.ParticipationCoins) or 0,
+                xp = reportGains and (survived and winXP or Config.ParticipationXP) or 0,
+                practiceRound = rewardStatus == "practice",
+                rewardsUnavailable = rewardStatus == "unverified",
                 streak = survivalStreak,
-                streakBonusCoins = survived and streakBonusCoins or 0,
-                fusionBonusCoins = fusionBonusCoins,
+                streakBonusCoins = reportGains and survived and streakBonusCoins or 0,
+                fusionBonusCoins = reportGains and fusionBonusCoins or 0,
                 fusionName = fusionName,
                 shardCount = roundShardCount,
-                shardCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundShardCoins")) or 0)),
+                shardCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundShardCoins")) or 0)) or 0,
                 districtCacheCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCaches")) or 0)),
-                districtCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCoins")) or 0)),
+                districtCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictCoins")) or 0)) or 0,
                 districtSignalCount = math.max(0, math.floor(tonumber(p:GetAttribute("RoundDistrictSignals")) or 0)),
-                signalCoins = math.max(0, math.floor(tonumber(p:GetAttribute("RoundSignalCoins")) or 0)),
-                flowCoins = roundFlowCoins,
+                signalCoins = reportGains and math.max(0, math.floor(tonumber(p:GetAttribute("RoundSignalCoins")) or 0)) or 0,
+                flowCoins = reportGains and (tonumber(p:GetAttribute("RoundFlowCreditedCoins")) or 0) or 0,
                 nearMissCount = roundNearMissCount,
                 mechanicUses = roundMechanicUses,
                 challengeId = roundChallenge.Id,
@@ -2859,8 +2930,8 @@ while true do
                 challengeProgress = challengeProgress,
                 challengeTarget = roundChallenge.Target,
                 challengeCompleted = challengeCompleted,
-                challengeCoins = challengeCoins,
-                challengeXP = challengeXP,
+                challengeCoins = reportGains and challengeCoins or 0,
+                challengeXP = reportGains and challengeXP or 0,
                 medals = medals,
                 -- Visible, truthful cooperation receipt; these counts do
                 -- not add Coins or XP beyond the existing payouts.
@@ -2868,10 +2939,12 @@ while true do
                     p:GetAttribute("RoundTeamDashShared")) or 0)),
                 blastHPSaved = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBlastHPSaved")) or 0)),
+                corridorHPSaved = math.max(0, math.floor(tonumber(
+                    p:GetAttribute("RoundCorridorHPSaved")) or 0)),
                 botDashReceived = math.max(0, math.floor(tonumber(
                     p:GetAttribute("RoundBotDashReceived")) or 0)),
                 parkourBest = roundParkourBest,
-                parkourXP = parkourXP,
+                parkourXP = reportGains and parkourXP or 0,
                 momentumBest = roundMomentumBest,
                 bestSessionStreak = bestSessionStreak,
                 crewRounds = math.max(
@@ -2890,6 +2963,7 @@ while true do
                 end)(),
                 doubleChaos = #selectedSet > 1,
                 soloMode = roundSettings.Solo,
+                plannedSeconds = resultSnapshot.plannedSeconds,
                 elapsedSeconds = ResultPresentation.playedSeconds(
                     survived, roundElapsed, balanceMetrics.deathSeconds[p.UserId]),
                 criticalSurvival = criticalSurvival,
@@ -2897,11 +2971,12 @@ while true do
                     survived,
                     eliminationCauses[p.UserId]
                 ),
-                arenaMastery = arenaMasteryState,
+                arenaMastery = reportGains and arenaMasteryState or nil,
                 arenaMasteryName = roundSettings.ArenaName,
-                disasterMastery = disasterMasteryState,
+                arenaRankUp = reportGains and arenaRankUp or nil,
+                disasterMastery = reportGains and disasterMasteryState or nil,
                 disasterMasteryName = selected.Name,
-                masteryGain = masteryGain,
+                masteryGain = reportGains and masteryGain or 0,
             })
         end
     end, function(p, err)
@@ -2917,6 +2992,7 @@ while true do
                     survived = survivedById[p.UserId] == true,
                     soleSurvivor = resultSnapshot.soleSurvivorUserId == p.UserId,
                     rewardsUnavailable = true,
+                    plannedSeconds = resultSnapshot.plannedSeconds,
                     elapsedSeconds = ResultPresentation.playedSeconds(
                         survivedById[p.UserId] == true, roundElapsed,
                         balanceMetrics.deathSeconds[p.UserId]),

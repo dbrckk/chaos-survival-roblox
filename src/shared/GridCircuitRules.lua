@@ -83,4 +83,18 @@ function GridCircuitRules.eligible(active, contestant, health, distance, vertica
         and (tonumber(now) or 0) >= (tonumber(readyAt) or 0)
 end
 
+-- The optional painted route must stay inside the current physical
+-- deck even if Shrinking Arena has no longer left a full circuit.
+function GridCircuitRules.inWalkDeck(x, y, z, width, thickness, depth)
+    local rise = y - thickness * 0.5
+    return width >= 2.8 and depth >= 2.8 and rise >= 0.9 and rise <= 6.0
+        and math.abs(x) <= width * 0.5 - 1.4
+        and math.abs(z) <= depth * 0.5 - 1.4
+end
+
+function GridCircuitRules.directionName(index, french)
+    local label = GridCircuitRules.Names[index]
+    return label and (french and string.gsub(label, "W", "O") or label) or "?"
+end
+
 return GridCircuitRules

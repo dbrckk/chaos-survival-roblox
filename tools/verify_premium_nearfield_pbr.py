@@ -502,9 +502,15 @@ assert 'specular = math.min(0.78, specular + finish.specular)' in LIGHT
 assert 'if doubleChaos == true and round then' in LIGHT
 assert 'diffuse -= 0.025' in LIGHT
 assert 'if disasterIds[index] == "Darkness" then return true end' in LIGHT
-assert 'local function activeRoundArenaVariant()' in JUICE
+# During a map swap, use the neutral grade instead of applying the old
+# arena's material finish to the current round.
+assert 'local function activeRoundArenaVariant(expectedVariant)' in JUICE
 assert 'arena.Parent ~= generated' in JUICE
-assert 'activeRoundArenaVariant())' in JUICE
+assert 'local replicated = arena:GetAttribute("VariantId")' in JUICE
+assert 'if type(expectedVariant) == "string" and expectedVariant ~= replicated then return nil end' in JUICE
+assert 'local variant = activeRoundArenaVariant(state.arenaId)' in JUICE
+assert 'variant, profile, vfxTier.Name, doubleChaos,' in JUICE
+assert 'phase, vfxTier.Name, doubleChaos, ids, variant)' in JUICE
 assert 'Lighting.EnvironmentDiffuseScale = diffuse' in JUICE
 assert 'Lighting.EnvironmentSpecularScale = specular' in JUICE
 assert 'LocalRoundSpecularTarget' in JUICE

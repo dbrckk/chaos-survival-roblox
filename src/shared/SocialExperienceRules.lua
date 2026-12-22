@@ -125,6 +125,19 @@ function SocialExperienceRules.reactionKey(reactionId)
     return REACTION_KEYS[tostring(reactionId or "")]
 end
 
+-- Use the frozen result roster, not the presence of spectators in the server.
+function SocialExperienceRules.resultReactionRound(state, userId)
+    if type(state) ~= "table" or state.phase ~= "result"
+        or type(state.participantUserIds) ~= "table" or #state.participantUserIds < 2 then
+        return nil
+    end
+    local round = state.roundNumber
+    if type(round) ~= "number" or round < 1 or round >= math.huge or round % 1 ~= 0 then
+        return nil
+    end
+    return table.find(state.participantUserIds, userId) and round or nil
+end
+
 function SocialExperienceRules.canReact(phase, humanPlayers, games)
     return tostring(phase or "") == "result"
         and math.max(0, math.floor(tonumber(humanPlayers) or 0)) >= 2

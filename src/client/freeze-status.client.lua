@@ -2,8 +2,10 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local FrozenArmorKit = require(script.Parent.FrozenArmorKit)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 
@@ -16,154 +18,179 @@ if not tint then
     tint = Instance.new("ColorCorrectionEffect")
 end
 tint.Name = "FreezeStatusTint"
-tint.Enabled = true
+tint.Enabled = false
 tint.Brightness = 0
 tint.Contrast = 0
 tint.Saturation = 0
 tint.TintColor = Color3.new(1, 1, 1)
 tint.Parent = Lighting
 
-local activeHighlight = nil
-local humanoidConnection = nil
-local deathConnection = nil
-local frozenCharacter = nil
-local characterToken = 0
-local tintTween = nil
-local activeArmor = {}
+local phase = "waiting"
+local character, humanoid, torso
+local characterConnections, humanoidConnections = {}, {}
+local torsoConnection, subjectConnection
+local highlight, tintTween
+local tintWanted = false
+local armorTorso, armorCount
+local pieces = {}
+
+local function disconnectAll(connections)
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+    table.clear(connections)
+end
 
 local function clearArmor()
-    FrozenArmorKit.clear(activeArmor)
-    activeArmor = {}
+    FrozenArmorKit.clear(pieces)
+    pieces = {}
+    armorTorso, armorCount = nil, nil
 end
 
-local function clearHighlight()
-    if activeHighlight and activeHighlight.Parent then
-        activeHighlight:Destroy()
+local function setTint(wanted, immediate)
+    if tintWanted == wanted and not immediate then return end
+    tintWanted = wanted
+    if tintTween then
+        local previous = tintTween
+        tintTween = nil
+        previous:Cancel()
     end
-    activeHighlight = nil
+    local properties = if wanted then {
+        TintColor = Color3.fromRGB(232, 246, 255),
+        Saturation = -0.045,
+        Contrast = 0.015,
+    } else {
+        TintColor = Color3.new(1, 1, 1),
+        Saturation = 0,
+        Contrast = 0,
+    }
+    if immediate then
+        tint.Enabled = false
+        tint.TintColor = properties.TintColor
+        tint.Saturation, tint.Contrast = properties.Saturation, properties.Contrast
+        return
+    end
+    local tween = TweenService:Create(tint,
+        TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+    tintTween = tween
+    tween.Completed:Once(function(playbackState)
+        if tintTween ~= tween then return end
+        tintTween = nil
+        if not wanted and playbackState == Enum.PlaybackState.Completed then tint.Enabled = false end
+    end)
+    tint.Enabled = true
+    tween:Play()
 end
 
-local function applyFrozenVisual(character, frozen)
-    clearHighlight()
-    clearArmor()
-
-    if frozen and character and character.Parent then
-        local highlight = Instance.new("Highlight")
+local function refresh()
+    local live = phase == "round" and character and character == player.Character
+        and character:IsDescendantOf(workspace) and humanoid and humanoid.Parent == character
+        and humanoid.Health > 0 and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+    local frozen = live and humanoid:GetAttribute("ChaosFrozen") == true
+    if frozen and not highlight then
+        highlight = Instance.new("Highlight")
         highlight.Name = "LocalFreezeStatusHighlight"
         highlight.Adornee = character
         highlight.DepthMode = Enum.HighlightDepthMode.Occluded
         highlight.FillColor = Color3.fromRGB(145, 220, 255)
         highlight.OutlineColor = Color3.fromRGB(205, 245, 255)
-        highlight.FillTransparency = 0.84
+        highlight.FillTransparency = 0.86
         highlight.OutlineTransparency = 0.22
         highlight.Parent = character
-        activeHighlight = highlight
-        -- Never allocate crystal pieces outside a frozen local avatar.
-        -- R6 and R15 use the same torso-relative non-colliding recipe.
-        local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier"))
-        activeArmor = FrozenArmorKit.build(
-            character, tier.Name, player:GetAttribute("ReduceMotion") == true
-        )
+    elseif not frozen and highlight then
+        highlight:Destroy()
+        highlight = nil
     end
 
-    if tintTween then
-        tintTween:Cancel()
-        tintTween = nil
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
+    local constrained = (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1
+    if frozen and torso and torso.Parent == character then
+        local simplified = reduced or constrained
+        local count = FrozenArmorKit.count(tier.Name, simplified)
+        if armorTorso ~= torso or armorCount ~= count then
+            clearArmor()
+            armorTorso, armorCount = torso, count
+            pieces = FrozenArmorKit.build(character, tier.Name, simplified)
+        end
+    elseif armorTorso then
+        clearArmor()
     end
 
-    local properties = frozen and {
-            TintColor = Color3.fromRGB(232, 246, 255),
-            Saturation = -0.045,
-            Contrast = 0.015,
-            Brightness = 0,
-        } or {
-            TintColor = Color3.new(1, 1, 1),
-            Saturation = 0,
-            Contrast = 0,
-            Brightness = 0,
-        }
-    if player:GetAttribute("ReduceMotion") == true then
-        -- The armor and status card still communicate freeze, without a
-        -- screen tint pulse or animated recovery in reduced motion.
-        tint.TintColor = Color3.new(1, 1, 1)
-        tint.Saturation, tint.Contrast, tint.Brightness = 0, 0, 0
-    else
-        tintTween = TweenService:Create(tint,
-            TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
-        tintTween:Play()
-    end
-    frozenCharacter = frozen and character or nil
+    local camera = workspace.CurrentCamera
+    local subject = camera and camera.CameraSubject
+    local ownView = live and subject
+        and (subject == humanoid or subject:IsDescendantOf(character))
+    -- Normal thaw can fade. A camera switch, elimination, mode change or
+    -- performance downgrade clears the tint immediately, not 140 ms later.
+    local allowTint = ownView and not reduced and not constrained and tier.Name ~= "Low"
+    setTint(frozen == true and allowTint == true, not allowTint and (tint.Enabled or tintWanted))
 end
 
-local function disconnectHumanoid()
-    if humanoidConnection then humanoidConnection:Disconnect() end
-    if deathConnection then deathConnection:Disconnect() end
-    humanoidConnection, deathConnection = nil, nil
-end
-
-local function bindCharacter(character)
-    if character ~= player.Character then return end
-    characterToken += 1
-    local token = characterToken
-
-    disconnectHumanoid()
-    applyFrozenVisual(nil, false)
-
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-        or character:WaitForChild("Humanoid", 5)
-    if token ~= characterToken or character ~= player.Character
-        or not humanoid or not humanoid:IsA("Humanoid") then
-        return
-    end
-
-    local function refresh()
-        if token ~= characterToken then
-            return
-        end
-        local frozen = humanoid.Health > 0 and humanoid:GetAttribute("ChaosFrozen") == true
-        if frozen ~= (frozenCharacter == character) then
-            applyFrozenVisual(character, frozen)
+local function bindRig()
+    local nextHuman = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid ~= nextHuman then
+        disconnectAll(humanoidConnections)
+        humanoid = nextHuman
+        if humanoid then
+            table.insert(humanoidConnections, humanoid.Died:Connect(refresh))
+            table.insert(humanoidConnections,
+                humanoid:GetAttributeChangedSignal("ChaosFrozen"):Connect(refresh))
         end
     end
-
-    deathConnection = humanoid.Died:Connect(refresh)
-    humanoidConnection = humanoid:GetAttributeChangedSignal("ChaosFrozen"):Connect(refresh)
+    local nextTorso = FrozenArmorKit.torso(character)
+    if torso ~= nextTorso then
+        if torsoConnection then torsoConnection:Disconnect() end
+        torso, torsoConnection = nextTorso, nil
+        if torso then
+            torsoConnection = torso:GetPropertyChangedSignal("Size"):Connect(function()
+                clearArmor()
+                refresh()
+            end)
+        end
+    end
     refresh()
 end
 
-local function refreshArmorQuality()
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if character == frozenCharacter and humanoid and humanoid.Health > 0
-        and humanoid:GetAttribute("ChaosFrozen") == true then
-        -- Retain the current tint/highlight and rebuild only the tiered
-        -- crystal geometry, rather than restarting the freeze feedback tween.
-        clearArmor()
-        local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier"))
-        activeArmor = FrozenArmorKit.build(
-            character, tier.Name, player:GetAttribute("ReduceMotion") == true
-        )
+local function bindCharacter(nextCharacter)
+    if character == nextCharacter then return end
+    disconnectAll(characterConnections)
+    character = nil
+    bindRig() -- release the old armor/tint and listeners before owning a new rig
+    character = nextCharacter
+    if character then
+        local function rigChildChanged(child)
+            if child:IsA("Humanoid") or child.Name == "UpperTorso" or child.Name == "Torso" then
+                bindRig()
+            end
+        end
+        table.insert(characterConnections, character.ChildAdded:Connect(rigChildChanged))
+        table.insert(characterConnections, character.ChildRemoved:Connect(rigChildChanged))
+        table.insert(characterConnections, character.AncestryChanged:Connect(refresh))
     end
+    bindRig()
 end
 
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refreshArmorQuality)
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
-    if frozenCharacter then
-        applyFrozenVisual(frozenCharacter, true)
-    elseif player:GetAttribute("ReduceMotion") == true then
-        applyFrozenVisual(nil, false)
-    end
-end)
+local function bindCamera()
+    if subjectConnection then subjectConnection:Disconnect() end
+    local camera = workspace.CurrentCamera
+    subjectConnection = camera and camera:GetPropertyChangedSignal("CameraSubject"):Connect(refresh)
+    refresh()
+end
 
+for _, key in ipairs({"RoundParticipant", "RoundEliminated", "VfxQualityTier",
+    "ReduceMotion", "OptionalVfxPressure"}) do
+    player:GetAttributeChangedSignal(key):Connect(refresh)
+end
+
+local roundState = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
+roundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    phase = state.phase
+    refresh()
+end))
 player.CharacterAdded:Connect(bindCharacter)
-player.CharacterRemoving:Connect(function(character)
-    if character == player.Character then
-        characterToken += 1
-        disconnectHumanoid()
-        applyFrozenVisual(nil, false)
-    end
+player.CharacterRemoving:Connect(function(removed)
+    if removed == character then bindCharacter(nil) end
 end)
-
-if player.Character then
-    task.defer(bindCharacter, player.Character)
-end
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+bindCharacter(player.Character)
+bindCamera()

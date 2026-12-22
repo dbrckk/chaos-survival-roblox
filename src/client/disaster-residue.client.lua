@@ -10,6 +10,7 @@ local VisualTheme = require(ReplicatedStorage.Shared.VisualTheme)
 local AftermathSurfaceKit = require(script.Parent.AftermathSurfaceKit)
 local ImpactSurfaceScarKit = require(script.Parent.ImpactSurfaceScarKit)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -24,6 +25,7 @@ local phase = "waiting"
 local previousPhase = "waiting"
 local lastIds = {}
 local lastRoundNumber = nil
+local arenaId
 local roundToken = 0
 
 local function tier()
@@ -58,39 +60,82 @@ local function arenaBase()
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
     local base = arena and arena:FindFirstChild("Base")
+    if arenaId and arena and arena:GetAttribute("VariantId") ~= arenaId then return nil end
     return base and base:IsA("BasePart") and base or nil
 end
 
-local function surfaceAt(position)
-    if typeof(position) ~= "Vector3" then
-        return nil, nil
+local supportByPiece = {}
+local observedSupports = {}
+
+local function forgetSupport(support)
+    local record = observedSupports[support]
+    if not record then return end
+    observedSupports[support] = nil
+    for _, connection in ipairs(record.connections) do connection:Disconnect() end
+    for piece in pairs(record.pieces) do
+        supportByPiece[piece] = nil
+        piece:Destroy()
     end
+end
 
-    local generated = workspace:FindFirstChild("GeneratedMap")
-    if not generated then
-        return position, Vector3.new(0, 1, 0)
+folder.ChildRemoved:Connect(function(piece)
+    local support = supportByPiece[piece]
+    if not support then return end
+    supportByPiece[piece] = nil
+    local record = observedSupports[support]
+    if not record then return end
+    record.pieces[piece] = nil
+    if next(record.pieces) == nil then forgetSupport(support) end
+end)
+
+local function linkSurface(piece, support)
+    local record = observedSupports[support]
+    if not record then
+        record = {connections = {}, pieces = {}}
+        observedSupports[support] = record
+        local function invalidate() forgetSupport(support) end
+        for _, name in ipairs({"Size", "CFrame", "CanCollide", "Anchored"}) do
+            table.insert(record.connections, support:GetPropertyChangedSignal(name):Connect(invalidate))
+        end
+        for _, name in ipairs({"CollapsePhase", "BridgeShutterPhase", "ShrinkBoundaryActive"}) do
+            table.insert(record.connections, support:GetAttributeChangedSignal(name):Connect(invalidate))
+        end
+        table.insert(record.connections, support.AncestryChanged:Connect(invalidate))
     end
+    record.pieces[piece] = true
+    supportByPiece[piece] = support
+end
 
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Include
-    params.FilterDescendantsInstances = {generated}
-    params.IgnoreWater = true
+local surfaceQuery = RaycastParams.new()
+surfaceQuery.FilterType = Enum.RaycastFilterType.Include
+surfaceQuery.IgnoreWater = true
+surfaceQuery.RespectCanCollide = true
 
-    local result = workspace:Raycast(
-        position + Vector3.new(0, 18, 0),
-        Vector3.new(0, -60, 0),
-        params
-    )
-
-    if result then
-        local groundColor = result.Instance:IsA("BasePart")
-            and result.Instance.Color or Color3.fromRGB(112, 105, 99)
-        return result.Position + result.Normal * 0.035, result.Normal,
-            result.Material, groundColor
+local function surfaceAt(position, floorOnly)
+    if typeof(position) ~= "Vector3" then return nil end
+    local base = arenaBase()
+    if not base or base:GetAttribute("ShrinkBoundaryActive") == true then return nil end
+    local platforms = base.Parent:FindFirstChild("Platforms")
+    surfaceQuery.FilterDescendantsInstances = (floorOnly or not platforms)
+        and {base} or {base, platforms}
+    -- Impact positions are already authored near the ground: a distant
+    -- roof above or a pretend floor under an empty spot is not the hit.
+    local result = workspace:Raycast(position + Vector3.new(0, 2.5, 0),
+        Vector3.new(0, -11, 0), surfaceQuery)
+    local support = result and result.Instance
+    if not support or not support:IsA("BasePart")
+        or (support ~= base and (floorOnly or not platforms or support.Parent ~= platforms))
+        or not support.CanCollide or not support.Anchored or support.Transparency >= 0.75
+        or result.Normal.Y < 0.62 or support:GetAttribute("CollapsePhase") ~= nil then
+        return nil
     end
-
-    return position, Vector3.new(0, 1, 0),
-        Enum.Material.Slate, Color3.fromRGB(112, 105, 99)
+    local shutter = support:GetAttribute("BridgeShutterPhase")
+    if shutter ~= nil and shutter ~= "Idle" then return nil end
+    local p, size = support.CFrame:PointToObjectSpace(result.Position), support.Size
+    local clearance = DisasterResidue.edgeClearance(size.X, size.Z, p.X, p.Z)
+    if clearance < 0.65 then return nil end
+    return result.Position + result.Normal * 0.035, result.Normal,
+        result.Material, support.Color, support, clearance
 end
 
 local function flatCFrame(position, normal, yaw)
@@ -154,12 +199,13 @@ local function fadeLater(part, lifetime, settlement)
     Debris:AddItem(part, lifetime + 0.05)
 end
 
-local function makeDisc(name, position, diameter, profile, transparency, lifetime)
-    local surface, normal = surfaceAt(position)
+local function makeDisc(name, position, diameter, profile, transparency, lifetime, floorOnly)
+    local surface, normal, _, _, support, clearance = surfaceAt(position, floorOnly)
     if not surface then
         return
     end
 
+    diameter = math.min(diameter, clearance * 2)
     local disc = makePart(
         name,
         Vector3.new(0.035, diameter, diameter),
@@ -169,15 +215,17 @@ local function makeDisc(name, position, diameter, profile, transparency, lifetim
         transparency
     )
     disc.Shape = Enum.PartType.Cylinder
+    linkSurface(disc, support)
     fadeLater(disc, lifetime)
 end
 
-local function makeCracks(name, position, radius, profile, count, lifetime)
-    local surface, normal = surfaceAt(position)
+local function makeCracks(name, position, radius, profile, count, lifetime, floorOnly)
+    local surface, normal, _, _, support, clearance = surfaceAt(position, floorOnly)
     if not surface then
         return
     end
 
+    radius = math.min(radius, clearance)
     local base = flatCFrame(surface, normal, 0)
     for i = 1, count do
         local angle = ((i - 1) / count) * 360 + ((i * 31) % 17)
@@ -192,6 +240,7 @@ local function makeCracks(name, position, radius, profile, count, lifetime)
             profile.Material,
             0.38
         )
+        linkSurface(line, support)
         fadeLater(line, lifetime)
     end
 end
@@ -219,12 +268,13 @@ local function trimBudget(reserve)
     end
 end
 
-local function makeFragments(position, radius, profile, count, lifetime)
-    local surface, normal = surfaceAt(position)
+local function makeFragments(position, radius, profile, count, lifetime, floorOnly)
+    local surface, normal, _, _, support, clearance = surfaceAt(position, floorOnly)
     if not surface then
         return
     end
 
+    radius = math.min(radius, clearance)
     local base = flatCFrame(surface, normal, 0)
     for i = 1, count do
         local angle = ((i - 1) / count) * math.pi * 2 + ((i * 17) % 13) * 0.04
@@ -252,6 +302,7 @@ local function makeFragments(position, radius, profile, count, lifetime)
             profile.Material,
             0.20
         )
+        linkSurface(shard, support)
         fadeLater(shard, lifetime)
     end
 end
@@ -286,12 +337,13 @@ local function impactResidue(payload)
     local profile = DisasterResidue.get(disasterId)
     if not profile then return end
 
-    local surface, normal, groundMaterial, groundColor = surfaceAt(position)
+    local surface, normal, groundMaterial, groundColor, support, clearance = surfaceAt(position)
     if not surface then return end
     -- Exactly one arena raycast per eligible event; all pieces share the same
     -- surface normal. Ground scar silhouettes remain client-only.
     local frame = flatCFrame(surface, normal, 0)
-    local radius = math.max(2, ImpactSetpieceRules.safeRadius(payload.radius))
+    local radius = math.min(ImpactSetpieceRules.safeRadius(payload.radius), clearance / 0.64)
+    if radius < 2 then return end
     local reduced = player:GetAttribute("ReduceMotion") == true
     trimBudget(ImpactSurfaceScarKit.partCount(quality.Name, reduced))
     local pieces = ImpactSurfaceScarKit.build(
@@ -300,6 +352,7 @@ local function impactResidue(payload)
     )
     local lifetime = DisasterResidue.impactLifetime(quality.Name)
     for _, piece in ipairs(pieces) do
+        linkSurface(piece, support)
         piece:SetAttribute("ResidueCreatedAt", os.clock())
         local aging = ImpactSurfaceScarKit.settlement(
             quality.Name, reduced, piece.Color, lifetime
@@ -393,8 +446,8 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
             if remainingParts(partLimit) < AftermathSurfaceKit.count(quality.Name) then
                 return
             end
-            local surface, normal = surfaceAt(position)
-            if surface then
+            local surface, normal, _, _, support, clearance = surfaceAt(position, true)
+            if surface and clearance >= 2.8 then
                 local frame = flatCFrame(surface, normal, (seed * 47) % 180)
                 local variant = tostring(base.Parent:GetAttribute("VariantId") or "Classic")
                 local pieces = AftermathSurfaceKit.build(
@@ -403,6 +456,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                     tostring(index) .. "_" .. tostring(i),
                     VisualTheme.arena(variant))
                 for _, piece in ipairs(pieces) do
+                    linkSurface(piece, support)
                     piece:SetAttribute("ResidueCreatedAt", os.clock())
                     local settling = DisasterResidue.settlement(
                         id, quality.Name,
@@ -417,9 +471,9 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
             or profile.Kind == "edge"
         then
             local yaw = (seed * 47) % 180
-            local surface, normal = surfaceAt(position)
+            local surface, normal, _, _, support, clearance = surfaceAt(position, true)
             if surface then
-                local length = profile.Kind == "edge" and 7.5 or 5.5
+                local length = math.min(profile.Kind == "edge" and 7.5 or 5.5, clearance * 1.95)
                 local trace = makePart(
                     id .. "ResultTrace" .. i,
                     Vector3.new(0.12, 0.025, length),
@@ -428,6 +482,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                     profile.Material,
                     quality.Name == "Low" and 0.76 or 0.62
                 )
+                linkSurface(trace, support)
                 fadeLater(trace, lifetime)
             end
         else
@@ -439,7 +494,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                 diameter,
                 profile,
                 quality.Name == "Low" and 0.78 or 0.64,
-                lifetime
+                lifetime, true
             )
 
             if quality.Name == "High"
@@ -451,7 +506,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                 if cracks > 0 then
                     makeCracks(
                         id .. "ResultCrack" .. i .. "_",
-                        position, diameter * 0.72, profile, cracks, lifetime
+                        position, diameter * 0.72, profile, cracks, lifetime, true
                     )
                 end
                 local fragments = math.min(
@@ -461,7 +516,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                 if fragments > 0 then
                     makeFragments(
                         position, diameter * 0.62, profile,
-                        fragments, lifetime
+                        fragments, lifetime, true
                     )
                 end
             elseif quality.Name == "High" and profile.Kind == "frost" then
@@ -469,7 +524,7 @@ local function resultResidueFor(id, index, count, base, quality, partLimit)
                 if fragments > 0 then
                     makeFragments(
                         position, diameter * 0.50, profile,
-                        fragments, lifetime
+                        fragments, lifetime, true
                     )
                 end
             end
@@ -479,7 +534,7 @@ end
 
 local function playResultResidue()
     local base = arenaBase()
-    if not base then return false end
+    if not base or base:GetAttribute("ShrinkBoundaryActive") == true then return false end
     local quality = tier()
     if #lastIds == 0 then return true end
     local partLimit = DisasterResidue.impactPartLimit(quality.Name)
@@ -510,7 +565,7 @@ end
 impactEvent.OnClientEvent:Connect(impactResidue)
 workspace.ChildAdded:Connect(warningResidue)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     -- A malformed snapshot must not tear down the client visual controller.
     local snapshot = type(state) == "table" and state or {}
     local incoming = tonumber(snapshot.roundNumber)
@@ -527,6 +582,7 @@ stateEvent.OnClientEvent:Connect(function(state)
 
     previousPhase = phase
     phase = tostring(snapshot.phase or "waiting")
+    arenaId = snapshot.arenaId
 
     if phase == "round" then
         local ids = {}
@@ -542,7 +598,7 @@ stateEvent.OnClientEvent:Connect(function(state)
             -- scars from the previous round as well as fade old surfaces.
             clearResidue(0.18)
         end
-    elseif previousPhase == "round" and phase == "result" then
+    elseif previousPhase == "round" and phase == "result" and not newRound then
         roundToken += 1
         resultWithRetry(roundToken, 3)
     elseif (phase == "ready" or phase == "intermission"
@@ -550,7 +606,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         -- Avoid re-tweening the same scars every RoundState heartbeat.
         clearResidue(0.28)
     end
-end)
+end))
 
 -- Avoid carrying residue from a discarded map into the next streamed arena.
 workspace.ChildRemoved:Connect(function(child)

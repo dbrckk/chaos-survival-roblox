@@ -35,18 +35,25 @@ Shield.BotReach = 7.5
 local activeRound = nil
 local COPY_TAG = "ChaosBlastShieldCopy"
 
-function Shield.linkOpportunity(stations, entry, now)
+-- Latest instant to START holding the second generator. The safety
+-- margin is shared by the invitation, local clock and bot decisions.
+local LINK_START_MARGIN = Shield.HoldSeconds + 0.15
+function Shield.linkStartDeadline(stations, entry, now)
     if entry.floorValid ~= true or entry.readyAt > now or entry.activeUntil > now then
-        return false
+        return nil
     end
+    local deadline
     for _, other in ipairs(stations) do
-        if other ~= entry and other.floorValid == true and other.model.Parent
-            and other.activeUntil > now + Shield.HoldSeconds + 0.15 then
-            return true
+        if other ~= entry and other.floorValid == true and other.model.Parent then
+            local latestStart = other.activeUntil - LINK_START_MARGIN
+            if latestStart > now and (not deadline or latestStart > deadline) then
+                deadline = latestStart
+            end
         end
     end
-    return false
+    return deadline
 end
+
 Shield.Offsets = {
     -- Visible from the initial eight spawn pads: every first-minute
     -- participant is within 24 studs of at least one real defense zone.
@@ -147,7 +154,7 @@ local function createTimer(banner, palette)
     label.Name = "TimeRemaining"
     label.AnchorPoint = Vector2.new(0.5, 0)
     label.Position = UDim2.new(0.5, 0, 1, -16)
-    label.Size = UDim2.fromOffset(98, 16)
+    label.Size = UDim2.fromOffset(112, 16)
     label.BackgroundColor3 = Color3.fromRGB(15, 29, 41)
     label.BackgroundTransparency = 0.18
     label.BorderSizePixel = 0
@@ -161,6 +168,14 @@ local function createTimer(banner, palette)
     corner.CornerRadius = UDim.new(0, 4)
     corner.Parent = label
     CollectionService:AddTag(label, CLOCK_TAG)
+end
+
+-- Publish the actual server-authored volume for world clock copy only.
+-- Damage still uses contains/linkContains and the server's live floor.
+local function advertiseCoverage(model, from, to)
+    model:SetAttribute("ShieldCoverageA", from)
+    if to then model:SetAttribute("ShieldCoverageB", to) end
+    model:SetAttribute("ShieldCoverageExtent", Vector3.new(Shield.Radius, Shield.Height, Shield.LinkHalfWidth))
 end
 
 -- Four large defensive machines can create up to SIX real, temporary
@@ -179,6 +194,7 @@ local function makeLink(folder, from, to, variant)
     model.Name = "ShieldCorridor" .. from.index .. "_" .. to.index
     model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
     model:SetAttribute("ShieldCorridor", true)
+    advertiseCoverage(model, from.center, to.center)
     model:SetAttribute("LinkedStations", 2)
     model:SetAttribute("ShieldCorridorActive", false)
     model:SetAttribute("ShieldAbsorbedDamage", 0)
@@ -244,6 +260,7 @@ local function build(folder, ground, index, variant)
     model.Name = "EmergencySkyShield" .. index
     model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
     model:SetAttribute("EmergencyTeamShield", true)
+    advertiseCoverage(model, ground)
     model:SetAttribute("ShieldIndex", index)
     model:SetAttribute("ShieldPhase", "Ready")
     model:SetAttribute("ShieldActiveUntil", 0)
@@ -443,12 +460,29 @@ local function protectionDeadline(round, position, now)
     return deadline
 end
 
--- Score ONLY server-verified live humans that would gain a new protective
--- zone or an actually connected corridor. The bot can also prepare a
--- replacement when existing protection has under 3 seconds remaining.
--- Unprotected humans outrank near-expiry refreshes (3:1).
-local function humanBeneficiary(round, entry, now)
+-- Estimate the walk to the real 4.3-stud hold position, not to the
+-- centre of the decorative console. No speed or movement is altered.
+function Shield.walkToHoldSeconds(distance, walkSpeed)
+    if type(distance) ~= "number" or distance < 0 or distance ~= distance
+        or distance >= math.huge then return nil end
+    if distance <= 4.3 then return 0 end
+    if type(walkSpeed) ~= "number" or walkSpeed < 1 or walkSpeed ~= walkSpeed
+        or walkSpeed >= math.huge then return nil end
+    return (distance - 4.3) / math.min(walkSpeed, 28)
+end
+
+function Shield.botBenefitScore(now, travel, currentUntil, proposedUntil)
+    -- Avoid trading a protected ally's longer field for a corridor about
+    -- to expire. Unprotected at arrival outranks a short extension (3:1).
+    if not proposedUntil or proposedUntil <= currentUntil + 0.35
+        or proposedUntil <= now + travel + LINK_START_MARGIN then return 0 end
+    local remaining = currentUntil - (now + travel)
+    return remaining <= 0 and 3 or (remaining < 3 and 1 or 0)
+end
+
+local function humanBeneficiary(round, entry, now, travel)
     local score = 0
+    local predictedStart = now + (travel or 0)
     for _, player in ipairs(round.ctx.Contestants or {}) do
         if player.Parent == Players
             and player:GetAttribute("DataLoaded") == true
@@ -459,31 +493,25 @@ local function humanBeneficiary(round, entry, now)
             if hum and hum.Health > 0 and root and root:IsA("BasePart")
                 and root:IsDescendantOf(workspace) then
                 local position = root.Position
-                local wouldCover = Shield.contains(
-                    entry.center, position, entry.groundY)
-                if not wouldCover then
-                    -- A new corridor is possible only if its OTHER
-                    -- physical endpoint is live long enough to complete
-                    -- the real hold. Never claim a non-existent link.
+                local proposedUntil
+                if Shield.contains(entry.center, position, entry.groundY) then
+                    proposedUntil = predictedStart + Shield.HoldSeconds + Shield.Duration
+                else
                     for _, other in ipairs(round.stations) do
                         if other ~= entry and other.model.Parent == round.folder
                             and other.floorValid
-                            and other.activeUntil > now + Shield.HoldSeconds
+                            and other.activeUntil > predictedStart + LINK_START_MARGIN
                             and Shield.linkContains(other.center, entry.center,
                                 position, entry.groundY) then
-                            wouldCover = true
-                            break
+                            local endsAt = math.min(other.activeUntil,
+                                predictedStart + Shield.HoldSeconds + Shield.Duration)
+                            proposedUntil = math.max(proposedUntil or 0, endsAt)
                         end
                     end
                 end
-                if wouldCover then
-                    local remaining = protectionDeadline(
-                        round, position, now) - now
-                    if remaining <= 0 then
-                        score += 3
-                    elseif remaining < 3 then
-                        score += 1
-                    end
+                if proposedUntil then
+                    score += Shield.botBenefitScore(now, travel or 0,
+                        protectionDeadline(round, position, now), proposedUntil)
                 end
             end
         end
@@ -502,9 +530,9 @@ function Shield.releaseBot(model)
     end
 end
 
-function Shield.botOpportunity(model, now, preferred)
+function Shield.botOpportunity(model, now, preferred, corridorBlocked)
     local round = activeRound
-    local root = botRoot(model)
+    local root, humanoid = botRoot(model)
     if not round or not round.active() or not round.ctx.Active()
         or not root or type(now) ~= "number"
         or not round.folder.Parent then return nil end
@@ -521,10 +549,14 @@ function Shield.botOpportunity(model, now, preferred)
             and math.abs(delta.Y) < 8
             and flat <= Shield.BotApproachRadius
             and (preferred == nil or preferred == entry.core) then
-            local useful, score = humanBeneficiary(round, entry, now)
-            if useful and (score > bestScore
-                or (score == bestScore and flat < nearest)) then
-                chosen, nearest, bestScore = entry, flat, score
+            local travel = Shield.walkToHoldSeconds(flat, humanoid.WalkSpeed)
+            if travel ~= nil then
+                local useful, score = humanBeneficiary(round, entry, now, travel)
+                local approach = Vector3.new(entry.core.Position.X, root.Position.Y, entry.core.Position.Z)
+                if useful and (score > bestScore or (score == bestScore and flat < nearest))
+                    and (not corridorBlocked or not corridorBlocked(root.Position, approach)) then
+                    chosen, nearest, bestScore = entry, flat, score
+                end
             end
         end
     end
@@ -605,7 +637,7 @@ function Shield.activate(entry, actor, fromBot)
 
     -- A single wake hides the invitation once the remaining overlap is
     -- too short to hold the second prompt, before the first field expires.
-    task.delay(Shield.Duration - Shield.HoldSeconds - 0.14, function()
+    task.delay(Shield.Duration - LINK_START_MARGIN + 0.01, function()
         if round.active() and entry.generation == ticket and round.refreshLinks then
             round.refreshLinks()
         end
@@ -635,8 +667,8 @@ function Shield.activate(entry, actor, fromBot)
     return true
 end
 
-function Shield.activateBot(model, now, preferred)
-    local _, core = Shield.botOpportunity(model, now, preferred)
+function Shield.activateBot(model, now, preferred, corridorBlocked)
+    local _, core = Shield.botOpportunity(model, now, preferred, corridorBlocked)
     if not core then return false end
     local round = activeRound
     if not round then return false end
@@ -672,6 +704,7 @@ function Shield.start(ctx)
     local folder = Instance.new("Folder")
     folder.Name = "EmergencySkyShields"
     folder:SetAttribute("ServerAuthoritative", true)
+    folder:SetAttribute("ShieldRoundNumber", ctx.RoundNumber)
     folder.Parent = arena
     ctx.Cleanup[#ctx.Cleanup + 1] = folder
     local stations = {}
@@ -702,6 +735,7 @@ function Shield.start(ctx)
             entry.prompt.Enabled = false
             if entry.model.Parent then
                 setPhase(entry, "Offline")
+                entry.model:SetAttribute("ShieldLinkStartUntil", nil)
             end
         end
     end
@@ -782,12 +816,23 @@ function Shield.start(ctx)
             end
         end
         folder:SetAttribute("ActiveShieldGenerators", activeCount)
+        local serverNow = workspace:GetServerTimeNow()
         for _, entry in ipairs(stations) do
-            if entry.model.Parent == folder and entry.prompt.Enabled then
-                local canLink = Shield.linkOpportunity(stations, entry, now)
-                entry.prompt.ActionText = canLink and "LINK SHIELDS" or "PROTECT TEAM"
-                entry.label.Text = canLink and "LINK AVAILABLE\nHOLD TO CONNECT"
-                    or "TEAM SHIELD\nHOLD TO ACTIVATE"
+            if entry.model.Parent == folder then
+                local deadline = entry.prompt.Enabled
+                    and Shield.linkStartDeadline(stations, entry, now) or nil
+                -- Shrink refreshes may run very often. Do not replicate
+                -- a newly converted timestamp if the source did not change.
+                if entry.linkStartDeadline ~= deadline then
+                    entry.linkStartDeadline = deadline
+                    entry.model:SetAttribute("ShieldLinkStartUntil",
+                        deadline and serverNow + (deadline - now) or nil)
+                end
+                if entry.prompt.Enabled then
+                    entry.prompt.ActionText = deadline and "LINK SHIELDS" or "PROTECT TEAM"
+                    entry.label.Text = deadline and "LINK AVAILABLE\nHOLD TO CONNECT"
+                        or "TEAM SHIELD\nHOLD TO ACTIVATE"
+                end
             end
         end
         local linkedCount = 0
@@ -922,7 +967,7 @@ function Shield.start(ctx)
                         math.floor(link.absorbed))
                     link.label.Text = "TEAM LINK ACTIVE\n"
                         .. tostring(math.floor(link.absorbed)) .. " HP SAVED"
-                end
+                end, "Corridor"
             end
         end
         return damage

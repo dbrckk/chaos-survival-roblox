@@ -884,6 +884,67 @@ function JumpRouteCueRules.nextPhysical(from, orderedPlatforms, arenaCenter, var
     return nil
 end
 
+-- Shared with server ParkourFlow. Ordinary Sky Spine crossings may be
+-- useful to survive but are not scored jumps. Harbor's authored freight
+-- gaps are the only flat exception; their direction is scored separately.
+function JumpRouteCueRules.scoredLink(from, to, pieces, center, variant)
+    if not walkable(from) or not walkable(to) or not from.Parent
+        or from.Parent ~= to.Parent or from:GetAttribute("CollapsePhase") ~= nil
+        or to:GetAttribute("CollapsePhase") ~= nil then return false end
+
+    local skywayFrom = from:GetAttribute("HarborSkywayLane")
+    local skywayTo = to:GetAttribute("HarborSkywayLane")
+    if skywayFrom ~= nil or skywayTo ~= nil then
+        if variant ~= "Harbor" or not JumpRouteCueRules.skywayLeap(from, to) then return false end
+        if skywayFrom == nil then
+            return JumpRouteCueRules.nextSkyway(from, pieces) == to
+        end
+        return JumpRouteCueRules.nextSkyway(from, pieces, 1) == to
+            or JumpRouteCueRules.nextSkyway(from, pieces, -1) == to
+    end
+
+    if not JumpRouteCueRules.jumpable(from, to) then return false end
+    if JumpRouteCueRules.nextPhysical(from, pieces, center, variant) == to then return true end
+    if from:GetAttribute("PerimeterStep") == 5 then
+        local first, flank = JumpRouteCueRules.forkOptions(from, pieces)
+        return to == first or to == flank
+    end
+    if from:GetAttribute("PerimeterStep") == 6 then
+        local first, detour = JumpRouteCueRules.crosslinkOptions(from, pieces)
+        return to == first or to == detour
+    end
+    return false
+end
+
+-- Keep the candidate set authored and bounded. Unlike an ordinary coach
+-- detour, an arbitrary different tier must not imply challenge progress.
+-- A stepped Harbor run retains its observed direction instead of
+-- recommending a bounce back across the last gap.
+function JumpRouteCueRules.nextScoredJump(from, pieces, center, variant, direction, isClear)
+    if not JumpRouteCueRules.safeLandingTarget(from) then return nil end
+    local primary = JumpRouteCueRules.nextPhysical(from, pieces, center, variant, direction)
+    local function usable(candidate)
+        return candidate and JumpRouteCueRules.scoredLink(from, candidate, pieces, center, variant)
+            and (not isClear or isClear(from, candidate))
+    end
+    if usable(primary) then return primary end
+    if from:GetAttribute("HarborSkywayLane") ~= nil then
+        if direction == 1 or direction == -1 then return nil end
+        for _, alternateDirection in ipairs({1, -1}) do
+            local alternate = JumpRouteCueRules.nextSkyway(from, pieces, alternateDirection)
+            if alternate ~= primary and usable(alternate) then return alternate end
+        end
+    else
+        local step = from:GetAttribute("PerimeterStep")
+        local first, alternate
+        if step == 5 then first, alternate = JumpRouteCueRules.forkOptions(from, pieces) end
+        if step == 6 then first, alternate = JumpRouteCueRules.crosslinkOptions(from, pieces) end
+        if first ~= primary and usable(first) then return first end
+        if alternate ~= primary and usable(alternate) then return alternate end
+    end
+    return nil
+end
+
 -- Emergency-only reverse movement. Never used by ParkourFlow: escaping
 -- a failing slab is not a new progression edge or a source of mastery XP.
 -- Physical validation is required and bounded independently of map size.

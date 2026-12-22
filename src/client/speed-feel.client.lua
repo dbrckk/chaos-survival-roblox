@@ -2,29 +2,39 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
+local Shared = ReplicatedStorage.Shared
+local VfxQuality = require(Shared.VfxQuality)
+local SpeedFeelRules = require(Shared.SpeedFeelRules)
+local RoundSnapshotOrder = require(Shared.RoundSnapshotOrder)
+local MobileHudNotices = require(Shared.MobileHudNotices)
 
 local player = Players.LocalPlayer
+local touch = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
-local roundPhase = "waiting"
-local lastRoundNumber = nil
+local roundState
+local samplerRunning = false
+local removingCharacter
+local strength, bias = 0, 0
+local active = false
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "SpeedFeel"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 18
+gui.DisplayOrder = 16
+gui.Enabled = false
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local streaks = {}
-
-local function makeStreak(name, position, size, rotation)
+local function makeStreak(side, layer, y, width, rotation)
     local frame = Instance.new("Frame")
-    frame.Name = name
+    frame.Name = (side == -1 and "Left" or "Right") .. layer
     frame.AnchorPoint = Vector2.new(0.5, 0.5)
-    frame.Position = position
-    frame.Size = size
-    frame.Rotation = rotation
-    frame.BackgroundColor3 = Color3.fromRGB(195, 230, 255)
+    frame.Position = UDim2.fromScale(side == -1 and 0.042 or 0.958, y)
+    frame.Size = UDim2.new(touch and width * 0.62 or width, 0, 0, layer == 1 and 3 or 2)
+    frame.Rotation = rotation * side
+    frame.BackgroundColor3 = layer == 1 and Color3.fromRGB(165, 235, 248)
+        or Color3.fromRGB(113, 197, 234)
     frame.BackgroundTransparency = 1
     frame.BorderSizePixel = 0
     frame.Visible = false
@@ -37,122 +47,109 @@ local function makeStreak(name, position, size, rotation)
     local gradient = Instance.new("UIGradient")
     gradient.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 1),
-        NumberSequenceKeypoint.new(0.28, 0.42),
-        NumberSequenceKeypoint.new(0.72, 0.42),
+        NumberSequenceKeypoint.new(0.36, 0.18),
+        NumberSequenceKeypoint.new(0.64, 0.18),
         NumberSequenceKeypoint.new(1, 1),
     })
     gradient.Parent = frame
 
-    streaks[#streaks + 1] = frame
+    streaks[#streaks + 1] = {frame = frame, side = side, layer = layer}
 end
 
-makeStreak("LeftUpper", UDim2.fromScale(0.08, 0.26), UDim2.fromScale(0.15, 0.006), -18)
-makeStreak("LeftMid", UDim2.fromScale(0.06, 0.44), UDim2.fromScale(0.18, 0.006), -8)
-makeStreak("LeftLow", UDim2.fromScale(0.08, 0.66), UDim2.fromScale(0.15, 0.006), 18)
-makeStreak("LeftBottom", UDim2.fromScale(0.12, 0.80), UDim2.fromScale(0.12, 0.005), 28)
-
-makeStreak("RightUpper", UDim2.fromScale(0.92, 0.26), UDim2.fromScale(0.15, 0.006), 18)
-makeStreak("RightMid", UDim2.fromScale(0.94, 0.44), UDim2.fromScale(0.18, 0.006), 8)
-makeStreak("RightLow", UDim2.fromScale(0.92, 0.66), UDim2.fromScale(0.15, 0.006), -18)
-makeStreak("RightBottom", UDim2.fromScale(0.88, 0.80), UDim2.fromScale(0.12, 0.005), -28)
-
-local function qualityScale()
-    local profile = VfxQuality.deviceTier(
-        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
-    local scale = profile.Name == "Low" and 0.35 or (profile.Name == "Medium" and 0.68 or 1)
-    if player:GetAttribute("ReduceMotion") == true then
-        scale *= 0.16
+for _, side in ipairs({-1, 1}) do
+    makeStreak(side, 1, 0.43, 0.12, 8)
+    if not touch then
+        makeStreak(side, 2, 0.57, 0.10, -12)
+        makeStreak(side, 3, 0.32, 0.095, 21)
     end
-    return scale
 end
 
-local phaseOffset = 0
-local anyVisible = false
+local function hide()
+    strength, bias = 0, 0
+    if not active then return end
+    active = false
+    gui.Enabled = false
+    for _, streak in ipairs(streaks) do streak.frame.Visible = false end
+end
 
-local function hideStreaks()
-    if not anyVisible then
-        return
-    end
+local function budget()
+    if not roundState or roundState.phase ~= "round" or roundState.botShowdown == true
+        or player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then return 0 end
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
+    local owner = touch and MobileHudNotices.current() or nil
+    return SpeedFeelRules.budget(tier.Name, touch, player:GetAttribute("OptionalVfxPressure"),
+        player:GetAttribute("ReduceMotion") == true, roundState.blackoutStage == "Dark",
+        owner == "imminent-hazard" or owner == "shrinking-edge")
+end
 
-    anyVisible = false
+local function ownView()
+    local character = player.Character
+    if not character or character == removingCharacter then return nil end
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local camera = workspace.CurrentCamera
+    local subject = camera and camera.CameraSubject
+    if not root or not root:IsA("BasePart") or not humanoid or humanoid.Health <= 0
+        or not camera or camera.CameraType == Enum.CameraType.Scriptable or not subject
+        or (subject ~= humanoid and not subject:IsDescendantOf(character)) then return nil end
+    return root, camera
+end
+
+local function draw(root, camera, count, elapsed)
+    local velocity, right = root.AssemblyLinearVelocity, camera.CFrame.RightVector
+    local target, direction = SpeedFeelRules.signal(velocity.X, velocity.Z, right.X, right.Z)
+    local step = math.clamp(elapsed * (target > strength and 8 or 10), 0, 1)
+    strength += (target - strength) * step
+    bias += (direction - bias) * step
+    if strength < 0.035 then hide() return end
+
+    active = true
+    gui.Enabled = true
     for _, streak in ipairs(streaks) do
-        streak.Visible = false
-        streak.BackgroundTransparency = 1
+        local opacity = streak.layer <= count / 2
+            and SpeedFeelRules.edgeOpacity(strength, bias, streak.side, streak.layer, touch) or 0
+        streak.frame.Visible = opacity > 0.025
+        streak.frame.BackgroundTransparency = 1 - opacity
     end
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    local candidate = tonumber(state.roundNumber)
-    local number = candidate and candidate == candidate
-        and candidate >= 1 and candidate < math.huge
-        and candidate == math.floor(candidate) and candidate or nil
-    if number and lastRoundNumber and number < lastRoundNumber then return end
-    if number then lastRoundNumber = number end
-    roundPhase = tostring(state.phase or "waiting")
-    if roundPhase ~= "round" then hideStreaks() end
+local function refresh()
+    local count = budget()
+    if count <= 0 then hide() return end
+    if samplerRunning then return end
+    samplerRunning = true
+    task.spawn(function()
+        local elapsed = 0.08
+        while gui.Parent do
+            local limit = budget()
+            if limit <= 0 then break end
+            local root, camera = ownView()
+            if root then draw(root, camera, limit, elapsed) else hide() end
+            elapsed = task.wait(root and (active and 0.065 or 0.10) or 0.18)
+        end
+        samplerRunning = false
+        hide()
+    end)
+end
+
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    if not roundState or state.roundNumber ~= roundState.roundNumber then hide() end
+    roundState = state
+    refresh()
+end))
+for _, key in ipairs({
+    "RoundParticipant", "RoundEliminated", "VfxQualityTier", "OptionalVfxPressure", "ReduceMotion",
+}) do
+    player:GetAttributeChangedSignal(key):Connect(refresh)
+end
+if touch then MobileHudNotices.Changed:Connect(refresh) end
+player.CharacterRemoving:Connect(function(character)
+    removingCharacter = character
+    hide()
 end)
-
-task.spawn(function()
-    while true do
-        local character = player.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        local camera = workspace.CurrentCamera
-        local followsCharacter = camera ~= nil and humanoid ~= nil
-            and camera.CameraType ~= Enum.CameraType.Scriptable
-            and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0
-            and camera.CameraSubject ~= nil
-            and (camera.CameraSubject == humanoid
-                or camera.CameraSubject:IsDescendantOf(character))
-        local active = roundPhase == "round"
-            and player:GetAttribute("RoundParticipant") == true
-            and player:GetAttribute("RoundEliminated") ~= true
-            and player:GetAttribute("ReduceMotion") ~= true
-            and humanoid ~= nil and humanoid.Health > 0
-            and root ~= nil and root:IsA("BasePart")
-            and followsCharacter
-
-        if not active then
-            hideStreaks()
-            task.wait(0.40)
-            continue
-        end
-
-        local velocity = root.AssemblyLinearVelocity
-        local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-        local intensity = math.clamp((speed - 19) / 17, 0, 1) * qualityScale()
-
-        if intensity <= 0.035 then
-            hideStreaks()
-            task.wait(0.12)
-            continue
-        end
-
-        anyVisible = true
-        phaseOffset = (phaseOffset + 1) % 6
-
-        for index, streak in ipairs(streaks) do
-            local localIntensity = intensity
-                * (0.72 + (((index + phaseOffset) % 3) * 0.11))
-            streak.Visible = localIntensity > 0.035
-            if streak.Visible then
-                streak.BackgroundTransparency = math.clamp(
-                    0.94 - localIntensity * 0.55,
-                    0.38,
-                    0.94
-                )
-                streak.Position = UDim2.new(
-                    streak.Position.X.Scale,
-                    ((index + phaseOffset) % 2 == 0) and 2 or -2,
-                    streak.Position.Y.Scale,
-                    0
-                )
-            else
-                streak.BackgroundTransparency = 1
-            end
-        end
-
-        task.wait(0.08)
-    end
+player.CharacterAdded:Connect(function()
+    removingCharacter = nil
+    refresh()
 end)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hide)

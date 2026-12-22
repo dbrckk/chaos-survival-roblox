@@ -146,6 +146,9 @@ function PromenadeArchitecture.decorate(decor, platform, index, definition,
     -- the deck edges. Nothing presents a fake playable upper surface.
     count += variantEquipment(decor, platform, index,
         variant, theme, height + crownHeight)
+    -- The cosmetic listener only needs the decks that actually own arches.
+    -- Tag after successful construction, not every platform or walkable span.
+    if count >= 6 then platform:AddTag("ChaosStructuralGateway") end
     assert(count <= 9, "Monumental promenade arch exceeded part budget")
     return count
 end

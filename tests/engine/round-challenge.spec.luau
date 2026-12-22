@@ -11,8 +11,9 @@ describe("Round challenge", function()
         expect(RoundChallenge.forRound(3).Id).toBe("DANGER_DANCE")
         expect(RoundChallenge.forRound(4).Id).toBe("MOMENTUM_3")
         expect(RoundChallenge.forRound(5).Id).toBe("FLOW_CHAIN")
-        expect(RoundChallenge.forRound(6).Id).toBe("MIX_IT_UP")
-        expect(RoundChallenge.forRound(7).Id).toBe("SHARD_HUNT")
+        expect(RoundChallenge.forRound(6).Id).toBe("ARENA_CIRCUIT")
+        expect(RoundChallenge.forRound(7).Id).toBe("PARKOUR_RUN")
+        expect(RoundChallenge.forRound(8).Id).toBe("SHARD_HUNT")
     end)
 
     it("uses survival itself as the newcomer challenge", function()
@@ -41,7 +42,8 @@ describe("Round challenge", function()
         local danger = RoundChallenge.Definitions[3]
         local momentum = RoundChallenge.Definitions[4]
         local flow = RoundChallenge.Definitions[5]
-        local variety = RoundChallenge.Definitions[6]
+        local circuit = RoundChallenge.Definitions[6]
+        local parkour = RoundChallenge.Definitions[7]
 
         expect(RoundChallenge.progress(shard, 2, 99, 99, 99, 0)).toBe(2)
         expect(RoundChallenge.progress(pads, 99, 1, 99, 99, 0)).toBe(1)
@@ -49,8 +51,10 @@ describe("Round challenge", function()
         expect(RoundChallenge.progress(momentum, 99, 99, 99, 3, 0)).toBe(3)
         expect(RoundChallenge.progress(flow, 0, 0, 0, 0, 2)).toBe(1)
         expect(RoundChallenge.progress(flow, 9, 9, 9, 9, 0)).toBe(0)
-        expect(RoundChallenge.progress(variety, 1, 1, 0, 0, 0)).toBe(2)
-        expect(RoundChallenge.progress(variety, 0, 0, 1, 2, 0)).toBe(2)
+        expect(RoundChallenge.progress(circuit, 1, 1, 0, 0, 0)).toBe(2)
+        expect(RoundChallenge.progress(circuit, 3, 0, 1, 9, 0)).toBe(1)
+        expect(RoundChallenge.progress(circuit, 0, 1, 0, 0, 0, false, 0, 2)).toBe(2)
+        expect(RoundChallenge.progress(parkour, 9, 9, 9, 9, 9, true, 4, 1)).toBe(1)
     end)
 
     it("clamps progress and reports completion", function()

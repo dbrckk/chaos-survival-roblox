@@ -14,6 +14,8 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local FluxRelayRules = require(ReplicatedStorage.Shared.FluxRelayRules)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local PremiumJunctionHardware3DKit = require(
     script.Parent.PremiumJunctionHardware3DKit)
 
@@ -137,12 +139,16 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindProgressCamera)
 bindProgressCamera()
 
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
-stateEvent.OnClientEvent:Connect(function(data)
-    activeRound = type(data) == "table" and data.phase == "round"
-end)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(data)
+    activeRound = data.phase == "round" and (data.arenaId == nil or data.arenaId == "Crossroads")
+    if not activeRound then
+        hudEligible = false
+        refreshProgressVisibility()
+    end
+end))
 
 local function quality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice).Name
 end
 
 local function newPart(name, size, cf, tint, material, transparency)
@@ -163,6 +169,9 @@ local function newPart(name, size, cf, tint, material, transparency)
 end
 
 local function clear()
+    for _, entry in pairs(gates) do
+        if entry.triggerConnection then entry.triggerConnection:Disconnect() end
+    end
     for _, c in ipairs(connections) do
         c:Disconnect()
     end
@@ -293,13 +302,19 @@ local function makeGate(trigger)
     }
     gates[trigger] = entry
 
-    table.insert(connections, trigger:GetAttributeChangedSignal("FluxTriggeredAt"):Connect(function()
-        if not gates[trigger] then return end
+    entry.triggerConnection = trigger:GetAttributeChangedSignal("FluxTriggeredAt"):Connect(function()
+        local at = trigger:GetAttribute("FluxTriggeredAt")
+        if not activeRound or gates[trigger] ~= entry or not trigger:IsDescendantOf(workspace)
+            or type(at) ~= "number" then return end
+        local age = workspace:GetServerTimeNow() - at
+        if not (age >= -0.15 and age <= 0.60) then return end
         entry.blinkUntil = os.clock() + 0.3
         local camera = workspace.CurrentCamera
-        local withinEarshot = camera
-            and (camera.CFrame.Position - trigger.Position).Magnitude <= 95
-        if withinEarshot and player:GetAttribute("AudioMuted") ~= true then
+        local distance = camera and (camera.CFrame.Position - trigger.Position).Magnitude or math.huge
+        local mix = SoundService:FindFirstChild("ChaosSFX")
+        if distance <= 50 and mix and mix:IsA("SoundGroup")
+            and player:GetAttribute("AudioMuted") ~= true
+            and AudioMixRules.percent(player:GetAttribute("EffectsVolume")) > 0 then
             local tone = Instance.new("Sound")
             tone.Name = "FluxRelayChargeWhoosh"
             tone.SoundId = "rbxasset://sounds/electronicpingshort.wav"
@@ -308,14 +323,13 @@ local function makeGate(trigger)
                 + (tonumber(trigger:GetAttribute("FluxRelayIndex")) or 1) * 0.055
             tone.RollOffMaxDistance = 50
             tone.RollOffMinDistance = 5
-            tone.SoundGroup = SoundService:FindFirstChild("ChaosSFX")
+            tone.SoundGroup = mix
             tone.Parent = trigger
             tone:Play()
             Debris:AddItem(tone, 2)
         end
-        if player:GetAttribute("ReduceMotion") == true
-            or quality() == "Low"
-        then
+        if player:GetAttribute("ReduceMotion") == true or quality() == "Low"
+            or distance > (touchDevice and 65 or 88) then
             return
         end
         local rank = math.clamp(
@@ -368,14 +382,25 @@ local function makeGate(trigger)
             label.Font = Enum.Font.GothamBlack
             label.TextScaled = true
             label.TextColor3 = color
-            label.Text = rank == 3 and "FLUX MASTER ×3" or "FLUX WEAVE ×2"
+            label.Text = rank == 3
+                and (french and "MAÎTRE DU FLUX ×3" or "FLUX MASTER ×3")
+                or (french and "TISSAGE FLUX ×2" or "FLUX WEAVE ×2")
             label.Parent = badge
             local corner = Instance.new("UICorner")
             corner.CornerRadius = UDim.new(0, 8)
             corner.Parent = label
             Debris:AddItem(badge, 1.1)
         end
-    end))
+    end)
+end
+
+local function removeGate(trigger)
+    local entry = gates[trigger]
+    if not entry then return end
+    gates[trigger] = nil
+    if entry.triggerConnection then entry.triggerConnection:Disconnect() end
+    for _, piece in ipairs(entry.parts) do piece.part:Destroy() end
+    entry.label.Parent:Destroy()
 end
 
 local function renderHUD(serverTime)
@@ -525,6 +550,12 @@ local function render(now)
     local serverTime = workspace:GetServerTimeNow()
     renderJunctions()
     local nextParity = renderHUD(serverTime)
+    local participant = activeRound and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+    local readyAt = participant and player:GetAttribute("RoundFluxRelayPersonalReadyAt") or nil
+    local character = participant and player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local reduced = player:GetAttribute("ReduceMotion") == true
     for trigger, entry in pairs(gates) do
         if not trigger.Parent then
@@ -543,17 +574,23 @@ local function render(now)
         end
         local epoch = trigger:GetAttribute("FluxCycleEpoch")
         local offset = trigger:GetAttribute("FluxPhaseOffset")
-        local charged = epoch ~= nil and FluxRelayRules.charged(
-            serverTime, epoch, offset
-        )
+        local mode, seconds = "unknown", 0
+        if activeRound and trigger.CanTouch then
+            mode, seconds = FluxRelayRules.gateClock(serverTime, epoch, offset, readyAt)
+        end
+        local charged = mode == "open"
         local index = tonumber(trigger:GetAttribute("FluxRelayIndex"))
         local nextGate = charged
-            and (nextParity == 0 or nextParity == 1)
-            and index ~= nil and index % 2 == nextParity
-        local textStatus = nextGate
-            and (french and "WEAVE // SUITE" or "WEAVE // NEXT")
-            or (charged and (french and "FLUX // PRÊT" or "FLUX // READY")
-                or (french and "FLUX // RECHARGE" or "FLUX // CHARGING"))
+            and (nextParity == 0 or nextParity == 1) and index ~= nil and index % 2 == nextParity
+            and root ~= nil and humanoid ~= nil and humanoid.Health > 0
+            and FluxRelayRules.viableRoute(serverTime, epoch, offset,
+                (root.Position - trigger.Position).Magnitude, humanoid.WalkSpeed)
+        local textStatus = if nextGate then (french and "SUITE" or "NEXT")
+            elseif charged then (french and "OUVERT" or "OPEN")
+            elseif mode == "personal" then (french and "ATTENDS" or "WAIT")
+            elseif mode == "charge" then (french and "CHARGE" or "CHARGING")
+            else (french and "FLUX // HORS LIGNE" or "FLUX // OFFLINE")
+        if seconds > 0 then textStatus ..= string.format(" • %d s", seconds) end
         if textStatus ~= entry.lastStatus then
             entry.lastStatus = textStatus
             entry.label.Text = textStatus
@@ -598,15 +635,25 @@ local function bind(generated)
                 makeGate(obj)
             end
             connect(relays.ChildAdded, makeGate)
+            connect(relays.ChildRemoved, removeGate)
         end
         connect(generated.ChildAdded, function(obj)
             if obj.Name == "Arena" then task.defer(install) end
         end)
+        connect(generated.ChildRemoved, function(obj)
+            if obj == arena then task.defer(install) end
+        end)
         if arena then
+            connect(arena.ChildRemoved, function(obj)
+                if obj == mechanics then task.defer(install) end
+            end)
             connect(arena.ChildAdded, function(obj)
                 if obj.Name == "Mechanics" then task.defer(install) end
             end)
             if mechanics then
+                connect(mechanics.ChildRemoved, function(obj)
+                    if obj == relays then task.defer(install) end
+                end)
                 connect(mechanics.ChildAdded, function(obj)
                     if obj.Name == "FluxRelays" then task.defer(install) end
                 end)

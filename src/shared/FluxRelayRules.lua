@@ -104,6 +104,31 @@ function FluxRelayRules.canTrigger(active, contestant, health, serverTime, epoch
         and (tonumber(now) or 0) >= (tonumber(readyAt) or 0)
 end
 
+-- Presentation only. Never say that an open gate is usable if the
+-- same player is still waiting for the server's personal cooldown.
+function FluxRelayRules.gateClock(serverTime, epoch, offset, personalUntil)
+    local function finite(value)
+        return type(value) == "number" and value == value and math.abs(value) < math.huge
+    end
+    if not finite(serverTime) or not finite(epoch) or not finite(offset) then return "unknown", 0 end
+    local cycle = FluxRelayRules.progress(serverTime, epoch, offset) * FluxRelayRules.Period
+    if cycle >= FluxRelayRules.ChargeDuration then
+        local remaining = FluxRelayRules.Period - cycle
+        if finite(personalUntil) then remaining = math.max(remaining, personalUntil - serverTime) end
+        return "charge", math.ceil(remaining)
+    end
+    if finite(personalUntil) and personalUntil > serverTime then
+        local remaining = personalUntil - serverTime
+        -- If the personal cooldown outruns this active window, the
+        -- number must point at the next usable window, not a closed gate.
+        if remaining >= FluxRelayRules.ChargeDuration - cycle then
+            return "charge", math.ceil(math.max(remaining, FluxRelayRules.Period - cycle))
+        end
+        return "personal", math.ceil(remaining)
+    end
+    return "open", math.max(1, math.ceil(FluxRelayRules.ChargeDuration - cycle))
+end
+
 -- NPC planning: only chase a charged gate when the expected arrival
 -- still falls inside that gate's actual active window. Never steer all
 -- agents to an inactive landmark just because it is visually prominent.

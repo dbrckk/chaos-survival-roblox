@@ -1887,7 +1887,14 @@ assert 'cast.IncludeInstances = {arena}' in CLEARANCE
 assert 'cast.RespectCanCollide = true' in CLEARANCE
 assert 'workspace:Blockcast(frame,BODY,point-previous,cast)' in CLEARANCE
 ROOKIE=(CLIENT/"rookie-parkour-cue.client.lua").read_text(encoding="utf8")
-assert 'routeClearance = variant == "Harbor" and JumpRouteClearance.forArena(arena) or nil' in ROOKIE
+# Harbor reuses the physical callback also used by other floor starts.
+assert 'floorClearance = variant ~= "Orbital" and JumpRouteClearance.forArena(arena) or nil' in ROOKIE
+assert 'routeClearance = variant == "Harbor" and floorClearance or nil' in ROOKIE
+assert 'if routeClearance or not floorClearance then\n        return nearest(canApproach)' in ROOKIE
+assert 'JumpRouteCueRules.firstClearFloorEntry(nearest, isSafe, function(deck)' in ROOKIE
+assert 'return floorClearance(base, deck, floorPoint)' in ROOKIE
+assert 'return not rejected[part] and isSafe(part)' in CUE_RULES
+assert 'if isClear(entry) then return entry end' in CUE_RULES
 assert 'routeClearance(base, deck, hit.Position)' in ROOKIE
 assert 'routeClearance(source, destination, nil, hit.Position)' in ROOKIE
 assert 'checked[destination] = clear' in ROOKIE
@@ -1895,10 +1902,15 @@ assert 'return isSafe(deck) and routeClearance(base, deck, hit.Position)' in ROO
 assert 'clear = isSafe(destination)' in ROOKIE
 assert 'if destination and isSafe(destination) then' in ROOKIE
 assert 'safeTargets[destination] = safe' in ROOKIE
-assert 'crossing and isClear(from, crossing)' in ROOKIE
-assert 'flank and isClear(from, flank)' in ROOKIE
-assert 'detour and isClear(from, detour)' in ROOKIE
-assert 'pieces, hit.Position, 42, canApproach' in ROOKIE
+assert 'forward, crossing = availableFork(forward), availableFork(crossing)' in ROOKIE
+assert 'forward, flank = availableFork(forward), availableFork(flank)' in ROOKIE
+assert 'forward, detour = availableFork(forward), availableFork(detour)' in ROOKIE
+assert 'return JumpRouteCueRules.nearestEntry(pieces, floorPoint, 42, canUse)' in ROOKIE
+assert 'pieces, floorPoint, lava, 106, canUse)' in ROOKIE
+for under_lava in ('true', 'false'):
+    assert f'firstFloorEntry(pieces, hit.Position, base, lava, {under_lava}, canApproach, isSafe)' in ROOKIE
+assert 'return isClear(from, candidate) and candidate or nil' in ROOKIE
+assert 'return isSafe(candidate) and candidate or nil' in ROOKIE
 assert 'skyRouteDirection(from), isClear' in ROOKIE
 MASTERY=(CLIENT/"high-ground-route-cue.client.lua").read_text(encoding="utf8")
 assert 'routeClearance = variant == "Harbor" and JumpRouteClearance.forArena(arena) or nil' in MASTERY
@@ -2171,7 +2183,10 @@ for source,owner in EXPECTED.items():
 for snippet in (
     "function VisualBudgetRules.collect(root, cooperativeCheckpoint)",
     "for _, folderName in ipairs(VisualBudgetRules.LocalFolders) do",
-    "local folder = root:FindFirstChild(folderName)",
+    'local generated = root:FindFirstChild("GeneratedMap")',
+    'local activeArena = generated and generated:FindFirstChild("Arena")',
+    'local ownerRoot = if folderName == "ArenaReadyAccentsLocal" then activeArena else root',
+    "local folder = ownerRoot and ownerRoot:FindFirstChild(folderName)",
     "for _, descendant in ipairs(folder:GetDescendants()) do",
     'descendant:IsA("BasePart")',
     'add(folderName, "Parts")',
@@ -2605,8 +2620,16 @@ assert 'ApprovedNorthSignatureFinishingMeshKit.sync(arena,cameraPoint' in LOD
 assert 'LocalNorthSignatureFinishingNativePartsReplaced' in LOD
 assert '"ApprovedNorthSignatureFinishingLocal"' in (
     ROOT/"src/shared/VisualBudgetRules.lua").read_text(encoding="utf8")
-assert 'expect(total).toBe(43)' in (
-    ROOT/"tests/engine/district-sidewall-rollback.spec.luau").read_text(encoding="utf8")
+NORTH_ROLLBACK=(ROOT/"tests/engine/district-sidewall-rollback.spec.luau").read_text(
+    encoding="utf8")
+# The ceramic collar now stays native. Its visibility is tested independently
+# rather than counting it as a replaceable horizontal steel fitting.
+assert 'Orbital=7' in NORTH_ROLLBACK
+assert 'expect(total).toBe(42)' in NORTH_ROLLBACK
+assert 'collar.Material == Enum.Material.CeramicTiles' in NORTH_ROLLBACK
+assert 'collar.Transparency == originals[collar]' in NORTH_ROLLBACK
+assert 'not bucket:FindFirstChild("CoreRetainer")' in NORTH_ROLLBACK
+assert 'NorthSignature.replacedNativeCount() == counts.Orbital' in NORTH_ROLLBACK
 print("PASS north signature refinements use six approved sources and reversible budgeted groups")
 
 

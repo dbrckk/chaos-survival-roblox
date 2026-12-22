@@ -8,10 +8,35 @@ local BLOCKED_STATES = {
     [Enum.HumanoidStateType.Seated] = true,
     [Enum.HumanoidStateType.Swimming] = true,
     [Enum.HumanoidStateType.Climbing] = true,
+    [Enum.HumanoidStateType.Ragdoll] = true,
+    [Enum.HumanoidStateType.FallingDown] = true,
+    [Enum.HumanoidStateType.PlatformStanding] = true,
+    [Enum.HumanoidStateType.Physics] = true,
 }
 
 function MovementAssistRules.stateAllowsJump(state)
     return BLOCKED_STATES[state] ~= true
+end
+
+function MovementAssistRules.groundedState(state)
+    return state == Enum.HumanoidStateType.Landed
+        or state == Enum.HumanoidStateType.Running
+        or state == Enum.HumanoidStateType.RunningNoPhysics
+end
+
+-- FloorMaterial may turn solid before Landed. Don't discard input in
+-- that seam or try an air coyote jump; wait for stable local contact.
+function MovementAssistRules.requestAction(grounded, state, enabled)
+    if enabled ~= true or not MovementAssistRules.stateAllowsJump(state) then return nil end
+    if grounded == true then
+        if MovementAssistRules.groundedState(state) then return "native" end
+        if state == Enum.HumanoidStateType.Freefall then return "landing" end
+        return nil
+    end
+    if state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping then
+        return "air"
+    end
+    return nil
 end
 
 function MovementAssistRules.canCoyoteJump(
@@ -67,12 +92,9 @@ function MovementAssistRules.canDispatchBufferedJump(
     -- FloorMaterial may settle to Solid while Roblox still reports
     -- Freefall/Jumping. Those states are not permission to jump AGAIN.
     -- The matching Landed/Running event will retry without polling.
-    local contactState = state == Enum.HumanoidStateType.Landed
-        or state == Enum.HumanoidStateType.Running
-        or state == Enum.HumanoidStateType.RunningNoPhysics
     return grounded == true
         and enabled == true
-        and contactState
+        and MovementAssistRules.groundedState(state)
         and MovementAssistRules.stateAllowsJump(state)
         and MovementAssistRules.bufferActive(now, expiresAt)
 end

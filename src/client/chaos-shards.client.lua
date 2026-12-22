@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -9,6 +10,9 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local PickupFeedback = require(ReplicatedStorage.Shared.PickupFeedback)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local Detail = require(ReplicatedStorage.Shared.ShardDetailRules)
 
 local player = Players.LocalPlayer
 local french = string.sub(string.lower(LocalizationService.RobloxLocaleId), 1, 2) == "fr"
@@ -61,6 +65,28 @@ local token = 0
 local touchDevice = UserInputService.TouchEnabled
 local pendingReward = nil
 local rewardFits = true
+local toastTweens = {}
+local activeBurst
+local toastHiding = false
+
+local function cancelToastTweens()
+    for _, tween in ipairs(toastTweens) do tween:Cancel() end
+    table.clear(toastTweens)
+end
+
+local function hideToast(releaseLane)
+    token += 1
+    cancelToastTweens()
+    toastHiding = false
+    label.Visible = false
+    if releaseLane and touchDevice then MobileHudNotices.release("shard") end
+end
+
+local function clearBurst()
+    if not activeBurst then return end
+    for _, part in ipairs(activeBurst) do part:Destroy() end
+    activeBurst = nil
+end
 
 local rewardTextLimit = UITheme.addTextConstraint(label, 12, 23)
 
@@ -82,9 +108,8 @@ local function updateRewardLayout()
     if not rewardFits and label.Visible then
         -- A viewport rotation can invalidate the lane while a toast is live.
         -- The gameplay reward remains authoritative on the server.
-        token += 1
-        label.Visible = false
-        MobileHudNotices.release("shard")
+        pendingReward = nil
+        hideToast(true)
     end
 end
 
@@ -104,16 +129,22 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindRewardCamera)
 bindRewardCamera()
 
 local function worldBurst(position, reward, source)
-    if typeof(position) ~= "Vector3" then
+    if typeof(position) ~= "Vector3" or not (position.Magnitude < 1e7) then return end
+
+    clearBurst()
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    if touchDevice and (pressure >= 2 or MobileHudNotices.current() == "imminent-hazard") then
         return
     end
 
-    local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    local tier = VfxQuality.deviceTier(
+        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
     local golden = (tonumber(reward) or 1) >= 3
     local signal = source == "DistrictSignal"
     local supply = source == "DistrictCache"
     local cargo = source == "HarborCargo"
     local reduced = player:GetAttribute("ReduceMotion") == true
+    local compact = reduced or tier.Name == "Low" or (touchDevice and pressure >= 1)
     -- The server source already distinguishes pickups; match that source
     -- with recognizably different shapes and color, not extra geometry.
     local primary = signal and Color3.fromRGB(255, 178, 72)
@@ -141,6 +172,13 @@ local function worldBurst(position, reward, source)
     core.Color = primary
     core.Transparency = 0.04
     core.Parent = workspace
+    activeBurst = {core}
+    Debris:AddItem(core, 0.40)
+    if compact then
+        -- A brief stationary glint: no expanding ring, light or motes.
+        TweenService:Create(core, TweenInfo.new(0.20), {Transparency = 1}):Play()
+        return
+    end
 
     local ring = Instance.new("Part")
     ring.Name = "ShardPickupRingLocal"
@@ -160,15 +198,14 @@ local function worldBurst(position, reward, source)
     ring.Color = secondary
     ring.Transparency = 0.16
     ring.Parent = workspace
+    table.insert(activeBurst, ring)
 
     TweenService:Create(
         core,
         TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         {
-            Size = reduced and Vector3.new(2.4, 2.4, 2.4)
-                or ((signal or supply or cargo) and Vector3.new(5.2, 5.2, 5.2)
-                    or (golden and Vector3.new(5.6, 5.6, 5.6)
-                        or Vector3.new(4.2, 4.2, 4.2))),
+            Size = (signal or supply or cargo) and Vector3.new(5.2, 5.2, 5.2)
+                or (golden and Vector3.new(5.6, 5.6, 5.6) or Vector3.new(4.2, 4.2, 4.2)),
             Transparency = 1,
         }
     ):Play()
@@ -177,10 +214,8 @@ local function worldBurst(position, reward, source)
         ring,
         TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         {
-            Size = reduced and Vector3.new(0.10, 4.0, 4.0)
-                or ((signal or supply or cargo) and Vector3.new(0.10, 12.0, 12.0)
-                    or (golden and Vector3.new(0.10, 11.5, 11.5)
-                        or Vector3.new(0.10, 8.5, 8.5))),
+            Size = (signal or supply or cargo) and Vector3.new(0.10, 12.0, 12.0)
+                or (golden and Vector3.new(0.10, 11.5, 11.5) or Vector3.new(0.10, 8.5, 8.5)),
             Transparency = 1,
         }
     ):Play()
@@ -219,66 +254,50 @@ local function worldBurst(position, reward, source)
         TweenService:Create(light, TweenInfo.new(0.22), {Brightness = 0}):Play()
     end
 
-    Debris:AddItem(core, 0.40)
     Debris:AddItem(ring, 0.40)
 end
 
 
 
-local function show(reward, total, goldenFlag, flowBonus, source)
-    if touchDevice and not rewardFits then
+local phase, currentRound = "waiting", nil
+local function eligible(payload)
+    return PickupFeedback.accepts(payload, phase, currentRound,
+        player:GetAttribute("RoundParticipant") == true
+            and player:GetAttribute("RoundEliminated") ~= true)
+end
+
+local function clearPickupNotice()
+    pendingReward = nil
+    hideToast(true)
+    clearBurst()
+end
+
+local function tweenToast(target, info, properties)
+    local tween = TweenService:Create(target, info, properties)
+    table.insert(toastTweens, tween)
+    tween:Play()
+end
+
+local function show(pending)
+    if pendingReward ~= pending then return end
+    local payload = pending.payload
+    if os.clock() > pending.deadline or not eligible(payload) or not rewardFits then
+        pendingReward = nil
         return
     end
     if touchDevice and not MobileHudNotices.claim("shard", 10) then
-        -- Retain only the latest pickup, not a backlog obscuring survival.
-        pendingReward = {
-            deadline = os.clock() + 2.5,
-            reward = reward,
-            total = total,
-            golden = goldenFlag,
-            flowBonus = flowBonus,
-            source = source,
-        }
-        return
+        return -- keep the same deadline; retrying never extends it
     end
     pendingReward = nil
     token += 1
     local current = token
+    cancelToastTweens()
+    toastHiding = false
+    local reward, total, goldenFlag, source = payload.reward, payload.total, payload.golden, payload.source
 
     local golden = goldenFlag == true or (tonumber(reward) or 1) >= 3
-    local flow = math.max(0, math.floor(tonumber(flowBonus) or 0))
     local shardTotal = math.max(1, math.floor(tonumber(total) or 1))
-    if source == "DistrictSignal" then
-        label.Text = "SIGNAL SECURED  •  +" .. tostring(reward) .. " COINS"
-    elseif source == "DistrictCache" then
-        label.Text = "SUPPLY CACHE  •  +" .. tostring(reward) .. " COINS"
-    elseif source == "HarborCargo" then
-        label.Text = "CARGO ROUTE CLEARED  •  +" .. tostring(reward) .. " COINS"
-    elseif golden then
-        label.Text = "+" .. tostring(reward) .. " COINS  •  GOLDEN CHAOS SHARD"
-    elseif shardTotal == 1 then
-        label.Text = "SHARD +1  •  BONUS COIN  •  OPTIONAL"
-    else
-        label.Text = "+" .. tostring(reward) .. " COIN  •  CHAOS SHARD " .. tostring(shardTotal)
-    end
-    if touchDevice then
-        -- Concise tactile feedback fits the side lane on landscape phones.
-        if source == "DistrictSignal" then
-            label.Text = (french and "SIGNAL +" or "SIGNAL +") .. tostring(reward)
-        elseif source == "DistrictCache" then
-            label.Text = (french and "CACHE +" or "CACHE +") .. tostring(reward)
-        elseif source == "HarborCargo" then
-            label.Text = (french and "CARGAISON +" or "CARGO +") .. tostring(reward)
-        elseif golden then
-            label.Text = (french and "ÉCLAT DORÉ +" or "GOLD SHARD +") .. tostring(reward)
-        else
-            label.Text = (french and "ÉCLAT +" or "SHARD +") .. tostring(reward)
-        end
-    end
-    if flow > 0 then
-        label.Text ..= touchDevice and (" • +" .. tostring(flow) .. " COMBO")
-            or ("  •  FLOW COMBO +" .. tostring(flow))
-    end
+    label.Text = PickupFeedback.text(payload, french)
     label.TextColor3 = source == "DistrictSignal"
         and Color3.fromRGB(255, 199, 113)
         or (source == "DistrictCache"
@@ -295,326 +314,289 @@ local function show(reward, total, goldenFlag, flowBonus, source)
             and Color3.fromRGB(61, 174, 155))
         or (golden and Color3.fromRGB(255, 165, 55) or UITheme.Colors.Violet)
     label.Visible = true
-    label.TextTransparency = 1
-    label.BackgroundTransparency = 1
-    scale.Scale = 0.78
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    label.TextTransparency = reduced and 0 or 1
+    label.BackgroundTransparency = reduced and 0.12 or 1
+    scale.Scale = reduced and 1 or 0.78
 
-    TweenService:Create(
-        label,
-        TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {TextTransparency = 0, BackgroundTransparency = 0.12}
-    ):Play()
-    TweenService:Create(
-        scale,
-        TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        {Scale = 1}
-    ):Play()
+    if not reduced then
+        tweenToast(label, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            {TextTransparency = 0, BackgroundTransparency = 0.12})
+        tweenToast(scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Scale = 1})
+    end
 
     local holdSeconds = (source == "DistrictSignal"
         or source == "DistrictCache" or source == "HarborCargo")
         and 1.50 or ((not golden and shardTotal == 1) and 1.65 or 1.05)
     task.delay(holdSeconds, function()
-        if current ~= token then
+        if current ~= token then return end
+        if player:GetAttribute("ReduceMotion") == true then
+            hideToast(true)
             return
         end
-
-        TweenService:Create(
-            label,
-            TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {TextTransparency = 1, BackgroundTransparency = 1}
-        ):Play()
-        TweenService:Create(
-            scale,
-            TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            {Scale = 0.9}
-        ):Play()
-
+        cancelToastTweens()
+        toastHiding = true
+        tweenToast(label, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {TextTransparency = 1, BackgroundTransparency = 1})
+        tweenToast(scale, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {Scale = 0.9})
         task.wait(0.23)
-        if current == token then
-            label.Visible = false
-            if touchDevice then
-                MobileHudNotices.release("shard")
-            end
-        end
+        if current == token then hideToast(true) end
     end)
 end
 
 if touchDevice then
-    MobileHudNotices.Changed:Connect(function(owner)
+    MobileHudNotices.Changed:Connect(function()
+        local owner = MobileHudNotices.current()
+        if owner == "imminent-hazard" then clearBurst() end
         if owner ~= nil and owner ~= "shard" and label.Visible then
-            token += 1
-            label.Visible = false
+            hideToast(false)
         elseif owner == nil and pendingReward then
-            local pending = pendingReward
-            pendingReward = nil
-            if os.clock() <= pending.deadline then
-                task.defer(function()
-                    show(pending.reward, pending.total, pending.golden,
-                        pending.flowBonus, pending.source)
-                end)
-            end
+            -- Read the record again before showing it. A new pickup or
+            -- phase change can supersede this deferred release callback.
+            task.defer(show, pendingReward)
         end
     end)
 end
 
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
+    if player:GetAttribute("ReduceMotion") ~= true then return end
+    clearBurst()
+    if toastHiding then
+        hideToast(true)
+    elseif label.Visible then
+        cancelToastTweens()
+        label.TextTransparency, label.BackgroundTransparency, scale.Scale = 0, 0.12, 1
+    end
+end)
+
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if touchDevice and (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then
+        clearBurst()
+    end
+end)
+
+ReplicatedStorage.Remotes.RoundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local nextRound = tonumber(state.roundNumber)
+    if nextRound and currentRound and nextRound < currentRound then return end
+    local changed = phase ~= state.phase or currentRound ~= nextRound
+    phase, currentRound = state.phase, nextRound
+    if changed then clearPickupNotice() end
+end))
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then clearPickupNotice() end
+end)
+
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
+    if player:GetAttribute("RoundParticipant") ~= true then clearPickupNotice() end
+end)
+
 event.OnClientEvent:Connect(function(payload)
-    if type(payload) ~= "table" then return end
+    if not eligible(payload) then return end
     local reward = math.clamp(math.floor(tonumber(payload.reward) or 1), 1, 100)
-    show(reward, tonumber(payload.total) or 1, payload.golden == true, payload.flowBonus, payload.source)
+    pendingReward = {deadline = os.clock() + 2.5, payload = payload}
+    show(pendingReward)
     worldBurst(payload.position, reward, payload.source)
 end)
 
 
-local shardVisuals = {}
-local pulseClock = 0
+-- Only real round pickups own detail records. Distant/native bodies and
+-- labels remain readable even when no optional meshes or lights are present.
+local SHARD_TAG = "ChaosRoundShard"
+local shards, mounted = {}, {}
+local touch = UserInputService.TouchEnabled
+local running, dirty = false, true
 
-local function quality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
-end
-
--- The server creates modest decorative emitters/lights for the REAL
--- coin shards. The existing local facet LOD only scaled local cosmetics,
--- so all Android tiers were still drawing identical replicated particles.
--- Adjust only presentation properties on this client. Never touch the
--- authoritative pickup body, touch handler, rewards or server state.
-local function adaptReplicatedShardEffects(shardPart)
-    if not shardPart:IsA("BasePart")
-        or shardPart:GetAttribute("ChaosShard") ~= true then
-        return
+local function appearance(shard, record, tier, enabled, reduced)
+    local labelGui = shard:FindFirstChild("ShardLabel")
+    local caption = labelGui and labelGui:FindFirstChildOfClass("TextLabel")
+    local reward = shard:GetAttribute("ChaosShardReward")
+    local golden = shard:GetAttribute("ChaosShardGolden") == true
+    local cargo = shard:GetAttribute("ChaosShardCargo") == true
+    record.valuable = golden or cargo
+    if caption and type(reward) == "number" then
+        local copy = Detail.copy(reward, golden, cargo, french)
+        if caption.Text ~= copy then caption.Text = copy end
     end
-    local tier = quality().Name
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local golden = shardPart:GetAttribute("ChaosShardGolden") == true
-    local glow = shardPart:FindFirstChild("ShardGlow")
+    local glow = shard:FindFirstChild("ShardGlow")
     if glow and glow:IsA("PointLight") then
-        local sourceBrightness = golden and 2.0 or 1.3
-        local brightness = sourceBrightness
-            * (tier == "High" and 1 or (tier == "Medium" and 0.72 or 0.38))
-        if glow.Brightness ~= brightness then
-            glow.Brightness = brightness
-        end
-        -- Keep a visible low-tier glow; only shrink its light footprint.
-        glow.Range = tier == "High" and (golden and 14 or 10)
-            or (tier == "Medium" and 9 or 6)
-        glow.Shadows = false
+        local on = enabled and not reduced
+        if glow.Enabled ~= on then glow.Enabled = on end
+        local brightness = enabled and (golden and 1.65 or 1.05) or 0
+        if glow.Brightness ~= brightness then glow.Brightness = brightness end
+        local range = golden and 12 or 8
+        if glow.Range ~= range then glow.Range = range end
     end
-
-    local attachment = shardPart:FindFirstChild("ShardVfx")
+    local attachment = shard:FindFirstChild("ShardVfx")
     local motes = attachment and attachment:FindFirstChild("ShardMotes")
     if motes and motes:IsA("ParticleEmitter") then
-        local rate = reduced and 0
-            or (tier == "High" and 8 or (tier == "Medium" and 3 or 0))
-        motes.Rate = rate
-        motes.Enabled = rate > 0
+        local rate = if enabled and not reduced then (tier == "High" and not touch and 6 or 3) else 0
+        if motes.Rate ~= rate then motes.Rate = rate end
+        if motes.Enabled ~= (rate > 0) then motes.Enabled = rate > 0 end
     end
-
-    local sparkles = shardPart:FindFirstChild("GoldenShardSparkles")
+    local sparkles = shard:FindFirstChild("GoldenShardSparkles")
     if sparkles and sparkles:IsA("Sparkles") then
-        sparkles.Enabled = tier == "High" and not reduced
+        local on = enabled and not reduced and not touch and tier == "High"
+        if sparkles.Enabled ~= on then sparkles.Enabled = on end
     end
 end
 
-local function retuneVisibleShards()
-    for shardPart in pairs(shardVisuals) do
-        if shardPart.Parent then
-            adaptReplicatedShardEffects(shardPart)
-        end
-    end
+local function removeDetail(shard)
+    local bundle = mounted[shard]
+    if not bundle then return end
+    mounted[shard] = nil
+    bundle.folder:Destroy()
 end
 
-local function removeVisual(shardPart)
-    local visual = shardVisuals[shardPart]
-    if visual then
-        shardVisuals[shardPart] = nil
-        if visual.Parent then
-            visual:Destroy()
-        end
-    end
+local function orientation(part, shard, i, time, valuable)
+    local angle = time * (valuable and 1.45 or 1.15) + math.rad((i - 1) * 60)
+    part.CFrame = shard.CFrame * CFrame.Angles(0, angle, math.rad(22))
 end
 
-local function attachVisual(shardPart)
-    if not shardPart:IsA("BasePart")
-        or shardPart:GetAttribute("ChaosShard") ~= true
-        or shardVisuals[shardPart]
-    then
-        return
-    end
-
-    local golden = shardPart:GetAttribute("ChaosShardGolden") == true
-
+local function mountDetail(shard, record, count)
     local folder = Instance.new("Folder")
     folder.Name = "LocalShardPolish"
-    folder.Parent = shardPart
-
+    local facets = {}
+    local contrast = record.valuable and shard.Color:Lerp(Color3.new(1, 1, 1), 0.52)
+        or Color3.fromRGB(209, 157, 255)
     local highlight = Instance.new("Highlight")
     highlight.Name = "ShardHighlight"
-    highlight.Adornee = shardPart
-    highlight.FillColor = golden and Color3.fromRGB(255, 215, 80) or Color3.fromRGB(90, 210, 255)
-    highlight.FillTransparency = 0.68
-    highlight.OutlineColor = golden and Color3.fromRGB(255, 245, 175) or Color3.fromRGB(210, 160, 255)
-    highlight.OutlineTransparency = 0.18
+    highlight.Adornee = shard
+    highlight.FillColor = shard.Color
+    highlight.FillTransparency = 0.66
+    highlight.OutlineColor = contrast
+    highlight.OutlineTransparency = 0.19
     highlight.DepthMode = Enum.HighlightDepthMode.Occluded
     highlight.Parent = folder
-
-    local facets = {}
-    for i = 1, 3 do
-        local facet = Instance.new("Part")
-        facet.Name = "ShardFacet" .. i
-        facet.Anchored = true
-        facet.CanCollide = false
-        facet.CanTouch = false
-        facet.CanQuery = false
-        facet.CastShadow = false
-        facet.Material = Enum.Material.Neon
-        facet.Color = golden
-            and (i == 2 and Color3.fromRGB(255, 155, 45) or Color3.fromRGB(255, 225, 95))
-            or (i == 2 and Color3.fromRGB(165, 105, 255) or Color3.fromRGB(90, 215, 255))
-        facet.Size = Vector3.new(0.28, 2.15, 0.56)
-        facet.Transparency = quality().Name == "Low" and 1 or 0.24
-        facet.CFrame = shardPart.CFrame
-            * CFrame.Angles(0, math.rad((i - 1) * 60), math.rad(22))
-        facet.Parent = folder
-        table.insert(facets, facet)
+    for i = 1, count do
+        local part = Instance.new("Part")
+        part.Name = "ShardFacet" .. i
+        part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+        part.CastShadow = false
+        part.Material = Enum.Material.Neon
+        part.Color = i % 2 == 0 and contrast or shard.Color
+        part.Size = Vector3.new(0.25, 2.15, 0.52)
+        part.Transparency = 0.27
+        orientation(part, shard, i, os.clock(), record.valuable)
+        part.Parent = folder
+        facets[i] = part
     end
-
-    local ring = Instance.new("SelectionSphere")
-    ring.Name = "ShardRing"
-    ring.Adornee = shardPart
-    ring.Color3 = golden and Color3.fromRGB(255, 225, 105) or Color3.fromRGB(130, 225, 255)
-    ring.SurfaceColor3 = golden and Color3.fromRGB(255, 145, 45) or Color3.fromRGB(145, 105, 255)
-    ring.Transparency = 0.72
-    ring.SurfaceTransparency = 1
-    ring.Parent = folder
-
-    folder:SetAttribute("HasCrystalFacets", true)
-    shardVisuals[shardPart] = folder
-    adaptReplicatedShardEffects(shardPart)
+    folder.Parent = shard
+    mounted[shard] = {folder = folder, facets = facets}
 end
 
-local function scanShards(root)
-    for _, descendant in ipairs(root:GetDescendants()) do
-        if descendant:IsA("BasePart") and descendant:GetAttribute("ChaosShard") == true then
-            attachVisual(descendant)
-        end
-    end
+local function readQuality()
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    return tier, reduced, pressure
 end
 
-workspace.DescendantAdded:Connect(function(descendant)
-    if descendant:IsA("BasePart") and descendant:GetAttribute("ChaosShard") == true then
-        attachVisual(descendant)
-    elseif descendant.Name == "ShardGlow"
-        or descendant.Name == "GoldenShardSparkles"
-        or descendant.Name == "ShardMotes" then
-        -- A newly streamed shard can arrive before its light/attachment,
-        -- so tune those later descendants as soon as they become visible.
-        local parent = descendant.Parent
-        local shardPart = parent and parent:IsA("Attachment") and parent.Parent
-            or parent
-        if shardPart and shardPart:IsA("BasePart") then
-            adaptReplicatedShardEffects(shardPart)
-        end
-    end
-end)
-
-workspace.DescendantRemoving:Connect(function(descendant)
-    if shardVisuals[descendant] then
-        removeVisual(descendant)
-    end
-end)
-
-scanShards(workspace)
-
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(retuneVisibleShards)
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(retuneVisibleShards)
-
-task.spawn(function()
-    while true do
-        if next(shardVisuals) == nil then
-            task.wait(0.20)
-            continue
-        end
-
-        local tier = quality()
-        local reduced = player:GetAttribute("ReduceMotion") == true
-        -- Decorative facets must not consume a 30Hz task on low-end
-        -- Android when they are entirely invisible. High keeps the
-        -- original 30Hz polish; Medium 15Hz, Low 5Hz, reduced motion 5Hz.
-        -- This is the existing single shard scheduler, not a new loop.
-        local interval = tier.Name == "High" and (1 / 30)
-            or (tier.Name == "Medium" and (1 / 15) or 0.20)
-        if reduced then interval = math.max(interval, 0.20) end
-        local dt = task.wait(interval)
-        pulseClock += dt
-
-        local character = player.Character
-        local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-
-        for shardPart, folder in pairs(shardVisuals) do
-            if not shardPart.Parent or not folder.Parent then
-                removeVisual(shardPart)
-            else
-                local distance = rootPart
-                    and (rootPart.Position - shardPart.Position).Magnitude
-                    or 999
-                local closeDistance = 24 * tier.Scale
-                local close = distance <= closeDistance
-                local golden = shardPart:GetAttribute("ChaosShardGolden") == true
-                local pulseSpeed = golden
-                    and (close and 8.2 or 5.2)
-                    or (close and 6.5 or 3.8)
-                local pulse = reduced and 0.5
-                    or (math.sin(pulseClock * pulseSpeed) + 1) * 0.5
-
-                local highlight = folder:FindFirstChild("ShardHighlight")
-                if highlight and highlight:IsA("Highlight") then
-                    local detailScale = tier.Scale
-                    highlight.FillTransparency = math.clamp(
-                        (close and 0.42 or 0.66)
-                            + pulse * 0.08
-                            + ((1 - detailScale) * 0.12),
-                        0,
-                        1
-                    )
-                    highlight.OutlineTransparency = math.clamp(
-                        (close and 0.04 or 0.18)
-                            + ((1 - detailScale) * 0.22),
-                        0,
-                        1
-                    )
-                end
-
-                local ring = folder:FindFirstChild("ShardRing")
-                if ring and ring:IsA("SelectionSphere") then
-                    ring.Transparency = (close and 0.46 or 0.68) + pulse * 0.12
-                end
-
-                for i = 1, 3 do
-                    local facet = folder:FindFirstChild("ShardFacet" .. i)
-                    if facet and facet:IsA("BasePart") then
-                        if tier.Name == "Low" then
-                            -- Three faceted parts already exist so users
-                            -- can upgrade quality mid-round, but there is
-                            -- no reason to rotate invisible geometry.
-                            facet.Transparency = 1
-                        else
-                            -- Far-away shards keep a static silhouette.
-                            -- Only nearby ones spend CFrame updates on
-                            -- orbiting crystal facets.
-                            if close and not reduced then
-                                local angle = pulseClock
-                                    * (golden and 1.85 or 1.45)
-                                    + math.rad((i - 1) * 60)
-                                facet.CFrame = shardPart.CFrame
-                                    * CFrame.Angles(0, angle,
-                                        math.rad(22
-                                            + math.sin(pulseClock * 2 + i) * 4))
-                            end
-                            facet.Transparency = (close and 0.12 or 0.36)
-                                + pulse * 0.08
-                        end
-                    end
+local function reconcile()
+    local tier, reduced, pressure = readQuality()
+    local budget, perShard = Detail.profile(tier, touch, reduced, pressure)
+    local camera = workspace.CurrentCamera
+    local candidates, keep = {}, {}
+    if camera and budget > 0 then
+        local point = camera.CFrame.Position
+        for shard, record in pairs(shards) do
+            if shard.Parent and shard:GetAttribute("ChaosShard") == true then
+                local delta = shard.Position - point
+                local score = Detail.score(delta:Dot(delta), mounted[shard] ~= nil, record.valuable, touch)
+                if score then
+                    candidates[#candidates + 1] = {shard = shard, score = score}
                 end
             end
         end
+        table.sort(candidates, function(a, b)
+            return a.score == b.score and a.shard.Name < b.shard.Name or a.score < b.score
+        end)
+        for i = 1, math.min(budget, #candidates) do keep[candidates[i].shard] = true end
     end
+    for shard, bundle in pairs(mounted) do
+        if not keep[shard] or #bundle.facets ~= perShard or bundle.folder.Parent ~= shard then
+            removeDetail(shard)
+        end
+    end
+    for shard, record in pairs(shards) do
+        if keep[shard] and not mounted[shard] then mountDetail(shard, record, perShard) end
+        appearance(shard, record, tier, mounted[shard] ~= nil, reduced)
+    end
+end
+
+local function canAnimate()
+    local tier, reduced, pressure = readQuality()
+    return Detail.profile(tier, touch, reduced, pressure) > 0
+end
+
+local function ensureLoop()
+    if running or next(shards) == nil or not canAnimate() then return end
+    running = true
+    task.spawn(function()
+        local nextSelection = 0
+        while next(shards) and canAnimate() do
+            local now = os.clock()
+            if dirty or now >= nextSelection then
+                dirty = false
+                reconcile()
+                nextSelection = now + 0.24
+            end
+            for shard, bundle in pairs(mounted) do
+                local record = shards[shard]
+                if record and shard.Parent then
+                    for i, facet in ipairs(bundle.facets) do orientation(facet, shard, i, now, record.valuable) end
+                end
+            end
+            local interval = next(mounted) and (touch and 0.10 or 0.055) or 0.24
+            task.wait(interval)
+        end
+        running = false
+    end)
+end
+
+local function unbind(shard)
+    local record = shards[shard]
+    if not record then return end
+    shards[shard] = nil
+    for _, c in ipairs(record.connections) do c:Disconnect() end
+    removeDetail(shard)
+    appearance(shard, record, "Low", false, true)
+end
+
+local function bind(shard)
+    if shards[shard] or not shard:IsA("BasePart") or not shard:IsDescendantOf(workspace) then return end
+    local record = {connections = {}, valuable = false}
+    shards[shard] = record
+    local function retune()
+        if shards[shard] ~= record then return end
+        local tier, reduced = readQuality()
+        appearance(shard, record, tier, mounted[shard] ~= nil, reduced)
+        dirty = true
+    end
+    for _, attr in ipairs({"ChaosShard", "ChaosShardReward", "ChaosShardGolden", "ChaosShardCargo"}) do
+        table.insert(record.connections, shard:GetAttributeChangedSignal(attr):Connect(retune))
+    end
+    table.insert(record.connections, shard.DescendantAdded:Connect(function(instance)
+        local name = instance.Name
+        if name == "ShardLabel" or name == "ShardGlow" or name == "ShardMotes"
+            or name == "GoldenShardSparkles" or instance:IsA("TextLabel") then retune() end
+    end))
+    retune()
+    ensureLoop()
+end
+
+CollectionService:GetInstanceAddedSignal(SHARD_TAG):Connect(bind)
+CollectionService:GetInstanceRemovedSignal(SHARD_TAG):Connect(function(shard)
+    unbind(shard)
+    if shard:IsDescendantOf(workspace) and CollectionService:HasTag(shard, SHARD_TAG) then bind(shard) end
 end)
+for _, shard in ipairs(CollectionService:GetTagged(SHARD_TAG)) do bind(shard) end
+
+for _, attr in ipairs({"VfxQualityTier", "ReduceMotion", "OptionalVfxPressure"}) do
+    player:GetAttributeChangedSignal(attr):Connect(function()
+        dirty = true
+        reconcile()
+        ensureLoop()
+    end)
+end

@@ -27,7 +27,7 @@ local function createWarning(ctx, diameter, warningSeconds)
     -- The server ChildAdded observer and every client must first see
     -- a fully configured warning, never a metadata-free first frame.
     HazardWarning.configure(
-        warning, "Freeze", warningSeconds, diameter, diameter
+        warning, "Freeze", warningSeconds, diameter, diameter, ctx.RoundNumber
     )
     warning.Parent = workspace
     ctx.Cleanup[#ctx.Cleanup+1] = warning
@@ -53,6 +53,11 @@ function D.start(ctx)
             -- marker. Restore the previous state only if our marker is
             -- still present, instead of clearing somebody else's status.
             local currentMarker = humanoid:GetAttribute("ChaosFrozen")
+            -- Only remove the clock advertised by this application. The
+            -- marker still controls gameplay if replication runs late.
+            if humanoid:GetAttribute("ChaosFreezePulseEndsAt") == state.endsAt then
+                humanoid:SetAttribute("ChaosFreezePulseEndsAt", nil)
+            end
             if currentMarker == true then
                 humanoid:SetAttribute(
                     "ChaosFrozen",
@@ -113,7 +118,7 @@ function D.start(ctx)
                     local appliedWalkSpeed = 4
                     local appliedJumpPower = 0
                     local appliedJumpHeight = 0
-                    frozen[hum] = {
+                    local state = {
                         originalFrozen = hum:GetAttribute("ChaosFrozen"),
                         walkSpeed = hum.WalkSpeed,
                         jumpPower = hum.JumpPower,
@@ -123,10 +128,13 @@ function D.start(ctx)
                         appliedJumpHeight = appliedJumpHeight,
                         generation = pulseGeneration,
                     }
-                    hum:SetAttribute("ChaosFrozen", true)
+                    frozen[hum] = state
                     hum.WalkSpeed = appliedWalkSpeed
                     hum.JumpPower = appliedJumpPower
                     hum.JumpHeight = appliedJumpHeight
+                    state.endsAt = workspace:GetServerTimeNow() + freezeSeconds
+                    hum:SetAttribute("ChaosFreezePulseEndsAt", state.endsAt)
+                    hum:SetAttribute("ChaosFrozen", true)
 
                     task.delay(freezeSeconds, function()
                         local state = frozen[hum]

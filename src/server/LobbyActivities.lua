@@ -1,6 +1,10 @@
 local Players = game:GetService("Players")
 local MovementSafety = if script then require(script.Parent.MovementSafety) else require("./MovementSafety")
 
+local PracticeReceipt = if script
+    then require(game:GetService("ReplicatedStorage").Shared.LobbyPracticeReceipt)
+    else require("../shared/LobbyPracticeReceipt")
+
 local LobbyActivities = {}
 
 LobbyActivities.Definitions = {
@@ -131,6 +135,8 @@ function LobbyActivities.start(config, onFirstPractice)
                 root.AssemblyLinearVelocity,
                 definition.impulse
             )
+            player:SetAttribute("LobbyPracticeReceipt", PracticeReceipt.encode(
+                uses, index, workspace:GetServerTimeNow()))
             if uses == 1 and onFirstPractice then
                 task.defer(onFirstPractice, player)
             end

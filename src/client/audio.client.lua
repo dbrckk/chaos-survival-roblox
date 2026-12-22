@@ -6,9 +6,12 @@ local UserInputService = game:GetService("UserInputService")
 
 local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
+local HazardAudioFocus = require(ReplicatedStorage.Shared.HazardAudioFocus)
 local GroundContactRules = require(ReplicatedStorage.Shared.GroundContactRules)
 local ImpactAudioRules = require(ReplicatedStorage.Shared.ImpactAudioRules)
 local ImpactSetpieceRules = require(ReplicatedStorage.Shared.ImpactSetpieceRules)
+local NearMissVisualRules = require(ReplicatedStorage.Shared.NearMissVisualRules)
+local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 
 local player = Players.LocalPlayer
@@ -23,6 +26,7 @@ local cosmeticStateEvent = remotes:WaitForChild("CosmeticState")
 local chaosShardCollectedEvent = remotes:WaitForChild("ChaosShardCollected")
 local hazardNearMissEvent = remotes:WaitForChild("HazardNearMiss")
 local hazardImpactFeedbackEvent = remotes:WaitForChild("HazardImpactFeedback")
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
 local mechanicFeedbackEvent = remotes:WaitForChild("ArenaMechanicFeedback")
 
 local playerGui = player:WaitForChild("PlayerGui")
@@ -47,6 +51,11 @@ local hazardGroup = SoundService:FindFirstChild("ChaosHazard") or Instance.new("
 hazardGroup.Name = "ChaosHazard"
 hazardGroup.Volume = 1
 hazardGroup.Parent = SoundService
+
+local hazardBedGroup = SoundService:FindFirstChild("ChaosHazardBed") or Instance.new("SoundGroup")
+hazardBedGroup.Name = "ChaosHazardBed"
+hazardBedGroup.Volume = 1
+hazardBedGroup.Parent = SoundService
 
 local rewardGroup = SoundService:FindFirstChild("ChaosReward") or Instance.new("SoundGroup")
 rewardGroup.Name = "ChaosReward"
@@ -130,6 +139,11 @@ local HAZARD_SOUNDS = {
     Eliminated = true,
     Hit = true,
     JumpShock = true,
+    JumpSignal = true,
+    BombSignal = true,
+    MeteorSignal = true,
+    SweepSignal = true,
+    FreezeSignal = true,
     Meteor = true,
     Bombs = true,
     Wind = true,
@@ -162,12 +176,14 @@ local sfx = {}
 local basePlaybackSpeeds = {}
 local baseVolumes = {}
 for name, definition in pairs(AudioConfig.Sfx) do
-    sfx[name] = makeSound(name, definition, soundGroupFor(name))
+    sfx[name] = makeSound(name, definition, definition.Looped and hazardBedGroup or soundGroupFor(name))
     basePlaybackSpeeds[name] = definition.PlaybackSpeed or 1
     baseVolumes[name] = definition.Volume or 0.3
 end
 
 local lobbyMusic = makeSound("LobbyMusic", AudioConfig.Music.Lobby, musicGroup)
+musicGroup.Volume = AudioMixRules.gains(player:GetAttribute("AudioMuted"),
+    player:GetAttribute("MusicVolume"), player:GetAttribute("EffectsVolume"))
 lobbyMusic:Play()
 
 local activeLoopName = nil
@@ -225,6 +241,7 @@ local function playRaw(name, pitchVariance, volumeScale, pitchOffset)
         sound = baseSound:Clone()
         sound.Name = name .. "Voice"
         sound.Looped = false
+        sound.SoundGroup = soundGroupFor(name)
         sound.Parent = SoundService
         activeVoices[name] = active + 1
 
@@ -281,7 +298,8 @@ local function play(name, pitchVariance)
 end
 
 local function bindButton(instance)
-    if not instance:IsA("GuiButton") or boundButtons[instance] then
+    if not instance:IsA("GuiButton") or boundButtons[instance]
+        or instance:GetAttribute("ServerConfirmedSound") == true then
         return
     end
 
@@ -406,7 +424,34 @@ local function musicVolume(target, duration)
     activeMusicTween:Play()
 end
 
-local lastMixTargets = nil
+local lastMixTargets = {}
+local groupMixTweens = {}
+local activeEqTween
+local heardCueTokens = {}
+local lastPersonalCueAt = -math.huge
+
+local function personalFocusKind()
+    local kind, _, stamp = HazardAudioFocus.current()
+    if stamp ~= nil and stamp == lastRoundCueNumber
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true then return kind end
+    return nil
+end
+
+local function setGroupGain(group, gain, attack)
+    if lastMixTargets[group] == gain then return end
+    lastMixTargets[group] = gain
+    if groupMixTweens[group] then groupMixTweens[group]:Cancel() end
+    groupMixTweens[group] = nil
+    if gain <= 0 then
+        group.Volume = 0
+    else
+        local tween = TweenService:Create(group, TweenInfo.new(attack and 0.075 or 0.20),
+            {Volume = gain})
+        groupMixTweens[group] = tween
+        tween:Play()
+    end
+end
 local function setMix(phase, overdrive, finalRush)
     local musicTarget = 1
     local sfxTarget = 1
@@ -448,41 +493,28 @@ local function setMix(phase, overdrive, finalRush)
         player:GetAttribute("MusicVolume"),
         player:GetAttribute("EffectsVolume")
     )
-    musicTarget *= musicGain
-    sfxTarget *= effectsGain
-    uiTarget *= effectsGain
-    hazardTarget *= effectsGain
-    rewardTarget *= effectsGain
+    local focus = personalFocusKind() ~= nil
+    local musicDuck, bedDuck, secondaryDuck = AudioMixRules.hazardFocus(
+        phase, focus, effectsGain)
+    setGroupGain(musicGroup, musicTarget * musicGain * musicDuck, focus)
+    setGroupGain(sfxGroup, sfxTarget * effectsGain, false)
+    setGroupGain(uiGroup, uiTarget * effectsGain * secondaryDuck, focus)
+    setGroupGain(hazardGroup, hazardTarget * effectsGain, false)
+    setGroupGain(hazardBedGroup, hazardTarget * effectsGain * bedDuck, focus)
+    setGroupGain(rewardGroup, rewardTarget * effectsGain * secondaryDuck, focus)
 
-    -- Only retween if phase, accessibility volume or arena spectral identity
-    -- changes. Previously every RoundState heartbeat launched 5 SoundGroup
-    -- tweens + a three-band EQ tween even with identical destinations.
     local eqLow = lowGain + arenaProfile.Low
     local eqMid = midGain + arenaProfile.Mid
     local eqHigh = highGain + arenaProfile.High
-    local values = {musicTarget, sfxTarget, uiTarget, hazardTarget,
-        rewardTarget, eqLow, eqMid, eqHigh}
-    if lastMixTargets then
-        local unchanged = true
-        for i, value in ipairs(values) do
-            if lastMixTargets[i] ~= value then
-                unchanged = false
-                break
-            end
-        end
-        if unchanged then return end
+    local previous = lastMixTargets.eq
+    if not previous or previous[1] ~= eqLow or previous[2] ~= eqMid or previous[3] ~= eqHigh then
+        lastMixTargets.eq = {eqLow, eqMid, eqHigh}
+        if activeEqTween then activeEqTween:Cancel() end
+        activeEqTween = TweenService:Create(musicEq, TweenInfo.new(0.18), {
+            LowGain = eqLow, MidGain = eqMid, HighGain = eqHigh,
+        })
+        activeEqTween:Play()
     end
-    lastMixTargets = values
-    TweenService:Create(musicGroup, TweenInfo.new(0.18), {Volume = musicTarget}):Play()
-    TweenService:Create(sfxGroup, TweenInfo.new(0.12), {Volume = sfxTarget}):Play()
-    TweenService:Create(uiGroup, TweenInfo.new(0.12), {Volume = uiTarget}):Play()
-    TweenService:Create(hazardGroup, TweenInfo.new(0.10), {Volume = hazardTarget}):Play()
-    TweenService:Create(rewardGroup, TweenInfo.new(0.14), {Volume = rewardTarget}):Play()
-    TweenService:Create(musicEq, TweenInfo.new(0.18), {
-        LowGain = eqLow,
-        MidGain = eqMid,
-        HighGain = eqHigh,
-    }):Play()
 end
 
 setMix(lastPhase or "waiting", lastOverdrive, lastFinalRush)
@@ -496,6 +528,24 @@ local function effectsMuted()
     return player:GetAttribute("AudioMuted") == true
         or AudioMixRules.percent(player:GetAttribute("EffectsVolume")) == 0
 end
+
+local function playPersonalCue(cue, token)
+    if lastPhase ~= "round" or not cue or not token or heardCueTokens[token] then return end
+    heardCueTokens[token] = true
+    local now = os.clock()
+    -- No queue: a sound suppressed by a collision or mute must never
+    -- play late and falsely tell the listener to act after the impact.
+    if effectsMuted() or now - lastPersonalCueAt < 0.20 then return end
+    lastPersonalCueAt = now
+    playRaw(cue, 0, 1, 0)
+end
+
+HazardAudioFocus.Changed:Connect(function()
+    setMix(lastPhase or "waiting", lastOverdrive, lastFinalRush)
+    local cue = personalFocusKind()
+    local _, token = HazardAudioFocus.current()
+    playPersonalCue(cue, token)
+end)
 
 local function clearSpatialImpacts()
     for _, holder in ipairs(spatialHolders) do holder:Destroy() end
@@ -656,8 +706,10 @@ end
 -- may be behind an Android runner. Reuse the regular RoundState heartbeat
 -- (roughly once a second) for ONE short local warning per real lane-wave.
 -- No new polling thread, RemoteEvent, audio asset or permanent emitter.
-local harborSweepHeard = setmetatable({}, {__mode = "k"})
 local function alertNearbyHarborSweep()
+    -- The edge-of-lane cue shares the exact event key with the personal
+    -- HUD alert, so entering the stripe cannot replay the same sound.
+    if lastPhase ~= "round" or personalFocusKind() ~= nil then return end
     if player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true then return end
     local generated = workspace:FindFirstChild("GeneratedMap")
@@ -685,11 +737,13 @@ local function alertNearbyHarborSweep()
             local near = math.abs(point.X) <= band.Size.X * 0.5 + 5
                 and math.abs(point.Z) <= band.Size.Z * 0.5 + 5
                 and point.Y >= 0.5 and point.Y <= 5.1
-            if near and type(startedAt) == "number"
-                and harborSweepHeard[band] ~= startedAt then
-                harborSweepHeard[band] = startedAt
-                playRaw("PlatformWarning", 0, 0.36, -0.12)
-                break
+            local index = band:GetAttribute("HarborSweepIndex")
+            if near and type(startedAt) == "number" and type(index) == "number" then
+                local token = "sweep:" .. tostring(index) .. ":" .. tostring(startedAt)
+                if not heardCueTokens[token] then
+                    playPersonalCue("SweepSignal", token)
+                    break
+                end
             end
         end
     end
@@ -755,8 +809,8 @@ end
 
 player:GetAttributeChangedSignal("RoundPeakTier"):Connect(onMasteryTierConfirmed)
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
+    if type(state) ~= "table" or type(state.phase) ~= "string" then return end
     local phase = state.phase
     local roundNumber = tonumber(state.roundNumber)
     if not roundNumber or roundNumber ~= roundNumber
@@ -769,6 +823,8 @@ stateEvent.OnClientEvent:Connect(function(state)
         or (roundNumber ~= nil and roundNumber ~= lastRoundCueNumber)
     if cueChanged then
         roundCueEpoch += 1
+        table.clear(heardCueTokens)
+        lastPersonalCueAt = -math.huge
         clearSpatialImpacts()
     end
     if roundNumber ~= nil then lastRoundCueNumber = roundNumber end
@@ -824,14 +880,16 @@ stateEvent.OnClientEvent:Connect(function(state)
         )
     end
 
+    local admitted = FirstTimeExperience.admittedForStart(player:GetAttribute("RoundParticipant"),
+        player:GetAttribute("RoundEliminated"), player:GetAttribute("ArenaSpawnClear"))
     if phase == "ready" then
         stopDisasterLoop()
-        if cueChanged then
+        if cueChanged and admitted then
             play("Ready")
         end
 
         local readySecond = math.floor(seconds)
-        if readySecond >= 1
+        if admitted and readySecond >= 1
             and readySecond <= 3
             and readySecond ~= lastReadyCountdown
         then
@@ -850,7 +908,9 @@ stateEvent.OnClientEvent:Connect(function(state)
         setDisasterLoop(state.disasterIds)
 
         if cueChanged then
-            play(state.doubleChaos and "DoubleChaos" or "RoundStart")
+            if admitted then
+                play(state.doubleChaos and "DoubleChaos" or "RoundStart")
+            end
 
             for index, id in ipairs(state.disasterIds or {}) do
                 local accent = AudioConfig.DisasterAccent[id]
@@ -878,7 +938,7 @@ stateEvent.OnClientEvent:Connect(function(state)
             end
         end
 
-        if seconds <= 5 and seconds > 0 and seconds ~= lastCountdown then
+        if state.botShowdown ~= true and seconds <= 5 and seconds > 0 and seconds ~= lastCountdown then
             play("Countdown", 0.02)
             lastCountdown = seconds
         end
@@ -910,7 +970,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     lastFinalRush = finalRush
     lastOverdrive = overdrive
     lastPhase = phase
-end)
+end))
 
 for _, setting in ipairs({"AudioMuted", "MusicVolume", "EffectsVolume"}) do
     player:GetAttributeChangedSignal(setting):Connect(function()
@@ -1007,35 +1067,61 @@ chaosShardCollectedEvent.OnClientEvent:Connect(function(payload)
     end
 end)
 
-hazardNearMissEvent.OnClientEvent:Connect(function()
-    play("NearMiss", 0.035)
+local acceptNearMiss = NearMissVisualRules.receiptObserver()
+hazardNearMissEvent.OnClientEvent:Connect(function(payload)
+    if not acceptNearMiss(payload, lastPhase, lastRoundCueNumber,
+        player:GetAttribute("RoundParticipant"), player:GetAttribute("RoundEliminated"),
+        workspace:GetServerTimeNow()) then return end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then return end
+    local strength = NearMissVisualRules.feedbackStrength(payload)
+    if payload.kind == "JumpShock" then
+        playRaw("Reward", 0, 0.38, 0.17)
+    else
+        -- A single breath-like cue, not another hit or delayed impact.
+        playRaw("Wind", 0.012, 0.32 + 0.24 * strength, 0.24 + 0.08 * strength)
+    end
 end)
 
 hazardImpactFeedbackEvent.OnClientEvent:Connect(playSpatialImpact)
 
 mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
-    play("MobilityPad", 0.025)
-    if type(payload) == "table" and payload.overdrive == true then
+    local function stillCurrent()
+        return ArenaMechanicReceipt.isCurrent(payload, lastPhase, lastRoundCueNumber,
+            player, workspace:GetServerTimeNow()) and personalFocusKind() == nil
+    end
+    if not stillCurrent() then return end
+    if payload.relay == true then
+        -- A reserve is a small positive receipt, not a launch sound.
+        playRaw("Reward", 0.01, 0.24, 0.21)
+        return
+    end
+    playRaw("MobilityPad", 0.025, 0.88, -0.02)
+    task.delay(0.020, function()
+        if stillCurrent() then playRaw("Speed", 0.025, 0.22, 0.18) end
+    end)
+    if payload.overdrive == true then
         task.delay(0.045, function()
-            playRaw("Overdrive", 0.02, 0.24, 0.10)
+            if stillCurrent() then playRaw("Overdrive", 0.02, 0.24, 0.10) end
         end)
     end
 end)
 
-local lastLobbyPracticeUses = math.max(
-    0,
-    math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-)
-player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
-    local nextUses = math.max(
-        0,
-        math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-    )
-    if nextUses > lastLobbyPracticeUses then
-        play("MobilityPad", 0.02)
-    end
-    lastLobbyPracticeUses = nextUses
-end)
+-- Use the same physical-pad confirmation as the visual controller,
+-- not the progress counter (which is also consumed by onboarding).
+do
+    local receipt = require(ReplicatedStorage.Shared.LobbyPracticeReceipt)
+    local accept = receipt.observer()
+    local earliest = workspace:GetServerTimeNow()
+    player.CharacterRemoving:Connect(function() earliest = math.huge end)
+    player.CharacterAdded:Connect(function() earliest = workspace:GetServerTimeNow() end)
+    player:GetAttributeChangedSignal("LobbyPracticeReceipt"):Connect(function()
+        local slot = accept(player:GetAttribute("LobbyPracticeReceipt"),
+            workspace:GetServerTimeNow(), earliest)
+        if slot and receipt.liveLobby(player, workspace) then play("MobilityPad", 0.02) end
+    end)
+end
 
 player:GetAttributeChangedSignal("Level"):Connect(function()
     local level = player:GetAttribute("Level") or 1

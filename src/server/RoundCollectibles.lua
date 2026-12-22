@@ -127,7 +127,6 @@ local function makeShard(container, supportPart, index, reward, golden, cargo)
         shard:SetAttribute(
             "HarborCargoStep", supportPart:GetAttribute("HarborStep"))
     end
-    shard.Parent = container
 
     local light = Instance.new("PointLight")
     light.Name = "ShardGlow"
@@ -135,12 +134,14 @@ local function makeShard(container, supportPart, index, reward, golden, cargo)
     light.Brightness = isGolden and 2.0 or 1.3
     light.Range = isGolden and 14 or 10
     light.Shadows = false
+    light.Enabled = false
     light.Parent = shard
 
     if isGolden then
         local sparkles = Instance.new("Sparkles")
         sparkles.Name = "GoldenShardSparkles"
         sparkles.SparkleColor = Color3.fromRGB(255, 225, 105)
+        sparkles.Enabled = false
         sparkles.Parent = shard
     end
 
@@ -150,7 +151,8 @@ local function makeShard(container, supportPart, index, reward, golden, cargo)
 
     local emitter = Instance.new("ParticleEmitter")
     emitter.Name = "ShardMotes"
-    emitter.Rate = 8
+    emitter.Rate = 0
+    emitter.Enabled = false
     emitter.Lifetime = NumberRange.new(0.35, 0.7)
     emitter.Speed = NumberRange.new(0.5, 1.6)
     emitter.Acceleration = Vector3.new(0, 1.2, 0)
@@ -177,7 +179,7 @@ local function makeShard(container, supportPart, index, reward, golden, cargo)
 
     local billboard = Instance.new("BillboardGui")
     billboard.Name = "ShardLabel"
-    billboard.AlwaysOnTop = true
+    billboard.AlwaysOnTop = false
     billboard.Size = UDim2.fromOffset(isCargo and 118 or 96, 34)
     billboard.StudsOffset = Vector3.new(0, 1.8, 0)
     billboard.MaxDistance = isCargo and 95 or 70
@@ -209,6 +211,8 @@ local function makeShard(container, supportPart, index, reward, golden, cargo)
     stroke.Transparency = 0.35
     stroke.Parent = label
 
+    shard:AddTag("ChaosRoundShard")
+    shard.Parent = container
     return shard
 end
 

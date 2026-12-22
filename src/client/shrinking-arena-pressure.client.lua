@@ -7,8 +7,13 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local ShrinkPressureRules = require(ReplicatedStorage.Shared.ShrinkPressureRules)
 
 local player = Players.LocalPlayer
+local touchDevice = UserInputService.TouchEnabled
+local playerGui = player:WaitForChild("PlayerGui")
 local localeId = LocalizationService.RobloxLocaleId
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 
@@ -17,26 +22,45 @@ gui.Name = "ShrinkPressure"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 17
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 
-local frame = Instance.new("Frame")
-frame.Name = "EdgePressure"
-frame.Size = UDim2.fromScale(1, 1)
-frame.BackgroundColor3 = Color3.fromRGB(235, 95, 235)
-frame.BackgroundTransparency = 1
-frame.BorderSizePixel = 0
-frame.Visible = false
-frame.Parent = gui
+local EDGE_COLOR = Color3.fromRGB(235, 95, 235)
+local NOTICE = "shrinking-edge"
+local PRIORITY = MobileHudNotices.ImminentHazardPriority - 3
 
-local gradient = Instance.new("UIGradient")
-gradient.Transparency = NumberSequence.new({
-    NumberSequenceKeypoint.new(0, 0.22),
-    NumberSequenceKeypoint.new(0.12, 0.92),
-    NumberSequenceKeypoint.new(0.88, 0.92),
-    NumberSequenceKeypoint.new(1, 0.22),
-})
-gradient.Rotation = 90
-gradient.Parent = frame
+local function rail(name, anchor, size, rotation)
+    local frame = Instance.new("Frame")
+    frame.Name = name .. "Pressure"
+    frame.AnchorPoint = anchor
+    frame.Position = UDim2.fromScale(anchor.X, anchor.Y)
+    frame.Size = size
+    frame.BackgroundColor3 = EDGE_COLOR
+    frame.BackgroundTransparency = 1
+    frame.BorderSizePixel = 0
+    frame.Visible = false
+    frame.Parent = gui
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(0.45, 0.65),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    gradient.Rotation = rotation
+    gradient.Parent = frame
+    return frame
+end
+
+local horizontalWidth = touchDevice and 0.095 or 0.11
+local verticalWidth = touchDevice and 0.12 or 0.14
+local rails = {
+    rail("Left", Vector2.new(0, 0), UDim2.fromScale(horizontalWidth, 1), 0),
+    rail("Right", Vector2.new(1, 0), UDim2.fromScale(horizontalWidth, 1), 180),
+    rail("Top", Vector2.new(0, 0), UDim2.fromScale(1, verticalWidth), 90),
+    rail("Bottom", Vector2.new(0, 1), UDim2.fromScale(1, verticalWidth), 270),
+}
+local strengths = {0, 0, 0, 0}
+local targets = {0, 0, 0, 0}
 
 local centerCue = Instance.new("TextLabel")
 centerCue.Name = "CenterEscapeCue"
@@ -53,7 +77,7 @@ centerCue.TextScaled = true
 centerCue.Visible = false
 centerCue.Parent = gui
 UITheme.addCorner(centerCue, UITheme.Corners.Pill)
-UITheme.addStroke(centerCue, Color3.fromRGB(235, 95, 235), 2, 0.12)
+UITheme.addStroke(centerCue, EDGE_COLOR, 2, 0.12)
 UITheme.addTextConstraint(centerCue, 14, 22)
 
 local viewportConnection = nil
@@ -64,10 +88,10 @@ local function applyCueLayout()
     local profile = UIResponsive.mobileProfile(viewport)
 
     if profile.compactHeight then
-        centerCue.AnchorPoint = Vector2.new(0.5, 0)
+        centerCue.AnchorPoint = Vector2.new(0, 0)
         centerCue.Position = UDim2.new(
-            profile.veryNarrow and 0.17 or 0.16,
             0,
+            10,
             0,
             profile.topHeight + (profile.tinyHeight and 8 or 10)
         )
@@ -100,14 +124,18 @@ bindCamera()
 
 local active = false
 local activeArena = nil
+local activeRound = nil
+local wantsCue = false
 local generation = 0
 local smoothedPressure = 0
 local loopStarted = false
 local ensureRenderLoop
+local removingCharacter
+local cueKey = "MOVE_CENTER"
 
 local function qualityScale()
     local tier = VfxQuality.deviceTier(
-        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
+        player:GetAttribute("VfxQualityTier"), touchDevice)
     local scale = tier.Name == "Low" and 0.55 or (tier.Name == "Medium" and 0.78 or 1)
     if player:GetAttribute("ReduceMotion") == true then
         scale *= 0.35
@@ -126,102 +154,180 @@ local function arenaBase()
     return base
 end
 
-local function rootPart()
+local function liveRoot()
     local character = player.Character
+    if character == removingCharacter then return nil, nil end
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    return root and root:IsA("BasePart") and root or nil
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+        return root, humanoid
+    end
+    return nil, nil
 end
 
-local function edgePressure(base, root)
-    local localPosition = base.CFrame:PointToObjectSpace(root.Position)
-    local halfX = math.max(0.1, base.Size.X * 0.5)
-    local halfZ = math.max(0.1, base.Size.Z * 0.5)
-    local remainingX = halfX - math.abs(localPosition.X)
-    local remainingZ = halfZ - math.abs(localPosition.Z)
-    local nearest = math.min(remainingX, remainingZ)
-
-    if nearest <= 0 then
-        return 1
-    end
-
-    local warningDistance = math.clamp(math.min(halfX, halfZ) * 0.24, 6, 11)
-    return 1 - math.clamp(nearest / warningDistance, 0, 1)
+local function screenSides(base, px, pz, camera)
+    if not camera then return 0, 0, 0, 0 end
+    local viewRight = camera.CFrame.RightVector
+    local horizontal = Vector3.new(viewRight.X, 0, viewRight.Z)
+    if horizontal.Magnitude < 0.01 then return 0, 0, 0, 0 end
+    local right = horizontal.Unit
+    local forward = Vector3.new(right.Z, 0, -right.X)
+    local edgeX = base.CFrame:VectorToWorldSpace(Vector3.new(px, 0, 0))
+    local edgeZ = base.CFrame:VectorToWorldSpace(Vector3.new(0, 0, pz))
+    return ShrinkPressureRules.screenSides(
+        edgeX:Dot(right), edgeX:Dot(forward), edgeZ:Dot(right), edgeZ:Dot(forward))
 end
 
 local supportQuery = RaycastParams.new()
 supportQuery.RespectCanCollide = true
 
-local function elevatedSupport(base, root)
-    local rig = root.Parent
-    local humanoid = rig and rig:FindFirstChildOfClass("Humanoid")
-    if not humanoid or humanoid.FloorMaterial == Enum.Material.Air then return false end
+local function elevatedSupport(base, root, humanoid)
+    if humanoid.FloorMaterial == Enum.Material.Air then return nil end
     -- Only query near the edge; never raycast in the middle or while
-    -- airborne. A real collidable deck changes whether the base's edge
-    -- is relevant; decorative strips and void receive no exemption.
-    if root.Position.Y <= base.Position.Y + base.Size.Y * 0.5 + 2.8 then
-        return false
-    end
-    supportQuery.FilterDescendantsInstances = {rig}
+    -- airborne. Check the first collidable surface, not a deck hidden
+    -- below a prop or other support.
+    local top = base.Position.Y + base.Size.Y * 0.5
+    if root.Position.Y <= top + 2.8 then return nil end
+    local platforms = base.Parent and base.Parent:FindFirstChild("Platforms")
+    if not platforms then return nil end
+    supportQuery.FilterDescendantsInstances = {root.Parent}
     local depth = math.max(4.5, humanoid.HipHeight + root.Size.Y * 0.5 + 0.8)
     local hit = workspace:Raycast(root.Position, Vector3.new(0, -depth, 0), supportQuery)
-    return hit ~= nil and hit.Instance ~= base
-        and hit.Position.Y > base.Position.Y + base.Size.Y * 0.5 + 0.4
+    local support = hit and hit.Instance
+    if not support or not support:IsA("BasePart") or not support:IsDescendantOf(platforms)
+        or not support.CanCollide
+        or not support.Anchored or support.Transparency >= 0.75
+        or hit.Normal.Y < 0.62 or hit.Position.Y <= top + 0.4 then return nil end
+    -- A closing gate is not a collapsing floor. Only the server's
+    -- physical deck phase can turn an elevated foothold into a warning.
+    local phase = support:GetAttribute("CollapsePhase")
+    if phase == "Warning" then return "collapsing" end
+    if phase == nil then return "stable" end
+    return nil
+end
+
+local function applyCueVisibility()
+    if not wantsCue then
+        centerCue.Visible = false
+        if touchDevice then MobileHudNotices.release(NOTICE) end
+        return
+    end
+
+    local hazardGui = playerGui:FindFirstChild("HazardReadabilityCue")
+    local hazard = hazardGui and hazardGui:FindFirstChild("NearestHazardCue")
+    if hazard and hazard.Visible then
+        centerCue.Visible = false
+        if touchDevice then MobileHudNotices.release(NOTICE) end
+        return
+    end
+    centerCue.Visible = not touchDevice or MobileHudNotices.claim(NOTICE, PRIORITY)
+end
+
+if touchDevice then
+    MobileHudNotices.Changed:Connect(function()
+        if MobileHudNotices.current() ~= NOTICE then centerCue.Visible = false end
+    end)
 end
 
 local function clear()
+    wantsCue = false
     smoothedPressure = 0
-    frame.Visible = false
-    centerCue.Visible = false
-    frame.BackgroundTransparency = 1
+    applyCueVisibility()
+    for i, frame in ipairs(rails) do
+        strengths[i] = 0
+        frame.Visible = false
+        frame.BackgroundTransparency = 1
+    end
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    local nextActive = type(state) == "table" and state.phase == "round"
-        and type(state.disasterIds) == "table"
+local function participating()
+    return player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+end
+
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local nextActive = state.phase == "round" and type(state.disasterIds) == "table"
         and table.find(state.disasterIds, "ShrinkingArena") ~= nil
     local nextArena = nextActive and state.arenaId or nil
-    if nextActive ~= active or nextArena ~= activeArena then
+    local nextRound = nextActive and state.roundNumber or nil
+    if nextActive ~= active or nextArena ~= activeArena or nextRound ~= activeRound then
         generation += 1
         clear()
     end
-    active = nextActive
-    activeArena = nextArena
+    active, activeArena, activeRound = nextActive, nextArena, nextRound
     if active and ensureRenderLoop then ensureRenderLoop() end
+end))
+
+local function canMonitor()
+    return active and participating() and player.Character ~= nil
+        and player.Character ~= removingCharacter
+end
+
+for _, key in ipairs({"RoundParticipant", "RoundEliminated"}) do
+    player:GetAttributeChangedSignal(key):Connect(function()
+        if not canMonitor() then
+            generation += 1
+            clear()
+        elseif ensureRenderLoop then
+            ensureRenderLoop()
+        end
+    end)
+end
+player.CharacterRemoving:Connect(function(character)
+    removingCharacter = character
+    generation += 1
+    clear()
+end)
+player.CharacterAdded:Connect(function(character)
+    if character == player.Character then
+        removingCharacter = nil
+        if ensureRenderLoop then ensureRenderLoop() end
+    end
 end)
 
 ensureRenderLoop = function()
-    if loopStarted or not active then return end
+    if loopStarted or not canMonitor() then return end
     loopStarted = true
     task.spawn(function()
-        while active do
+        while canMonitor() do
             local token = generation
             local scale, tier = qualityScale()
             local elapsed = task.wait(tier.Name == "Low" and 0.12 or 0.075)
-            if not active or token ~= generation then continue end
-
-            if player:GetAttribute("RoundParticipant") ~= true
-                or player:GetAttribute("RoundEliminated") == true
-            then clear() continue end
-
-            local base, root = arenaBase(), rootPart()
+            if not canMonitor() then break end
+            if token ~= generation then continue end
+            local base = arenaBase()
+            local root, humanoid = liveRoot()
             if not base or not root then clear() continue end
-            local pressure = edgePressure(base, root)
-            if pressure > 0.05 and elevatedSupport(base, root) then
-                clear()
-                continue
-            end
-            smoothedPressure += (pressure - smoothedPressure)
-                * math.clamp(elapsed * 12, 0, 1)
 
-            frame.Visible = smoothedPressure >= 0.05
-            -- Hysteresis prevents prompt chatter as a player straddles
-            -- the threshold; accessibility still gets the same static text.
-            centerCue.Visible = smoothedPressure >= (centerCue.Visible and 0.43 or 0.55)
+            local position = base.CFrame:PointToObjectSpace(root.Position)
+            if position.Y < -base.Size.Y * 0.5 then clear() continue end
+            local px, pz, pressure = ShrinkPressureRules.boundary(
+                base.Size.X * 0.5, base.Size.Z * 0.5, position.X, position.Z)
+            local support = pressure > 0.05 and elevatedSupport(base, root, humanoid)
+            if support == "stable" then clear() continue end
+
+            local smooth = math.clamp(elapsed * 12, 0, 1)
+            smoothedPressure += (pressure - smoothedPressure) * smooth
+            -- A corner shows both relevant sides; neither is a suggested route.
+            targets[1], targets[2], targets[3], targets[4] =
+                screenSides(base, px, pz, workspace.CurrentCamera)
             local reduced = player:GetAttribute("ReduceMotion") == true
-            local pulse = reduced and 0.5 or ((math.sin(os.clock() * 6.2) + 1) * 0.5)
-            frame.BackgroundTransparency = math.clamp(
-                0.985 - smoothedPressure * scale * (0.13 + pulse * 0.05), 0.78, 0.985
-            )
+            local pulse = (reduced or tier.Name == "Low") and 0
+                or ((math.sin(os.clock() * 5.2) + 1) * 0.5)
+            for i, frame in ipairs(rails) do
+                local strength = strengths[i] + (targets[i] - strengths[i]) * smooth
+                strengths[i] = strength
+                frame.Visible = strength >= 0.08
+                frame.BackgroundTransparency = 1 - strength * scale * (0.32 + pulse * 0.07)
+            end
+            local nextCue = support == "collapsing" and "SHRINK_UNSTABLE_DECK"
+                or (humanoid.FloorMaterial == Enum.Material.Air and "SHRINK_AIRBORNE_EDGE" or "MOVE_CENTER")
+            if nextCue ~= cueKey then
+                cueKey = nextCue
+                centerCue.Text = CoreLocalization.text(localeId, cueKey)
+            end
+            wantsCue = support == "collapsing" or smoothedPressure >= (wantsCue and 0.43 or 0.55)
+            applyCueVisibility()
         end
         loopStarted = false
     end)

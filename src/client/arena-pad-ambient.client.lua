@@ -15,40 +15,29 @@ local overdriveActive = false
 local roundActive = false
 local lastLinkDeadline = 0
 
--- Only server-awarded, personal movement charges that are SPENT on
--- these real pads (Classic/Harbor) change their local appearance.
--- Towers/Orbital/Crossroads spend charges elsewhere: do not imply
--- their mobility pads can consume those earned powers.
-local function masteryState(pad)
-    if not roundActive
-        or player:GetAttribute("RoundParticipant") ~= true
-        or player:GetAttribute("RoundEliminated") == true
-    then return nil end
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local PlateRules = require(ReplicatedStorage.Shared.MobilityPlateRules)
+local touch = UserInputService.TouchEnabled
+
+local function masteryState(pad, serverNow)
     local arena = pad.Parent and pad.Parent.Parent
     local variant = arena and arena:GetAttribute("VariantId")
-    if variant == "Classic"
-        and player:GetAttribute("RoundGridCircuitBoostReady") == true
-    then return "CIRCUIT", "GRID" end
-    if variant == "Harbor" then
-        local origin = tonumber(player:GetAttribute("RoundHarborTransferPad")) or 0
-        local index = pad:GetAttribute("ArenaMobilityPadIndex")
-        if origin >= 1 and origin <= 4 and type(index) == "number"
-            and index ~= origin then
-            if player:GetAttribute("RoundHarborTransferReady") == true
-                and not overdriveActive then return "SQUALL", "READY" end
-            if player:GetAttribute("RoundHarborTransferStep") == 1
-                and (tonumber(player:GetAttribute("RoundHarborTransferDeadline")) or 0)
-                    > workspace:GetServerTimeNow() then return "LINK", "NEXT" end
-        end
-    end
-    return nil
+    local active = roundActive and pad.CanTouch
+        and player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+    return PlateRules.personal(variant, pad:GetAttribute("ArenaMobilityPadIndex"),
+        active, overdriveActive, player:GetAttribute("RoundGridCircuitBoostReady"),
+        player:GetAttribute("RoundHarborTransferReady"),
+        player:GetAttribute("RoundHarborTransferPad"),
+        player:GetAttribute("RoundHarborTransferStep"),
+        player:GetAttribute("RoundHarborTransferDeadline"), serverNow)
 end
 
 local function profile()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
 end
 
-local currentRate = 6 * profile().ParticleScale
+local currentRate = 0
 local french = string.sub(string.lower(
     LocalizationService.RobloxLocaleId), 1, 2) == "fr"
 
@@ -72,6 +61,7 @@ local function topPlate(pad)
     gui.Face = Enum.NormalId.Top
     gui.CanvasSize = Vector2.new(256, 256)
     gui.AlwaysOnTop = false
+    gui.Active = false
     gui.LightInfluence = 0.25
     gui.MaxDistance = 115
     gui.Parent = pad
@@ -146,15 +136,31 @@ local function topPlate(pad)
     return gui, outline, number, bar, label, charge
 end
 
+local function writeCharge(pad, state, now)
+    local kind, seconds = masteryState(pad, now)
+    local label = state.surfaceCharge
+    if label and label.Parent then
+        local text = ""
+        if kind == "link" then
+            text = string.format(french and "2e DALLE · %d s" or "SECOND PAD · %d s", seconds)
+        elseif kind == "held" then
+            text = french and "BONUS EN RÉSERVE" or "BOOST HELD"
+        elseif kind == "ready" then
+            text = french and "BONUS PRÊT" or "BONUS READY"
+        end
+        if label.Text ~= text then label.Text = text end
+        if label.Visible ~= (kind ~= nil) then label.Visible = kind ~= nil end
+    end
+    return kind
+end
+
 local function refreshRates()
     local deadline = tonumber(player:GetAttribute("RoundHarborTransferDeadline")) or 0
-    lastLinkDeadline = roundActive and deadline > workspace:GetServerTimeNow()
-        and deadline or 0
+    local now = workspace:GetServerTimeNow()
+    lastLinkDeadline = roundActive and deadline > now and deadline or 0
     local tier = profile()
-    currentRate = 6 * tier.ParticleScale * (overdriveActive and 1.75 or 1)
-    if tier.Name == "Low" then
-        currentRate = math.min(currentRate, 1.8)
-    end
+    currentRate = PlateRules.particleRate(tier.Name, tier.ParticleScale, roundActive,
+        player:GetAttribute("ReduceMotion") == true, overdriveActive)
 
     for pad, state in pairs(visuals) do
         if not pad.Parent or not state.attachment.Parent
@@ -163,22 +169,20 @@ local function refreshRates()
             -- Dispose both client-only instances rather than orphaning
             -- a highlight until the next complete arena replacement.
             visuals[pad] = nil
-            if state.colorConnection then
-                state.colorConnection:Disconnect()
-            end
+            if state.colorConnection then state.colorConnection:Disconnect() end
+            if state.touchConnection then state.touchConnection:Disconnect() end
             if state.attachment.Parent then state.attachment:Destroy() end
             if state.highlight.Parent then state.highlight:Destroy() end
             if state.surface and state.surface.Parent then
                 state.surface:Destroy()
             end
         else
-            local chargeKind = masteryState(pad)
-            local linking = chargeKind == "LINK"
-            local mastered = chargeKind ~= nil and not linking
+            local chargeKind = writeCharge(pad, state, now)
+            local mastered = chargeKind == "ready"
             local personalColor = Color3.fromRGB(255, 227, 145)
             -- A private, subtle cyan-gold edge makes the charged *real*
             -- pads stand out. Overdrive and hazard orange always win.
-            state.emitter.Rate = currentRate
+            state.emitter.Rate = pad.CanTouch and currentRate or 0
             state.highlight.FillColor = overdriveActive
                 and Color3.fromRGB(255, 205, 92)
                 or pad.Color
@@ -195,13 +199,6 @@ local function refreshRates()
                 state.surfaceNumber.TextColor3 = tint
                 state.surfaceBar.BackgroundColor3 =
                     mastered and not overdriveActive and personalColor or tint
-                if state.surfaceCharge then
-                    state.surfaceCharge.Visible = mastered or linking
-                    state.surfaceCharge.Text = linking and (
-                        french and "2e DALLE" or "SECOND PAD")
-                        or (mastered and (french and "BONUS PRÊT"
-                            or "BONUS READY") or "")
-                end
                 if state.surfaceLabel then
                     state.surfaceLabel.TextColor3 = mastered
                         and not overdriveActive and Color3.fromRGB(255, 245, 209)
@@ -214,7 +211,7 @@ local function refreshRates()
 
             local light = pad:FindFirstChild("MobilityPadLight")
             if light and light:IsA("PointLight") then
-                light.Enabled = tier.Name ~= "Low"
+                light.Enabled = tier.Name ~= "Low" and player:GetAttribute("ReduceMotion") ~= true and pad.CanTouch
                 light.Color = overdriveActive and Color3.fromRGB(255, 215, 105) or pad.Color
                 light.Brightness = (0.55 + (0.20 * tier.Scale)) * (overdriveActive and 1.65 or 1)
             end
@@ -239,6 +236,7 @@ local function destroyVisual(pad)
     local state = visuals[pad]
     if state then
         visuals[pad] = nil
+    if state.touchConnection then state.touchConnection:Disconnect() end
         if state.colorConnection then
             state.colorConnection:Disconnect()
         end
@@ -304,7 +302,9 @@ local function attach(pad)
         end
     end)
 
+    local touchConnection = pad:GetPropertyChangedSignal("CanTouch"):Connect(refreshRates)
     visuals[pad] = {
+        touchConnection = touchConnection,
         attachment = attachment,
         emitter = emitter,
         highlight = highlight,
@@ -319,7 +319,7 @@ local function attach(pad)
 
     local light = pad:FindFirstChild("MobilityPadLight")
     if light and light:IsA("PointLight") then
-        light.Enabled = profile().Name ~= "Low"
+        light.Enabled = profile().Name ~= "Low" and player:GetAttribute("ReduceMotion") ~= true and pad.CanTouch
     end
 end
 
@@ -453,6 +453,7 @@ end)
 bindGeneratedMap(workspace:FindFirstChild("GeneratedMap"))
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refreshRates)
 player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(refreshRates)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshRates)
 
 -- The existing visual owner already has all pads and budget information.
 -- Repaint on server replication only, never on RenderStepped/Heartbeat.
@@ -503,14 +504,18 @@ end)
 bindSourceHolder(ReplicatedStorage:FindFirstChild(
     "ApprovedFloorReliefTemplates"))
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     local nextRound = state.phase == "round"
     local nextOverdrive = nextRound and state.overdrive == true
+    local now = workspace:GetServerTimeNow()
     if nextOverdrive ~= overdriveActive or nextRound ~= roundActive
-        or (lastLinkDeadline > 0 and workspace:GetServerTimeNow() >= lastLinkDeadline) then
+        or (lastLinkDeadline > 0 and now >= lastLinkDeadline) then
         roundActive = nextRound
         overdriveActive = nextOverdrive
         refreshRates()
+    elseif lastLinkDeadline > 0 then
+        -- The existing round tick updates only the plate text, not the
+        -- complete mesh budget, particle or light setup.
+        for pad, visual in pairs(visuals) do writeCharge(pad, visual, now) end
     end
-end)
+end))

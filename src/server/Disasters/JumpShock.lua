@@ -51,7 +51,7 @@ local function makeWarning(ctx, warningSeconds, warningDiameter)
     -- Jump timing and the wave's real coverage are authoritative from
     -- the very first server/client frame, before ChildAdded listeners.
     HazardWarning.configure(
-        ring, "JumpShock", warningSeconds, 8, warningDiameter
+        ring, "JumpShock", warningSeconds, 8, warningDiameter, ctx.RoundNumber
     )
     ring.Parent = workspace
     ctx.Cleanup[#ctx.Cleanup+1] = ring

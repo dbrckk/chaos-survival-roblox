@@ -32,12 +32,16 @@ function HazardWarning.impactLeadDuration(warningSeconds, descentSeconds)
     return math.max(0.05, warning) + math.max(0, descent)
 end
 
-function HazardWarning.configure(part, kind, duration, startSize, endSize)
+function HazardWarning.configure(part, kind, duration, startSize, endSize, roundNumber)
     local safeDuration = math.max(0.05, tonumber(duration) or 0.05)
     part:SetAttribute("WarningDuration", safeDuration)
     part:SetAttribute("WarningStartSize", math.max(0.1, tonumber(startSize) or 1))
     part:SetAttribute("WarningEndSize", math.max(0.1, tonumber(endSize) or startSize or 1))
     part:SetAttribute("WarningStartedAt", workspace:GetServerTimeNow())
+    if type(roundNumber) == "number" and roundNumber >= 1
+        and roundNumber < math.huge and roundNumber == math.floor(roundNumber) then
+        part:SetAttribute("WarningRound", roundNumber)
+    end
     -- WarningKind is the readiness marker and must be replicated after all metadata.
     part:SetAttribute("WarningKind", kind)
 end

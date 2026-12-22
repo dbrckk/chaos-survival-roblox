@@ -14,6 +14,9 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local GridCircuitRules = require(ReplicatedStorage.Shared.GridCircuitRules)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
+local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
 
 local player = Players.LocalPlayer
 local french = string.sub(string.lower(LocalizationService.RobloxLocaleId), 1, 2) == "fr"
@@ -141,12 +144,19 @@ bindProgressCamera()
 
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 local activeRound = false
-stateEvent.OnClientEvent:Connect(function(data)
-    activeRound = type(data) == "table" and data.phase == "round"
-end)
+local activeRoundNumber
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(data)
+    activeRound = data.phase == "round" and (data.arenaId == nil or data.arenaId == "Classic")
+    activeRoundNumber = activeRound and data.roundNumber or nil
+    if not activeRound then
+        hudEligible = false
+        refreshProgressVisibility()
+        for _, guide in ipairs(guides) do guide.part.Transparency = 1 end
+    end
+end))
 
 local function quality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice).Name
 end
 
 local function makePart(name, size, cf, tint, material, transparency)
@@ -385,7 +395,10 @@ local function ensureGuides()
                     CFrame.lookAt(center, center + horizontal)
                         * CFrame.Angles(0, math.rad(side * 32), 0),
                     palette.Standby, Enum.Material.Neon, 0.84)
-                table.insert(guides, {from = index, part = glyph})
+                table.insert(guides, {
+                    from = index, part = glyph, fraction = number / (steps + 1), side = side,
+                })
+                glyph.Transparency = 1
             end
         end
     end
@@ -408,6 +421,60 @@ local function bindCircuit(circuit)
     end))
 end
 
+-- These arrows are an optional walking suggestion, not an instruction
+-- to cross a live sweep, blast footprint or the current edge of the deck.
+local walkQuery = RaycastParams.new()
+walkQuery.FilterType = Enum.RaycastFilterType.Include
+walkQuery.RespectCanCollide = true
+
+local function routeFor(previous, destination)
+    local mechanics = currentFolder and currentFolder.Parent
+    local arena = mechanics and mechanics.Parent
+    local base = arena and arena:FindFirstChild("Base")
+    if not base or not base:IsA("BasePart") or not base.CanCollide then return "unknown" end
+    local from, target
+    for sensor, node in pairs(nodes) do
+        if sensor.Parent == currentFolder and sensor.CanTouch then
+            if node.index == previous then from = sensor end
+            if node.index == destination then target = sensor end
+        end
+    end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not from or not target or not root or not root:IsA("BasePart")
+        or not humanoid or humanoid.Health <= 0 or humanoid.FloorMaterial == Enum.Material.Air then
+        return "unknown"
+    end
+    local top = base.CFrame * CFrame.new(0, base.Size.Y * 0.5, 0)
+    local a = base.CFrame:PointToObjectSpace(from.Position)
+    local b = base.CFrame:PointToObjectSpace(target.Position)
+    local origin = top:PointToWorldSpace(Vector3.new(a.X, 2.6, a.Z))
+    local finish = top:PointToWorldSpace(Vector3.new(b.X, 2.6, b.Z))
+    local function onDeck(position)
+        local p = base.CFrame:PointToObjectSpace(position)
+        return GridCircuitRules.inWalkDeck(p.X, p.Y, p.Z, base.Size.X, base.Size.Y, base.Size.Z)
+    end
+    if not onDeck(root.Position) or not onDeck(origin) or not onDeck(finish) then return "unknown" end
+    local warnings, lava = JumpRouteHazards.read(arena, activeRoundNumber)
+    if JumpRouteCueRules.lavaAtRoot(root.Position, lava)
+        or JumpRouteCueRules.lavaAtRoot(origin, lava)
+        or JumpRouteCueRules.lavaAtRoot(finish, lava)
+        or not JumpRouteCueRules.safeGuidedPath(root.Position, finish, warnings)
+        or not JumpRouteCueRules.safeGuidedPath(origin, finish, warnings) then return "blocked" end
+    walkQuery.FilterDescendantsInstances = {arena}
+    walkQuery.IgnoreWater = true
+    walkQuery.CollisionGroup = root.CollisionGroup
+    local body = Vector3.new(2, 2.3, 2)
+    if (finish - origin).Magnitude < 0.5 then return "unknown" end
+    if workspace:Blockcast(CFrame.new(origin), body, finish - origin, walkQuery)
+        or ((finish - root.Position).Magnitude > 1
+            and workspace:Blockcast(CFrame.new(root.Position), body, finish - root.Position, walkQuery)) then
+        return "unknown"
+    end
+    return "walk", origin - top.UpVector * 2.45, finish - top.UpVector * 2.45
+end
+
 local function updateLook()
     ensureGuides()
     local stage = tonumber(player:GetAttribute("RoundGridCircuitStep")) or 0
@@ -422,9 +489,26 @@ local function updateLook()
     local phase = activeRound and participant and currentFolder ~= nil
     local deadline = tonumber(player:GetAttribute("RoundGridCircuitDeadline")) or 0
     local remain = math.max(0, math.ceil(deadline - workspace:GetServerTimeNow()))
+    local previous = GridCircuitRules.previous(destination)
+    local routeState, routeFrom, routeTo = "unknown", nil, nil
+    if phase and stage > 0 and remain > 0 and not complete and previous then
+        routeState, routeFrom, routeTo = routeFor(previous, destination)
+    end
+    for _, guide in ipairs(guides) do
+        local selected = routeState == "walk" and guide.from == previous
+        local alpha = selected and 0.22 or 1
+        if selected then
+            local center = routeFrom:Lerp(routeTo, guide.fraction)
+            local cf = CFrame.lookAt(center, center + (routeTo - routeFrom))
+                * CFrame.Angles(0, math.rad(guide.side * 32), 0)
+            if guide.part.CFrame ~= cf then guide.part.CFrame = cf end
+            if guide.part.Color ~= palette.Active then guide.part.Color = palette.Active end
+        end
+        if guide.part.Transparency ~= alpha then guide.part.Transparency = alpha end
+    end
     local key = tostring(stage) .. "/" .. tostring(destination) .. "/"
         .. tostring(complete) .. "/" .. tostring(phase)
-        .. "/" .. tostring(remain) .. "/" .. tostring(boostReady)
+        .. "/" .. tostring(remain) .. "/" .. tostring(boostReady) .. "/" .. routeState
     -- The human can approach a node without any replicated progress
     -- changing. Recompute proximity visibility BEFORE returning early
     -- on the unchanged decorative/style key.
@@ -473,13 +557,16 @@ local function updateLook()
             banner.Text = french and "CIRCUIT • TOUCHE UNE BORNE"
                 or "GRID RUN • TOUCH ANY NODE"
         else
-            local direction = GridCircuitRules.Names[destination] or "?"
-            if remain == 0 then
+            local direction = GridCircuitRules.directionName(destination, french)
+            if routeState == "blocked" then
+                banner.Text = french and "CIRCUIT • DANGER SUR LE TRAJET"
+                    or "GRID • DANGER ON ROUTE"
+            elseif remain == 0 then
                 banner.Text = french and "CIRCUIT • RECOMMENCE"
                     or "GRID RUN • RESTART"
             else
-                banner.Text = string.format("GRID %d/4  •  %s  •  %ds",
-                    stage, direction, remain)
+                banner.Text = string.format("%s %d/4  •  %s  •  %ds",
+                    french and "CIRCUIT" or "GRID", stage, direction, remain)
             end
         end
     end
@@ -488,14 +575,16 @@ local function updateLook()
         local chosen = phase and not complete
             and stage > 0 and remain > 0 and destination == node.index
         local success = phase and complete
+        local blocked = chosen and routeState == "blocked"
         local color = success and palette.Complete
             or (chosen and palette.Active or palette.Standby)
         local dim = not phase or (stage > 0 and not chosen and not success)
-        node.label.Text = (GridCircuitRules.Names[node.index] or "??")
-            .. (chosen and (french and " • SUITE" or " • NEXT")
-                or (success and " • CLEAR"
+        node.label.Text = GridCircuitRules.directionName(node.index, french)
+            .. (blocked and " • DANGER"
+                or (chosen and (french and " • SUITE" or " • NEXT")
+                or (success and (french and " • BOUCLÉ" or " • CLEAR")
                     or (stage == 0 and (french and " • DÉPART" or " • START")
-                        or " • GRID")))
+                        or " • GRID"))))
         node.label.TextColor3 = color
         node.outline.Color = color
         node.base.Color = dim and palette.Metal
@@ -505,15 +594,7 @@ local function updateLook()
             part.Transparency = dim and 0.75 or 0.20
         end
     end
-    local previous = GridCircuitRules.previous(destination)
-    for _, guide in ipairs(guides) do
-        local selected = phase and stage > 0 and remain > 0
-            and not complete and previous == guide.from
-        guide.part.Color = complete and palette.Complete
-            or (selected and palette.Active or palette.Standby)
-        guide.part.Transparency = selected and 0.22
-            or (complete and 0.62 or 0.87)
-    end
+
 end
 
 task.spawn(function()

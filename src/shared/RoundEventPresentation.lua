@@ -128,6 +128,22 @@ function RoundEventPresentation.damageOwnerValid(
         and boundHumanoid == currentHumanoid
 end
 
+-- A hit should be clear without obscuring a mobile player's route or
+-- overriding Blackout. Reduced/Low uses only static peripheral marks.
+function RoundEventPresentation.hitProfile(damageRatio, touch, reduced, tier, blackout)
+    local ratio = type(damageRatio) == "number" and damageRatio == damageRatio
+        and math.abs(damageRatio) < math.huge and math.clamp(damageRatio, 0, 1) or 0
+    local edgeOnly = touch == true or reduced == true or tier == "Low" or blackout == true
+    local critical = ratio >= 0.22
+    return {
+        EdgeOnly = edgeOnly,
+        Critical = critical,
+        Hold = critical and 0.32 or 0.23,
+        TintTransparency = edgeOnly and 1 or math.clamp(0.94 - ratio * 0.25, 0.79, 0.94),
+        FovKick = edgeOnly and 0 or math.min(2.6, 0.6 + ratio * 2.4),
+    }
+end
+
 -- Escalation notifications belong only to living players mid-round.
 -- Cancel them immediately at result/READY/lobby boundaries so they never
 -- overlap the victory card or the next action prompt.
@@ -204,6 +220,72 @@ function RoundEventPresentation.priority(kind)
         readyCountdown = 20,
     }
     return priorities[kind] or 0
+end
+
+local function roundIdentity(state)
+    if type(state) ~= "table" or state.phase ~= "round" or state.botShowdown == true then
+        return nil
+    end
+    local round = state.roundNumber
+    if type(round) == "number" and round >= 1 and round < math.huge
+        and round == math.floor(round) then
+        return round
+    end
+    return nil
+end
+
+function RoundEventPresentation.escalation(previous, current)
+    local round = roundIdentity(current)
+    if not round or roundIdentity(previous) ~= round
+        or previous.arenaId ~= current.arenaId then return nil end
+
+    local function cue(kind, field, key, color, hold)
+        return {round = round, arena = current.arenaId, kind = kind,
+            field = field, value = current[field], key = key, color = color, hold = hold}
+    end
+
+    if current.finalRush == true and previous.finalRush ~= true then
+        return cue("finalRush", "finalRush", "FINAL_RUSH", "Orange", 1.05)
+    end
+    if current.overdrive == true and previous.overdrive ~= true then
+        return cue("overdrive", "overdrive", "OVERDRIVE", "Gold", 1.20)
+    end
+    local impact = current.impactWaveMode
+    if impact ~= previous.impactWaveMode and (impact == "Sweep" or impact == "Flanks") then
+        return cue("impactWave", "impactWaveMode",
+            impact == "Sweep" and "IMPACT_WAVE_SWEEP" or "IMPACT_WAVE_FLANKS",
+            impact == "Sweep" and "Orange" or "Red", 0.95)
+    end
+    if current.doubleCollapseUnlocked == true and previous.doubleCollapseUnlocked ~= true then
+        return cue("collapseWave", "doubleCollapseUnlocked", "DOUBLE_COLLAPSE", "Orange", 0.95)
+    end
+    local speed, pastSpeed = current.speedTempoPhase, previous.speedTempoPhase
+    if speed ~= pastSpeed and (speed == "Surge" or speed == "Recover")
+        and (pastSpeed == "Surge" or pastSpeed == "Recover") then
+        return cue("speedTempo", "speedTempoPhase",
+            speed == "Recover" and "SPEED_TEMPO_RECOVER" or "SPEED_TEMPO_SURGE",
+            speed == "Recover" and "Cyan" or "Gold", 0.95)
+    end
+    local lava = RoundEventPresentation.lavaSurgeCue(previous.lavaStage, current.lavaStage)
+    if lava then
+        return cue("lavaSurge", "lavaStage", lava, lava == "LAVA_SURGE_ACTIVE" and "Red" or "Orange", 0.95)
+    end
+    local blackout = RoundEventPresentation.blackoutCue(previous.blackoutStage, current.blackoutStage)
+    if blackout then
+        return cue("blackoutWindow", "blackoutStage", blackout,
+            current.blackoutStage == "PowerReturn" and "Cyan" or "Violet", 0.95)
+    end
+    local gravity = RoundEventPresentation.gravityTideCue(previous.gravityTideStage, current.gravityTideStage)
+    if gravity then
+        return cue("gravityTide", "gravityTideStage", gravity,
+            gravity == "GRAVITY_PULL_RISING" and "Orange" or "Cyan", 0.95)
+    end
+    return nil
+end
+
+function RoundEventPresentation.escalationCurrent(entry, state)
+    return entry ~= nil and roundIdentity(state) == entry.round
+        and state.arenaId == entry.arena and state[entry.field] == entry.value
 end
 
 return RoundEventPresentation

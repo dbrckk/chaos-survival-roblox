@@ -7,18 +7,23 @@ local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
+local ArenaMechanicReceipt = require(ReplicatedStorage.Shared.ArenaMechanicReceipt)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
-local feedbackEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ArenaMechanicFeedback")
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local feedbackEvent = remotes:WaitForChild("ArenaMechanicFeedback")
+local stateEvent = remotes:WaitForChild("RoundState")
+local playerGui = player:WaitForChild("PlayerGui")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ArenaMechanicFeedback"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 60
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 
 local flash = Instance.new("Frame")
 flash.Size = UDim2.fromScale(1, 1)
@@ -62,7 +67,10 @@ overdriveStroke.Thickness = 1.5
 overdriveStroke.Transparency = 0.25
 overdriveStroke.Parent = overdriveLabel
 
-local lastTrigger = 0
+local lastTrigger = -math.huge
+local phase, roundNumber
+local titleFits = true
+local hideTitle
 local titleToken = 0
 local flashTween = nil
 local titleTweens = {}
@@ -76,6 +84,8 @@ local function layoutTitle()
     end
     local camera = workspace.CurrentCamera
     local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
+    titleFits = camera ~= nil and UIResponsive.mobileOptionalNoticeFits(viewport)
+    if not titleFits and hideTitle then hideTitle() end
     local layout = UIResponsive.mobileEscalationToast(viewport)
     overdriveLabel.Position = UDim2.fromScale(layout.centerXScale, layout.centerYScale)
     overdriveLabel.Size = UDim2.fromOffset(
@@ -95,15 +105,6 @@ end
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindViewport)
 bindViewport()
 
--- Mechanic rewards are optional; hazard introductions and escalations win.
-MobileHudNotices.Changed:Connect(function(owner)
-    if not touchDevice or not overdriveLabel.Visible or owner == "mechanic" then return end
-    titleToken += 1
-    for _, tween in ipairs(titleTweens) do tween:Cancel() end
-    table.clear(titleTweens)
-    overdriveLabel.Visible = false
-end)
-
 -- Rapidly chained pads must never allow an old fade to hide a new reward.
 local function stopTitleTweens()
     for _, tween in ipairs(titleTweens) do
@@ -122,19 +123,53 @@ local function titleTween(seconds, goals)
     tween:Play()
 end
 
-local function currentVfxTier()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+hideTitle = function()
+    titleToken += 1
+    stopTitleTweens()
+    overdriveLabel.Visible = false
+    overdriveLabel.TextTransparency = 1
+    overdriveLabel.BackgroundTransparency = 1
+    if touchDevice then MobileHudNotices.release("mechanic") end
+end
+
+local function hazardVisible()
+    local hazardGui = playerGui:FindFirstChild("HazardReadabilityCue")
+    local hazard = hazardGui and hazardGui:FindFirstChild("NearestHazardCue")
+    return (hazard and hazard.Visible) == true
 end
 
 local activeBursts = {}
+local function clearDecor()
+    if flashTween then
+        flashTween:Cancel()
+        flashTween = nil
+    end
+    flash.BackgroundTransparency = 1
+    for emitter in pairs(activeBursts) do
+        activeBursts[emitter] = nil
+        if emitter.Parent then emitter:Destroy() end
+    end
+end
 
-local function pulseCharacter(accent)
+MobileHudNotices.Changed:Connect(function()
+    if not touchDevice then return end
+    local owner = MobileHudNotices.current()
+    if owner ~= "mechanic" and overdriveLabel.Visible then hideTitle() end
+    if owner == "imminent-hazard" then clearDecor() end
+end)
+
+local function currentVfxTier()
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
+end
+
+local function pulseCharacter(accent, tier)
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not root then
         return
     end
 
+    if touchDevice and next(activeBursts) ~= nil then return end
     local emitter = Instance.new("ParticleEmitter")
     emitter.Name = "MobilityBurst"
     emitter.Rate = 0
@@ -153,15 +188,8 @@ local function pulseCharacter(accent)
     })
     emitter.Parent = root
     activeBursts[emitter] = true
-    local tierName = player:GetAttribute("VfxQualityTier")
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    emitter:Emit(
-        VfxQuality.particleCount(
-            tierName,
-            reduced and 7 or 18,
-            reduced and 3 or 6
-        )
-    )
+    emitter:Emit(VfxQuality.particleCount(tier.Name,
+        touchDevice and 11 or 18, touchDevice and 3 or 6))
 
     task.delay(0.45, function()
         activeBursts[emitter] = nil
@@ -172,7 +200,8 @@ local function pulseCharacter(accent)
 end
 
 feedbackEvent.OnClientEvent:Connect(function(payload)
-    if type(payload) ~= "table" then return end
+    if not ArenaMechanicReceipt.isCurrent(payload, phase, roundNumber, player,
+        workspace:GetServerTimeNow()) then return end
     local now = os.clock()
     local mechanic = tostring(payload.mechanicName or "")
     local gridClear = mechanic == "GRID CIRCUIT CLEAR"
@@ -211,7 +240,7 @@ feedbackEvent.OnClientEvent:Connect(function(payload)
         or mechanic == "ALLY DASH SHARED"
         or mechanic == "ALLY DASH RESERVE"
     local priority = gridClear or fluxMaster or skyrailAce
-        or orbitMaster or harborMaster
+        or orbitMaster or harborMaster or teamDash
     if now - lastTrigger < 0.18 and not priority then
         return
     end
@@ -234,30 +263,28 @@ feedbackEvent.OnClientEvent:Connect(function(payload)
     end
     local tier = currentVfxTier()
     local reduced = player:GetAttribute("ReduceMotion") == true
-    if flashTween then
-        flashTween:Cancel()
-        flashTween = nil
-    end
-    flash.BackgroundColor3 = accent
-    if not VfxQuality.optionalFullScreenFlashAllowed(touchDevice, reduced) then
-        -- Preserve hazard visibility and OLED contrast on mobile: the
-        -- localized reward text/character particles still acknowledge pads.
-        flash.BackgroundTransparency = 1
-    else
-        flash.BackgroundTransparency = 0.91 + ((1 - tier.Scale) * 0.04)
-        flashTween = TweenService:Create(
-            flash, TweenInfo.new(0.22), {BackgroundTransparency = 1}
-        )
-        flashTween:Play()
-    end
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local urgent = hazardVisible() or (touchDevice
+        and MobileHudNotices.current() == "imminent-hazard")
+    if urgent then clearDecor() return end
 
-    if not reduced and tier.Name ~= "Low" then
-        pulseCharacter(accent)
+    -- A charge is acknowledged by the existing badge, not a launch effect.
+    -- Drop the decoration first under pressure; never hide a danger cue.
+    if payload.relay ~= true and not reduced and tier.Name ~= "Low" and pressure < 1 then
+        pulseCharacter(accent, tier)
+        if VfxQuality.optionalFullScreenFlashAllowed(touchDevice, reduced) then
+            if flashTween then flashTween:Cancel() end
+            flash.BackgroundColor3 = accent
+            flash.BackgroundTransparency = 0.91 + ((1 - tier.Scale) * 0.04)
+            flashTween = TweenService:Create(flash,
+                TweenInfo.new(0.22), {BackgroundTransparency = 1})
+            flashTween:Play()
+        end
     end
 
     if overdrive or fluxRelay or helixFlow or gridClear
         or skyrail or harbor or teamDash then
-        if touchDevice and not MobileHudNotices.claim("mechanic", 20) then
+        if touchDevice and (not titleFits or not MobileHudNotices.claim("mechanic", 20)) then
             return
         end
         titleToken += 1
@@ -294,10 +321,7 @@ feedbackEvent.OnClientEvent:Connect(function(payload)
             if token ~= titleToken then return end
             stopTitleTweens()
             if player:GetAttribute("ReduceMotion") == true then
-                overdriveLabel.Visible = false
-                if touchDevice then MobileHudNotices.release("mechanic") end
-                overdriveLabel.TextTransparency = 1
-                overdriveLabel.BackgroundTransparency = 1
+                hideTitle()
                 return
             end
             titleTween(0.18, {
@@ -306,28 +330,42 @@ feedbackEvent.OnClientEvent:Connect(function(payload)
             })
             task.delay(0.20, function()
                 if token == titleToken then
-                    overdriveLabel.Visible = false
-                    if touchDevice then MobileHudNotices.release("mechanic") end
+                    hideTitle()
                 end
             end)
         end)
     end
 end)
 
+local function clearPresentation()
+    clearDecor()
+    hideTitle()
+    lastTrigger = -math.huge
+end
+
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    if state.phase ~= phase or state.roundNumber ~= roundNumber then clearPresentation() end
+    phase, roundNumber = state.phase, state.roundNumber
+end))
+
+local function onParticipationChanged()
+    if player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then clearPresentation() end
+end
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(onParticipationChanged)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(onParticipationChanged)
+player.CharacterRemoving:Connect(clearPresentation)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then clearDecor() end
+end)
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
+    if currentVfxTier().Name == "Low" then clearDecor() end
+end)
+
 -- Accessibility can be toggled while a tween is running.
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     if player:GetAttribute("ReduceMotion") ~= true then return end
-    if flashTween then
-        flashTween:Cancel()
-        flashTween = nil
-    end
-    flash.BackgroundTransparency = 1
-    for emitter in pairs(activeBursts) do
-        activeBursts[emitter] = nil
-        if emitter.Parent then
-            emitter:Destroy()
-        end
-    end
+    clearDecor()
     stopTitleTweens()
     if overdriveLabel.Visible then
         overdriveLabel.TextTransparency = 0

@@ -128,6 +128,17 @@ local function finitePositive(value, minimum)
         and math.abs(value) < math.huge and value >= minimum
 end
 
+function HazardWarningSignatureRules.roundId(value)
+    if type(value) == "number" and value >= 1 and value < math.huge
+        and value == math.floor(value) then return value end
+    return nil
+end
+
+function HazardWarningSignatureRules.matchesRound(warningRound, phase, confirmedRound)
+    return phase == "round" and confirmedRound ~= nil
+        and HazardWarningSignatureRules.roundId(warningRound) == confirmedRound
+end
+
 function HazardWarningSignatureRules.snapshot(part, now)
     if typeof(part) ~= "Instance" or not part:IsA("BasePart") then return nil end
     local kind = WARNING_PARTS[part.Name]
@@ -148,6 +159,7 @@ function HazardWarningSignatureRules.snapshot(part, now)
     if elapsed >= duration then return nil end
     return {
         Kind = kind,
+        RoundNumber = HazardWarningSignatureRules.roundId(part:GetAttribute("WarningRound")),
         StartedAt = startedAt,
         Duration = duration,
         StartSize = startSize,
@@ -161,13 +173,18 @@ end
 -- not on warning creation, or an early jump would be mistimed.
 HazardWarningSignatureRules.JumpNowWindow = 0.42
 
+function HazardWarningSignatureRules.jumpActionWindow(remaining)
+    return type(remaining) == "number" and remaining > 0
+        and remaining <= HazardWarningSignatureRules.JumpNowWindow
+end
+
 function HazardWarningSignatureRules.jumpPrompt(secondsRemaining, localeId, localization)
     local remaining = tonumber(secondsRemaining)
     if not remaining or remaining ~= remaining
         or math.abs(remaining) == math.huge or remaining <= 0 then
         return nil
     end
-    local key = remaining <= HazardWarningSignatureRules.JumpNowWindow
+    local key = HazardWarningSignatureRules.jumpActionWindow(remaining)
         and "JUMP_SHOCK_NOW" or "JUMP_SHOCK_READY"
     if localization and type(localization.text) == "function" then
         return localization.text(localeId, key)
@@ -191,7 +208,7 @@ function HazardWarningSignatureRules.mobileActionCue(
     local escape = finite(escapeClearance) and escapeClearance <= 5
         and finite(escapeRemaining) and escapeRemaining > 0
     local shock = finite(shockRemaining) and shockRemaining > 0
-    if shock and shockRemaining <= HazardWarningSignatureRules.JumpNowWindow
+    if HazardWarningSignatureRules.jumpActionWindow(shockRemaining)
         and (not escape or escapeRemaining > shockRemaining + 0.06) then
         return "shock"
     end
@@ -213,6 +230,26 @@ function HazardWarningSignatureRules.displayTenths(remaining)
     return math.ceil(remaining * 10)
 end
 
+-- An expired or missing estimate must never imply that the server has
+-- released the jump lock. Keep the active status but hide its clock.
+function HazardWarningSignatureRules.freezeRecoveryRemaining(endsAt, now)
+    if not finitePositive(endsAt, 0) or not finitePositive(now, 0) then
+        return nil
+    end
+    local remaining = endsAt - now
+    return remaining > 0 and remaining or nil
+end
+
+-- Derive the visual rail from the same authoritative countdown, not
+-- from the time when the local player first noticed the danger.
+function HazardWarningSignatureRules.clockProgress(tenths, duration)
+    if type(tenths) ~= "number" or type(duration) ~= "number"
+        or not (tenths > 0 and tenths < math.huge and duration > 0 and duration < math.huge) then
+        return nil
+    end
+    return math.clamp((tenths / 10) / duration, 0, 1)
+end
+
 -- An arena-wide pulse affects the entire active roster, not just
 -- avatars under the low decorative cylinder. Keep it as a faint wash:
 -- a growing opaque floor falsely reads as a spatial danger boundary.
@@ -229,6 +266,39 @@ function HazardWarningSignatureRules.pulseCue(cueMode, freezeRemaining, frozen)
     if frozen == true then return "frozen" end
     if finitePositive(freezeRemaining, 0.021) then return "freeze" end
     return nil
+end
+
+-- Keep a small margin around the actual blast footprint. A nearby
+-- marker is useful context but shouldn't suppress the real jump window
+-- or urgent lava once the player is already outside the blast.
+function HazardWarningSignatureRules.foregroundCue(
+    clearance, strikeRemaining, shockRemaining, localSweep,
+    freezeRemaining, frozen, lavaMode, windExposed, airborne
+)
+    if frozen == true then return "frozen" end
+    local strike = type(clearance) == "number" and clearance == clearance
+        and math.abs(clearance) < math.huge and clearance <= 5
+        and finitePositive(strikeRemaining, 0.02)
+    local exposed = strike and clearance <= 0.75
+    if airborne ~= true and HazardWarningSignatureRules.jumpActionWindow(shockRemaining)
+        and (not exposed or strikeRemaining > shockRemaining + 0.06) then
+        return "shock"
+    end
+    if exposed then return "escape" end
+    if lavaMode == "urgent" then return "lava" end
+    if localSweep == true then return "harbor" end
+    if windExposed == true then return "tornado" end
+    if lavaMode == "climb" then return "lava" end
+    if strike then return "escape" end
+    if finitePositive(shockRemaining, 0.02) then return "shock" end
+    return HazardWarningSignatureRules.pulseCue(nil, freezeRemaining, false)
+end
+
+function HazardWarningSignatureRules.waveInstruction(remaining, airborne, localeId, localization)
+    if airborne == true then
+        return localization and localization.text(localeId, "ALERT_SHOCK") or "SHOCKWAVE"
+    end
+    return HazardWarningSignatureRules.jumpPrompt(remaining, localeId, localization)
 end
 
 -- On touch, many translucent escape chevrons obscure moving hazards and
@@ -284,6 +354,33 @@ function HazardWarningSignatureRules.activeLimit(tier, reduced)
     return ({Low = 6, Medium = 10, High = 14})[tier] or 6
 end
 
+-- Separate budget for optional 3D columns/crosses. The primary timed
+-- warning, labels, particles and collision logic are not part of this cap.
+function HazardWarningSignatureRules.decorationLimit(tier, touch, reduced, pressure)
+    local load = tonumber(pressure) or 0
+    if reduced or load >= 2 then return 0 end
+    if touch then
+        local limit = tier == "High" and 3 or (tier == "Low" and 1 or 2)
+        return load >= 1 and math.min(1, limit) or limit
+    end
+    local limit = tier == "High" and 10 or (tier == "Low" and 3 or 6)
+    return load >= 1 and math.min(3, limit) or limit
+end
+
+function HazardWarningSignatureRules.decorationRank(distance, forward, clearance, remaining, touch, resident)
+    if type(distance) ~= "number" or distance ~= distance or distance < 0
+        or type(remaining) ~= "number" or remaining ~= remaining or remaining <= 0.05 then return nil end
+    local inside = type(clearance) == "number" and clearance <= 0
+    local reach = touch and 60 or 100
+    if resident then reach += 9 end
+    if distance > reach and not (inside and distance <= (touch and 90 or 125)) then return nil end
+    if not inside and forward < -3 then return nil end
+    -- Exact blast eligibility first, then an urgency band so tiny timing
+    -- differences don't evict a better view every sampling tick.
+    return inside and 0 or 1, inside and math.floor(remaining / 0.16) or 0,
+        distance - (resident and 4 or 0)
+end
+
 -- Limit floating world-space warning labels on narrow Android screens.
 -- The authoritative world warning, ring, escape arrows and global top HUD
 -- are ALWAYS retained. Global timed actions outrank local strike labels;
@@ -295,38 +392,96 @@ function HazardWarningSignatureRules.labelBudget(tier)
     return LABEL_BUDGETS[tier] or LABEL_BUDGETS.Low
 end
 
-function HazardWarningSignatureRules.selectLabelWarnings(tracked, viewer, tier)
+-- BillboardGui uses fixed pixel offsets, so reserve the same projected
+-- rectangle that the client mounts. Ground rings never participate.
+function HazardWarningSignatureRules.labelSize(kind)
+    local global = kind == "Freeze" or kind == "JumpShock"
+    return global and 170 or 144, global and 34 or 32
+end
+
+function HazardWarningSignatureRules.labelOffset()
+    return Vector3.new(0, 2.66, 0)
+end
+
+function HazardWarningSignatureRules.selectLabelWarnings(tracked, viewer, tier, view)
     local selected = {}
     if type(tracked) ~= "table" or typeof(viewer) ~= "Vector3" then
         return selected
     end
     local candidates = {}
     for part, state in pairs(tracked) do
-        if typeof(part) == "Instance" and part:IsA("BasePart")
-            and part.Parent == workspace and type(state) == "table" then
-            local kind = state.kind
-            if kind == "JumpShock" or kind == "Freeze"
-                or kind == "Meteor" or kind == "Bomb" then
-                local distance = (viewer - part.Position).Magnitude
-                if distance == distance and distance < math.huge then
-                    local priority = kind == "JumpShock" and 0
-                        or (kind == "Freeze" and 1 or 2)
-                    candidates[#candidates + 1] = {
-                        part = part, priority = priority, distance = distance,
-                    }
+        if typeof(part) ~= "Instance" or not part:IsA("BasePart")
+            or part.Parent ~= workspace or type(state) ~= "table" then continue end
+        local kind = state.kind
+        local global = kind == "JumpShock" or kind == "Freeze"
+        if not global and kind ~= "Meteor" and kind ~= "Bomb" then continue end
+        local position = part.Position
+        local distance = (viewer - position).Magnitude
+        if distance ~= distance or distance >= math.huge then continue end
+        local priority = kind == "JumpShock" and 0 or (global and 1 or 3)
+        local imminentBucket, expiresAt = 0, 0
+        local screenX, screenY, width, height
+        if view then
+            if global and view.hideGlobal then continue end
+            expiresAt = state.startedAt + state.duration
+            local remaining = expiresAt - view.serverNow
+            if remaining <= 0 then continue end
+            local maxDistance = global and 180
+                or HazardWarningSignatureRules.labelDistance(tier)
+            -- Match BillboardGui.MaxDistance, which is camera-relative,
+            -- even when the survivor and camera are on opposite decks.
+            if (view.cameraPosition - position).Magnitude > maxDistance then continue end
+            local point, visible = view.project(position + HazardWarningSignatureRules.labelOffset())
+            if not visible or point.Z <= 0 then continue end
+            screenX, screenY = point.X, point.Y
+            width, height = HazardWarningSignatureRules.labelSize(kind)
+            if screenX < width / 2 + 6 or screenX > view.width - width / 2 - 6
+                or screenY < height / 2 + 6 or screenY > view.height - height / 2 - 6 then
+                continue
+            end
+            local inside = view.contestant and not global and distance <= state.endSize * 0.5
+            if inside then
+                -- Equal 120 ms buckets prioritize the nearest overlapping
+                -- center without a non-transitive pairwise "near tie".
+                priority, imminentBucket = 2, math.floor(remaining / 0.12)
+            elseif view.previous and view.previous[part] then
+                distance -= 1.1 -- mild hysteresis for nearby passing labels
+            end
+        end
+        candidates[#candidates + 1] = {
+            part = part, priority = priority, distance = distance, eta = imminentBucket,
+            x = screenX, y = screenY, width = width, height = height,
+            position = position, kind = kind, expiresAt = expiresAt,
+        }
+    end
+    table.sort(candidates, function(a, b)
+        if a.priority ~= b.priority then return a.priority < b.priority end
+        if a.eta ~= b.eta then return a.eta < b.eta end
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        if a.expiresAt ~= b.expiresAt then return a.expiresAt < b.expiresAt end
+        if a.kind ~= b.kind then return a.kind < b.kind end
+        if a.position.X ~= b.position.X then return a.position.X < b.position.X end
+        if a.position.Z ~= b.position.Z then return a.position.Z < b.position.Z end
+        return a.position.Y < b.position.Y
+    end)
+    local retained = {}
+    local limit = HazardWarningSignatureRules.labelBudget(tier)
+    for _, candidate in ipairs(candidates) do
+        local overlaps = false
+        if view then
+            for _, prior in ipairs(retained) do
+                if math.abs(candidate.x - prior.x) < (candidate.width + prior.width) * 0.5 + 6
+                    and math.abs(candidate.y - prior.y) < (candidate.height + prior.height) * 0.5 + 6 then
+                    overlaps = true
+                    break
                 end
             end
         end
-    end
-    table.sort(candidates, function(a, b)
-        if a.priority ~= b.priority then
-            return a.priority < b.priority
+        if not overlaps then
+            selected[candidate.part] = true
+            retained[#retained + 1] = candidate
+            if #retained >= limit then break end
         end
-        return a.distance < b.distance
-    end)
-    for index = 1, math.min(#candidates,
-        HazardWarningSignatureRules.labelBudget(tier)) do
-        selected[candidates[index].part] = true
     end
     return selected
 end

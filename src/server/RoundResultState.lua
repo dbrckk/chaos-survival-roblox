@@ -35,8 +35,23 @@ function RoundResultState.snapshot(context)
     local participantUserIds = copyList(context.participantUserIds)
     local survivorUserIds = copyList(context.survivorUserIds)
     local disasterIds = copyList(context.disasterIds)
-    local survivors = #survivorUserIds
-        + nonnegativeInt(context.aiSurvivorsAlive)
+    local survivorAISlots
+    if type(context.survivorAISlots) == "table" then
+        survivorAISlots = {}
+        local seen = {}
+        for _, slot in ipairs(context.survivorAISlots) do
+            if type(slot) == "number" and slot == nonnegativeInt(slot)
+                and slot >= 1 and slot <= MAX_AI_SEATS and not seen[slot] then
+                seen[slot] = true
+                table.insert(survivorAISlots, slot)
+            end
+        end
+    end
+    local aiAlive = survivorAISlots and #survivorAISlots
+        or nonnegativeInt(context.aiSurvivorsAlive)
+    local aiChampion = survivorAISlots and survivorAISlots[1]
+        or nonnegativeInt(context.soleAliveAISlot)
+    local survivors = #survivorUserIds + aiAlive
     -- Champion requires exactly one living contestant across humans and
     -- bots, and a competitive roster of at least two entrants.
     -- Never label a lone unopposed player or a survivor with living bots.
@@ -46,8 +61,8 @@ function RoundResultState.snapshot(context)
     if survivors == 1 and contestantCount >= 2 then
         if #survivorUserIds == 1 then
             soleSurvivorUserId = survivorUserIds[1]
-        elseif nonnegativeInt(context.aiSurvivorsAlive) == 1 then
-            local aiSlot = nonnegativeInt(context.soleAliveAISlot)
+        elseif aiAlive == 1 then
+            local aiSlot = aiChampion
             -- Accept only real active AI seat indices. The server's bot
             -- capacity is shared with matchmaking, not a stale 3-bot cap.
             -- A missing or invalid unique survivor never earns a title.
@@ -69,6 +84,8 @@ function RoundResultState.snapshot(context)
         seconds = nonnegativeInt(context.seconds),
         elapsedSeconds = context.elapsedSeconds ~= nil
             and nonnegativeInt(context.elapsedSeconds) or nil,
+        plannedSeconds = context.plannedSeconds ~= nil
+            and nonnegativeInt(context.plannedSeconds) or nil,
         doubleChaos = context.doubleChaos == true,
         fusionName = context.fusionName,
         soloMode = context.soloMode == true,
@@ -81,6 +98,7 @@ function RoundResultState.snapshot(context)
         soleSurvivorAISlot = soleSurvivorAISlot,
         -- Frozen identity lists, not the eventual success/failure of payouts.
         survivorUserIds = survivorUserIds,
+        survivorAISlots = survivorAISlots,
         participantUserIds = participantUserIds,
     }
 end
@@ -94,6 +112,7 @@ function RoundResultState.atSecond(snapshot, seconds)
     -- countdown packet isolated from accidental consumer mutations.
     packet.participantUserIds = copyList(snapshot.participantUserIds)
     packet.survivorUserIds = copyList(snapshot.survivorUserIds)
+    packet.survivorAISlots = copyList(snapshot.survivorAISlots)
     packet.disasterIds = copyList(snapshot.disasterIds)
     packet.seconds = nonnegativeInt(seconds)
     return packet

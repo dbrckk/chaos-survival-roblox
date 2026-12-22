@@ -10,6 +10,8 @@ local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience
 local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
 local JumpRouteClearance = require(ReplicatedStorage.Shared.JumpRouteClearance)
 local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
+local RoundCircuit = require(ReplicatedStorage.Shared.RoundCircuit)
+local SkyNetworkPresentation = require(ReplicatedStorage.Shared.SkyNetworkPresentation)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local HAZARD_OWNER = "imminent-hazard"
 
@@ -81,6 +83,9 @@ end
 local marker
 local caption
 local currentTarget
+local currentWalkingFill
+local showingLavaAscent = false
+local showingChallengeGuide = false
 local targetConnections = {}
 local currentMap
 local mapPlatforms
@@ -121,14 +126,22 @@ local function hide()
         marker.Adornee = nil
     end
     currentTarget = nil
+    currentWalkingFill = nil
+    showingLavaAscent = false
+    showingChallengeGuide = false
 end
+
+player:GetAttributeChangedSignal("RoundParkourBest"):Connect(function()
+    if showingChallengeGuide and (tonumber(player:GetAttribute("RoundParkourBest")) or 0)
+        >= RoundCircuit.ParkourTarget then hide() end
+end)
 
 JumpRouteHazards.WarningsChanged:Connect(function()
     local target = currentTarget
     local character = player.Character
     local root = target and character and character:FindFirstChild("HumanoidRootPart")
     if not root or not root:IsA("BasePart") then return end
-    local warnings, lava = JumpRouteHazards.read(mapPlatforms and mapPlatforms.Parent)
+    local warnings, lava = JumpRouteHazards.read(mapPlatforms and mapPlatforms.Parent, roundNumber)
     if not safeGuidedTargetPath(root.Position, target, warnings, lava) then
         hide()
     end
@@ -179,13 +192,14 @@ player.CharacterRemoving:Connect(clearPlayerCue)
 -- The real danger event can arrive between two 0.4-second guidance polls.
 -- Hide the existing world sign in that SAME frame, without another loop.
 -- Recovery is handled by the already-running coach when the alert releases.
-MobileHudNotices.Changed:Connect(function(owner)
-    if UserInputService.TouchEnabled and owner == HAZARD_OWNER then
+MobileHudNotices.Changed:Connect(function(owner, intent)
+    if UserInputService.TouchEnabled and owner == HAZARD_OWNER
+        and not (intent == "lava" and showingLavaAscent) then
         hide()
     end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" then return end
     local previousPhase = currentPhase
     currentPhase = tostring(state.phase or "waiting")
@@ -201,7 +215,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         resetRecovery()
         resetSkyway()
     end
-end)
+end))
 
 local function gui()
     if marker and marker.Parent == playerGui then return marker end
@@ -385,8 +399,12 @@ local function update()
     -- ascent instead of creating a competing Android objective card.
     local lavaClimbActive = currentPhase == "round"
         and table.find(currentDisasters, "RisingLava") ~= nil
+    local parkourGoal = currentPhase == "round" and currentChallenge == "parkour"
+        and not rookie and not finalRush
+        and (tonumber(player:GetAttribute("RoundParkourBest")) or 0) < RoundCircuit.ParkourTarget
     if (currentPhase ~= "ready" and currentPhase ~= "round")
         or (not rookie and currentPhase ~= "round")
+        or (currentPhase == "ready" and player:GetAttribute("ArenaSpawnClear") ~= true)
         or player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true then
         hide()
@@ -550,7 +568,7 @@ local function update()
         return true
     end
     local pieces = platforms:GetChildren()
-    local dangerWarnings, lava = JumpRouteHazards.read(arena)
+    local dangerWarnings, lava = JumpRouteHazards.read(arena, roundNumber)
     local safeTargets = {}
     local function isSafe(destination)
         local safe = safeTargets[destination]
@@ -641,6 +659,42 @@ local function update()
                 end
             end
         end
+    elseif parkourGoal then
+        -- Same marker and existing clearance owner. A normal ramp,
+        -- decorative side path or walkable sky crosswalk cannot score.
+        local courseClearance = floorClearance or escapeClearance
+        if not courseClearance then
+            courseClearance = JumpRouteClearance.forArena(arena)
+            escapeClearance = courseClearance
+        end
+        if from == base then
+            target = JumpRouteCueRules.firstClearFloorEntry(function(canUse)
+                return JumpRouteCueRules.nearestEntry(pieces, hit.Position, 42, canUse)
+            end, isSafe, function(entry)
+                -- Before sending the player to their starting deck,
+                -- find an authored course with two real successor jumps.
+                -- Only the immediate approach needs a collision cast;
+                -- each later arrow checks its own live path before use.
+                local function safeLaterJump(source, destination)
+                    local stand = source.Position + Vector3.new(0, source.Size.Y * 0.5 + 2.6, 0)
+                    return safeGuidedTargetPath(stand, destination, dangerWarnings, lava)
+                end
+                local first = JumpRouteCueRules.nextScoredJump(
+                    entry, pieces, base.Position, variant, nil, safeLaterJump)
+                local second = first and JumpRouteCueRules.nextScoredJump(
+                    first, pieces, base.Position, variant, nil, safeLaterJump)
+                return second ~= nil and courseClearance(base, entry, hit.Position)
+            end)
+            hint = french and "DÉPART DU PARCOURS  ↑" or "ROUTE START  ↑"
+        elseif from.Parent == platforms then
+            target = JumpRouteCueRules.nextScoredJump(
+                from, pieces, base.Position, variant, skyRouteDirection(from),
+                isClear or function(source, destination)
+                    return isSafe(destination)
+                        and courseClearance(source, destination, nil, hit.Position)
+                end)
+            hint = french and "SAUT DU DÉFI  ↑" or "CHALLENGE JUMP  ↑"
+        end
     elseif not rookie then
         -- Mastery already owns its own physical objective marker. An
         -- optional hint only assists a genuinely stalled platform runner.
@@ -679,6 +733,16 @@ local function update()
         target = JumpRouteCueRules.nextPhysical(
             from, pieces, base.Position, variant, skyRouteDirection(from), isClear
         )
+        -- Do not advertise a second route just because its geometry exists.
+        -- On Harbor the existing collision check also validates live hazards;
+        -- elsewhere reuse the cached hazard check without adding casts.
+        local function availableFork(candidate)
+            if not candidate then return nil end
+            if isClear then
+                return isClear(from, candidate) and candidate or nil
+            end
+            return isSafe(candidate) and candidate or nil
+        end
         if from:GetAttribute("PromenadeLane") ~= nil
             or from:GetAttribute("SkySpineStep") ~= nil
             or (from:GetAttribute("BranchRoute") ~= nil
@@ -689,10 +753,7 @@ local function update()
             if isJunction then
                 local forward, crossing = JumpRouteCueRules.skyNetworkOptions(
                     from, pieces, skyRouteDirection(from))
-                if isClear then
-                    forward = forward and isClear(from, forward) and forward or nil
-                    crossing = crossing and isClear(from, crossing) and crossing or nil
-                end
+                forward, crossing = availableFork(forward), availableFork(crossing)
                 if forward and crossing then
                     hint = french and "2 CHEMINS EN HAUTEUR"
                         or "2 SKY ROUTES"
@@ -709,10 +770,7 @@ local function update()
             local forward, flank = JumpRouteCueRules.forkOptions(
                 from, pieces
             )
-            if isClear then
-                forward = forward and isClear(from, forward) and forward or nil
-                flank = flank and isClear(from, flank) and flank or nil
-            end
+            forward, flank = availableFork(forward), availableFork(flank)
             if forward and flank then
                 -- A genuine, server-authored choice. The physical fork
                 -- arrows show the side direction; keep only ONE nearby
@@ -728,10 +786,7 @@ local function update()
             local forward, detour = JumpRouteCueRules.crosslinkOptions(
                 from, pieces
             )
-            if isClear then
-                forward = forward and isClear(from, forward) and forward or nil
-                detour = detour and isClear(from, detour) and detour or nil
-            end
+            forward, detour = availableFork(forward), availableFork(detour)
             if forward and detour then
                 hint = french and "2 ROUTES  •  CHOISIS"
                     or "2 PATHS  •  CHOOSE"
@@ -773,7 +828,8 @@ local function update()
                 alternative = target == forward and crossing or forward
             end
         end
-        if alternative and isSafe(alternative) then
+        if alternative and isSafe(alternative)
+            and (not parkourGoal or collapseEscape or lavaClimbActive) then
             target = alternative
             hint = french and "DÉTOUR SÛR  ↑" or "SAFE DETOUR  ↑"
         else
@@ -799,6 +855,14 @@ local function update()
         return rookie, collapseEscape
     end
 
+    local walkingFill
+    if not collapseEscape and not lavaClimbActive and not parkourGoal
+        and (hint == (french and "SAUT SUIVANT  ↑" or "NEXT JUMP  ↑")
+            or hint == (french and "REPRENDS LE PARCOURS  ↑" or "RESUME THE ROUTE  ↑")) then
+        walkingFill = SkyNetworkPresentation.connectedFill(arena, from, target)
+        if walkingFill then hint = french and "PASSE À PIED  ↑" or "WALK ACROSS  ↑" end
+    end
+
     -- Only standard jump/recovery cues announce the late precision grade.
     -- Never replace cargo objectives, fork choices or an emergency
     -- safe-detour hint. Reuse the one existing depth-tested BillboardGui.
@@ -813,12 +877,12 @@ local function update()
         end
     end
 
-    -- Physical wayfinding is always subordinate to the authoritative
-    -- imminent-disaster instruction. The hazard UI owns the SAME mobile
-    -- notification lane, and it can preempt this marker immediately.
-    -- On desktop the world-space depth-tested sign remains unchanged.
-    if UserInputService.TouchEnabled
-        and MobileHudNotices.current() == HAZARD_OWNER then
+    -- A verified ascent is the world-space continuation of "MONTE",
+    -- not a second instruction. An incompatible danger still preempts
+    -- the marker, as does a collapsing deck that needs a different exit.
+    local lavaAscent = lavaClimbActive and not collapseEscape
+    if UserInputService.TouchEnabled and MobileHudNotices.current() == HAZARD_OWNER
+        and not (lavaAscent and MobileHudNotices.intent(HAZARD_OWNER) == "lava") then
         hide()
         return true
     end
@@ -826,17 +890,20 @@ local function update()
     sign.MaxDistance = lavaClimbActive and from == base and 112 or 48
     -- Calm teal for normal rookie guidance, sea-green for cargo. Retain
     -- depth testing and a single HUD owner on all Android tiers.
+    local challengeGuide = parkourGoal and not collapseEscape and not lavaAscent
     local guideColor = lavaClimbActive
         and Color3.fromRGB(208, 255, 227)
+        or (challengeGuide and Color3.fromRGB(255, 222, 141))
         or (rookie and Color3.fromRGB(210, 248, 236)
             or Color3.fromRGB(146, 255, 196))
     if caption.TextColor3 ~= guideColor then
         caption.TextColor3 = guideColor
     end
     if caption.Text ~= hint then caption.Text = hint end
-    if currentTarget ~= target then
+    if currentTarget ~= target or currentWalkingFill ~= walkingFill then
         hide()
         currentTarget = target
+        currentWalkingFill = walkingFill
         sign.Adornee = target
         sign.StudsOffsetWorldSpace = typeof(rampStart) == "Vector3"
             and (rampStart + Vector3.new(0, 3.1, 0) - target.Position)
@@ -844,7 +911,20 @@ local function update()
         local targetParent = target.Parent
         watchTarget(target, targetParent == platforms
             or (targetParent ~= nil and targetParent == arena:FindFirstChild("HelixCircuit")))
+        if walkingFill then
+            local function invalidateWalk()
+                if currentWalkingFill == walkingFill
+                    and SkyNetworkPresentation.connectedFill(arena, from, target) ~= walkingFill then
+                    hide()
+                end
+            end
+            table.insert(targetConnections, walkingFill.AncestryChanged:Connect(invalidateWalk))
+            table.insert(targetConnections, walkingFill:GetPropertyChangedSignal("CanCollide"):Connect(invalidateWalk))
+            table.insert(targetConnections, walkingFill:GetPropertyChangedSignal("Transparency"):Connect(invalidateWalk))
+        end
     end
+    showingLavaAscent = lavaAscent
+    showingChallengeGuide = challengeGuide
     sign.Enabled = true
     return true, collapseEscape
 end

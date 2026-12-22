@@ -13,6 +13,7 @@ local TornadoVisualBindRules = require(ReplicatedStorage.Shared.TornadoVisualBin
 local TornadoWindRules = require(ReplicatedStorage.Shared.TornadoWindRules)
 local LavaGuidanceRules = require(ReplicatedStorage.Shared.LavaGuidanceRules)
 local HarborSweepGuidance = require(ReplicatedStorage.Shared.HarborSweepGuidance)
+local HazardAudioFocus = require(ReplicatedStorage.Shared.HazardAudioFocus)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local EmergencyEscapeRules = require(ReplicatedStorage.Shared.EmergencyEscapeRules)
 local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
@@ -52,18 +53,20 @@ UITheme.addGradient(cue, UITheme.Colors.PanelRaised, UITheme.Colors.Panel, 90)
 -- one-notification lane; the phase timer and touch controls are separate.
 -- A real nearby hazard now owns the lane even during the optional intro.
 local hazardNoticeClaimed = false
+local hazardNoticeMode
 local clockFits = true
 local renderedTenths = nil
-local function showUrgentCue(visible)
-    cue.Visible = visible
+local function showUrgentCue(mode)
+    cue.Visible = mode ~= nil
     if not UserInputService.TouchEnabled then return end
-    if visible and not hazardNoticeClaimed then
+    if mode and (not hazardNoticeClaimed or hazardNoticeMode ~= mode) then
+        hazardNoticeMode = mode
         hazardNoticeClaimed = MobileHudNotices.claim(
-            "imminent-hazard", MobileHudNotices.ImminentHazardPriority
+            "imminent-hazard", MobileHudNotices.ImminentHazardPriority, mode
         )
-    elseif not visible and hazardNoticeClaimed then
+    elseif not mode and hazardNoticeClaimed then
         MobileHudNotices.release("imminent-hazard")
-        hazardNoticeClaimed = false
+        hazardNoticeClaimed, hazardNoticeMode = false, nil
     end
 end
 
@@ -122,6 +125,24 @@ cueClock.Text = ""
 cueClock.Visible = false
 cueClock.Parent = cue
 UITheme.addCorner(cueClock, UITheme.Corners.Small)
+
+local clockRail = Instance.new("Frame")
+clockRail.Name = "ImpactTimeRail"
+clockRail.Size = UDim2.new(1, -8, 0, 2)
+clockRail.Position = UDim2.new(0, 4, 1, -3)
+clockRail.BackgroundColor3 = UITheme.Colors.PanelSoft
+clockRail.BorderSizePixel = 0
+clockRail.Visible = false
+clockRail.Parent = cueClock
+UITheme.addCorner(clockRail, UITheme.Corners.Pill)
+
+local clockFill = Instance.new("Frame")
+clockFill.Name = "Remaining"
+clockFill.BorderSizePixel = 0
+clockFill.BackgroundColor3 = UITheme.Colors.Red
+clockFill.Parent = clockRail
+UITheme.addCorner(clockFill, UITheme.Corners.Pill)
+local renderedClockProgress = nil
 
 local offscreenArrow = Instance.new("TextLabel")
 offscreenArrow.Name = "OffscreenHazardArrow"
@@ -271,15 +292,21 @@ local KIND_BADGES = {
     Lava = "▲",
 }
 
-local function renderAction(kind, color, action, remaining)
+local function renderAction(kind, color, action, remaining, duration, passiveWave)
     local source = CoreLocalization.text(localeId, SOURCE_KEYS[kind])
     if cueSource.Text ~= source then cueSource.Text = source end
     if cueText.Text ~= action then cueText.Text = action end
     if cueStroke.Color ~= color then
         cueStroke.Color = color
         cueBadge.BackgroundColor3 = color
+        clockFill.BackgroundColor3 = color
     end
+    -- Do not show the actual upward arrow until it is time to jump.
     local badge = KIND_BADGES[kind]
+    if kind == "JumpShock" then
+        if passiveWave then badge = "≈"
+        elseif not WarningRules.jumpActionWindow(remaining) then badge = "···" end
+    end
     if cueBadge.Text ~= badge then cueBadge.Text = badge end
 
     local tenths = WarningRules.displayTenths(remaining)
@@ -289,6 +316,12 @@ local function renderAction(kind, color, action, remaining)
             localeId, "ALERT_SECONDS", tenths / 10) or ""
         cueClock.Visible = clockFits and tenths ~= nil
     end
+    local progress = WarningRules.clockProgress(tenths, duration)
+    if progress ~= renderedClockProgress then
+        renderedClockProgress = progress
+        if progress then clockFill.Size = UDim2.fromScale(progress, 1) end
+    end
+    clockRail.Visible = progress ~= nil and player:GetAttribute("ReduceMotion") ~= true
 end
 
 local function quality()
@@ -337,40 +370,38 @@ local function makeArrowPart(name, color)
     return part
 end
 
--- The SAME primary danger HUD handles Storm Harbor's server-owned
--- cargo lanes. Reuse its existing adaptive loop; no new scheduler.
-local harborArrows = nil
+-- Storm Harbor cargo and tornado retreats are mutually exclusive
+-- foreground cues. Reuse the same two pieces and adaptive loop.
+local walkArrows = nil
 
-local function hideHarborArrows()
-    if not harborArrows then return end
-    for _, part in ipairs(harborArrows) do
+local function hideWalkArrows()
+    if not walkArrows then return end
+    for _, part in ipairs(walkArrows) do
         if part and part.Parent then part.Transparency = 1 end
     end
 end
 
-local function drawHarborExit(guide, characterRoot, tier, now, surfaceY)
-    if not harborArrows or not harborArrows[1].Parent
-        or not harborArrows[2].Parent then
-        harborArrows = {
-            makeArrowPart("LocalHarborExitLeft", UITheme.Colors.Orange),
-            makeArrowPart("LocalHarborExitRight", UITheme.Colors.Orange),
+local ESCAPE_INK = Color3.fromRGB(255, 242, 170)
+
+local function drawWalkExit(direction, characterRoot, tier, now, surfaceY)
+    if not walkArrows or not walkArrows[1].Parent
+        or not walkArrows[2].Parent then
+        walkArrows = {
+            makeArrowPart("LocalWalkExitLeft", ESCAPE_INK),
+            makeArrowPart("LocalWalkExitRight", ESCAPE_INK),
         }
     end
-    local direction = guide.direction
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
     local rootPosition = characterRoot.Position
     local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
         + direction * 3.0
     local yaw = math.atan2(-direction.X, -direction.Z)
-    local color = guide.phase == "Pulse" and UITheme.Colors.Red
-        or Color3.fromRGB(255, 186, 76)
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local pulse = reduced and 0.5 or (math.sin(now * 7.5) + 1) * 0.5
+    local fixed = UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true
+    local pulse = fixed and 0 or (math.sin(now * 5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.35 or 0.22)
         + pulse * 0.16
-    for index, part in ipairs(harborArrows) do
+    for index, part in ipairs(walkArrows) do
         local side = index == 1 and -1 or 1
-        part.Color = color
         part.CFrame = CFrame.new(origin + lateral * side * 0.52)
             * CFrame.Angles(0, yaw - side * math.rad(43), 0)
         part.Size = Vector3.new(
@@ -426,6 +457,7 @@ local function createState(warning, snapshot)
         kind = kind,
         candidate = {warning = warning,
             key = kind .. ":" .. tostring(warning.Position)},
+        roundNumber = snapshot.RoundNumber,
         startedAt = snapshot.StartedAt,
         duration = snapshot.Duration,
         endSize = snapshot.EndSize,
@@ -446,7 +478,7 @@ local function maybeBind(instance)
     -- escape direction. Wait for the same complete server snapshot as the
     -- companion world-label controller; release watchers on removal.
     local snapshot = WarningRules.snapshot(instance, workspace:GetServerTimeNow())
-    if snapshot and SUPPORTED[snapshot.Kind] then
+    if snapshot and snapshot.RoundNumber and SUPPORTED[snapshot.Kind] then
         releasePending(instance)
         createState(instance, snapshot)
         return
@@ -457,7 +489,7 @@ local function maybeBind(instance)
     pendingWarnings[instance] = watchers
     for _, attribute in ipairs({
         "WarningKind", "WarningStartedAt", "WarningDuration",
-        "WarningStartSize", "WarningEndSize",
+        "WarningStartSize", "WarningEndSize", "WarningRound",
     }) do
         table.insert(watchers,
             instance:GetAttributeChangedSignal(attribute):Connect(function()
@@ -482,10 +514,11 @@ local function clearLocalGuidance()
     trackedTornado, tornadoExposed = nil, false
     trackedLava, lavaMode = nil, nil
     displayedWarning = nil
-    showUrgentCue(false)
+    showUrgentCue(nil)
+    HazardAudioFocus.set(nil, nil, nil)
     offscreenArrow.Visible = false
     hideBlastArrows()
-    hideHarborArrows()
+    hideWalkArrows()
 end
 
 local function isParticipant()
@@ -502,7 +535,9 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
     if JumpRouteCueRules.lavaAtRoot(origin, lava) then return nil end
     -- An incomplete nearby warning is not a clean bill of health.
     for warning in pairs(pendingWarnings) do
-        if warning.Parent == workspace and warning.Name ~= "JumpShockWarning"
+        local stampedRound = WarningRules.roundId(warning:GetAttribute("WarningRound"))
+        if warning.Parent == workspace and (not stampedRound or stampedRound == lastRoundNumber)
+            and warning.Name ~= "JumpShockWarning"
             and warning.Name ~= "FreezeWarning"
             and (warning.Position - origin).Magnitude <= 32 then return nil end
     end
@@ -516,8 +551,8 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
     local down = Vector3.new(0, -math.clamp(
         humanoid.HipHeight + root.Size.Y * 0.5 + 2, 4, 6), 0)
     local foot = workspace:Raycast(origin, down, params)
-    if not foot or not foot.Instance:IsA("BasePart") or foot.Normal.Y < 0.6
-        or foot.Instance:GetAttribute("CollapsePhase") ~= nil then return nil end
+    if not foot or foot.Normal.Y < 0.6
+        or not JumpRouteCueRules.safeLandingSurface(foot.Instance) then return nil end
     table.clear(sweepBands)
     JumpRouteHazards.readSweeps(arena, sweepBands)
     return function(direction, distance)
@@ -545,11 +580,10 @@ local function makeWalkProbe(root, humanoid, sourceSweep)
 end
 
 local function drawBlastExit(state, root, direction, tier, now, surfaceY)
-    local color = KIND_COLORS[state.kind] or UITheme.Colors.Red
     if not blastArrows or not blastArrows[1].Parent or not blastArrows[2].Parent then
         blastArrows = {
-            makeArrowPart("HazardEscapeLeft", color),
-            makeArrowPart("HazardEscapeRight", color),
+            makeArrowPart("HazardEscapeLeft", ESCAPE_INK),
+            makeArrowPart("HazardEscapeRight", ESCAPE_INK),
         }
     end
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
@@ -557,8 +591,8 @@ local function drawBlastExit(state, root, direction, tier, now, surfaceY)
     local origin = Vector3.new(rootPosition.X, surfaceY + 0.08, rootPosition.Z)
         + direction * 3.1
     local yaw = math.atan2(-direction.X, -direction.Z)
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    local pulse = reduced and 0.5 or (math.sin(now * 7.5) + 1) * 0.5
+    local fixed = UserInputService.TouchEnabled or player:GetAttribute("ReduceMotion") == true
+    local pulse = fixed and 0 or (math.sin(now * 5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.42 or 0.28) + pulse * 0.20
         + (finalRush and 0.10 or 0)
     local isBomb = state.kind == "Bomb"
@@ -566,7 +600,6 @@ local function drawBlastExit(state, root, direction, tier, now, surfaceY)
     local arrowAngle = isBomb and 56 or 38
     for index, part in ipairs(blastArrows) do
         local side = index == 1 and -1 or 1
-        part.Color = color
         part.Size = Vector3.new(tier.Name == "High" and 1.9 or 1.6,
             0.06, isBomb and 0.26 or 0.18)
         part.CFrame = CFrame.new(origin + lateral * side * spread)
@@ -587,7 +620,7 @@ for _, child in ipairs(workspace:GetChildren()) do
     maybeBind(child)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then
         return
     end
@@ -612,7 +645,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     currentArenaId = type(state.arenaId) == "string" and state.arenaId or nil
 
     if ensureRenderLoop then ensureRenderLoop() end
-end)
+end))
 
 local function syncParticipation()
     if not isParticipant() then
@@ -702,7 +735,7 @@ ensureRenderLoop = function()
             for warning, state in pairs(warningStates) do
                 if not warning.Parent then
                     destroyState(warning)
-                else
+                elseif WarningRules.matchesRound(state.roundNumber, currentPhase, lastRoundNumber) then
                     local remaining = WarningRules.window(
                         state.startedAt, state.duration, serverNow
                     )
@@ -740,27 +773,7 @@ ensureRenderLoop = function()
             local nearestClearance = threat and threat.clearance or math.huge
             local nearestRemaining = threat and math.min(threat.remaining, earliest) or math.huge
 
-            -- The Android foreground must give one truthful action.
-            -- When global Jump Shock hits first, "JUMP!" cannot be hidden
-            -- by a still-distant bomb/meteor warning from Double Chaos.
-            -- On desktop, keep the previous impact-first presentation.
-            local cueMode
-            if UserInputService.TouchEnabled then
-                cueMode = WarningRules.mobileActionCue(
-                    nearestClearance, nearestRemaining, shockRemaining, harborGuide ~= nil
-                )
-            elseif nearestState ~= nil and nearestClearance <= 5 then
-                cueMode = "escape"
-            elseif shockRemaining < math.huge then
-                cueMode = "shock"
-            end
-            -- Deadly impacts/shock outrank the nonlethal cargo sweep.
-            if cueMode == nil and harborGuide then
-                cueMode = "harbor"
-            end
             local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
-            cueMode = WarningRules.pulseCue(cueMode, freezeRemaining,
-                humanoid and humanoid:GetAttribute("ChaosFrozen") == true)
             local windStrength = windZone and TornadoWindRules.zoneStrength(root.Position, windZone.Position) or 0
             tornadoExposed = TornadoWindRules.showExitCue(windStrength,
                 windZone ~= nil and windZone == trackedTornado and tornadoExposed)
@@ -768,8 +781,14 @@ ensureRenderLoop = function()
             lavaMode = flood and LavaGuidanceRules.climbMode(flood, root.Position,
                 flood == trackedLava and lavaMode or nil) or nil
             trackedLava = flood
-            if cueMode == nil and lavaMode then cueMode = "lava" end
-            if cueMode == nil and tornadoExposed then cueMode = "tornado" end
+            -- Same emergency precedence on PC and mobile; the world-arrow
+            -- and viewport budgets below remain device specific.
+            local airborne = not humanoid or humanoid.FloorMaterial == Enum.Material.Air
+            local cueMode = WarningRules.foregroundCue(
+                nearestClearance, nearestRemaining, shockRemaining, harborGuide ~= nil,
+                freezeRemaining, humanoid and humanoid:GetAttribute("ChaosFrozen") == true,
+                lavaMode, tornadoExposed, airborne
+            )
             local touch = UserInputService.TouchEnabled
             local showCue = cueMode == "escape"
             local showShock = cueMode == "shock"
@@ -796,35 +815,66 @@ ensureRenderLoop = function()
                 hideBlastArrows()
             end
 
-            local harborPath, harborSurfaceY
-            if showHarbor and humanoid and (harborGuide.phase == "Pulse"
-                or harborGuide.distance <= humanoid.WalkSpeed * math.max(0, harborGuide.remaining - 0.08))
-                and EmergencyEscapeRules.canFollow(root.Position, harborGuide.direction,
-                    humanoid.WalkSpeed, threatCandidates, harborGuide.distance) then
+            local walkDirection, walkSurfaceY
+            if showHarbor and humanoid then
                 local probe, surfaceY = makeWalkProbe(root, humanoid, harborGuide.band)
-                harborPath = probe and probe(harborGuide.direction, harborGuide.distance)
-                harborSurfaceY = surfaceY
+                if probe then
+                    walkDirection = HarborSweepGuidance.findWalkExit(
+                        harborGuide, humanoid.WalkSpeed,
+                        function(direction, distance)
+                            return EmergencyEscapeRules.canFollow(root.Position, direction,
+                                humanoid.WalkSpeed, threatCandidates, distance)
+                        end,
+                        probe, tier.Name == "Low" and 2 or 3
+                    )
+                    walkSurfaceY = surfaceY
+                end
             end
-            if harborPath then
-                drawHarborExit(harborGuide, root, tier, now, harborSurfaceY)
+            if cueMode == "tornado" and humanoid and windZone and not airborne then
+                local probe, surfaceY
+                local floorSampled = false
+                local dx, dz = TornadoWindRules.walkRetreat(root.Position, windZone.Position,
+                    humanoid.WalkSpeed, tier.Name == "Low" and 2 or 3,
+                    function(x, z, distance)
+                        local direction = Vector3.new(x, 0, z)
+                        if not EmergencyEscapeRules.canFollow(root.Position, direction,
+                            humanoid.WalkSpeed, threatCandidates, distance) then return false end
+                        -- Don't raycast if the wind geometry cannot offer
+                        -- a short escape or the path enters another impact.
+                        if not floorSampled then
+                            floorSampled = true
+                            probe, surfaceY = makeWalkProbe(root, humanoid)
+                        end
+                        return probe ~= nil and probe(direction, distance)
+                    end)
+                if dx then
+                    walkDirection, walkSurfaceY = Vector3.new(dx, 0, dz), surfaceY
+                end
+            end
+            if walkDirection then
+                drawWalkExit(walkDirection, root, tier, now, walkSurfaceY)
             else
-                hideHarborArrows()
+                hideWalkArrows()
             end
             if showCue then
                 local kind = nearestState.kind
                 renderAction(kind, KIND_COLORS[kind],
                     CoreLocalization.hazardAction(localeId, KIND_DISASTER_IDS[kind]),
-                    threat.remaining)
+                    threat.remaining, nearestState.duration)
             elseif showHarbor then
                 local pulse = harborGuide.phase == "Pulse"
                 local color = pulse and UITheme.Colors.Red or Color3.fromRGB(255, 186, 76)
                 renderAction("Harbor", color,
                     CoreLocalization.text(localeId, "ALERT_SWEEP_MOVE"),
-                    not pulse and harborGuide.remaining or nil)
+                    not pulse and harborGuide.remaining or nil,
+                    not pulse and harborGuide.band:GetAttribute("HarborSweepWarningSeconds") or nil)
             elseif showShock then
-                renderAction("JumpShock", KIND_COLORS.JumpShock,
-                    WarningRules.jumpPrompt(shockRemaining, localeId, CoreLocalization),
-                    shockRemaining)
+                local shockState = shockWarning and warningStates[shockWarning]
+                local color = not airborne and WarningRules.jumpActionWindow(shockRemaining)
+                    and KIND_COLORS.JumpShock or Color3.fromRGB(116, 153, 183)
+                renderAction("JumpShock", color,
+                    WarningRules.waveInstruction(shockRemaining, airborne, localeId, CoreLocalization),
+                    shockRemaining, shockState and shockState.duration, airborne)
             elseif cueMode == "lava" then
                 local urgent = lavaMode == "urgent"
                 renderAction("Lava", urgent and UITheme.Colors.Red or Color3.fromRGB(255, 164, 75),
@@ -834,15 +884,43 @@ ensureRenderLoop = function()
                     CoreLocalization.text(localeId, "ALERT_TORNADO_EXIT"), nil)
             elseif cueMode == "freeze" or cueMode == "frozen" then
                 local active = cueMode == "frozen"
-                renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId,
-                    active and "ALERT_FREEZE_ACTIVE" or "ALERT_FREEZE_INCOMING"),
-                    not active and freezeRemaining or nil)
+                local freezeState = freezeWarning and warningStates[freezeWarning]
+                local remaining = freezeRemaining
+                local action = airborne and "ALERT_FREEZE_LAND" or "ALERT_FREEZE_INCOMING"
+                if active then
+                    action = "ALERT_FREEZE_ACTIVE"
+                    remaining = humanoid and WarningRules.freezeRecoveryRemaining(
+                        humanoid:GetAttribute("ChaosFreezePulseEndsAt"), serverNow)
+                end
+                renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId, action),
+                    remaining, not active and freezeState and freezeState.duration or nil)
             end
 
             displayedWarning = showShock and shockWarning
                 or (showCue and nearestWarning or nil)
                 or (cueMode == "freeze" and freezeWarning or nil)
-            showUrgentCue(cueMode ~= nil)
+            showUrgentCue(cueMode)
+
+            -- Audio follows the action actually selected by the HUD.
+            -- Peripheral spots, an already airborne wave, and ongoing
+            -- frozen status do not generate repeated chirps.
+            local audioKind, audioToken
+            if showShock and not airborne and WarningRules.jumpActionWindow(shockRemaining) then
+                audioKind, audioToken = "JumpSignal", shockWarning
+            elseif showCue and nearestClearance <= 0.75 and threat.remaining <= 0.9 then
+                audioKind = nearestState.kind == "Bomb" and "BombSignal" or "MeteorSignal"
+                audioToken = nearestWarning
+            elseif showHarbor and harborGuide.phase == "Warning" then
+                local sweepStart = harborGuide.band:GetAttribute("HarborSweepWarningAt")
+                local sweepIndex = harborGuide.band:GetAttribute("HarborSweepIndex")
+                if type(sweepStart) == "number" and type(sweepIndex) == "number" then
+                    audioKind = "SweepSignal"
+                    audioToken = "sweep:" .. tostring(sweepIndex) .. ":" .. tostring(sweepStart)
+                end
+            elseif cueMode == "freeze" then
+                audioKind, audioToken = "FreezeSignal", freezeWarning
+            end
+            HazardAudioFocus.set(audioKind, audioToken, audioKind and lastRoundNumber or nil)
 
             offscreenArrow.Visible = false
             local camera = workspace.CurrentCamera

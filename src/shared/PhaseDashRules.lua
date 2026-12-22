@@ -4,6 +4,8 @@
 local PhaseDashRules = {}
 
 PhaseDashRules.Cooldown = 9
+PhaseDashRules.RelayRecovery = 0.85
+PhaseDashRules.LandingBufferSeconds = 0.15
 PhaseDashRules.HorizontalImpulse = 29
 PhaseDashRules.MaxHorizontalSpeed = 44
 
@@ -71,6 +73,43 @@ function PhaseDashRules.remaining(readyAt, now)
     local expires, current = tonumber(readyAt), tonumber(now)
     if not finite(expires) or not finite(current) then return 0 end
     return math.max(0, expires - current)
+end
+
+-- Client input affordance only. An ascending jump, ladder or swim
+-- never arms the dash, and only the server can apply its impulse.
+function PhaseDashRules.landingInput(freefall, verticalSpeed, now)
+    if freefall ~= true or not finite(verticalSpeed) or verticalSpeed >= -2
+        or not finite(now) then
+        return nil
+    end
+    return now + PhaseDashRules.LandingBufferSeconds
+end
+
+function PhaseDashRules.landingInputActive(deadline, now)
+    return finite(deadline) and finite(now) and now <= deadline
+        and deadline - now <= PhaseDashRules.LandingBufferSeconds + 1e-6
+end
+
+-- A touch command is taken on contact, never both on contact and on
+-- release. Mouse and gamepad retain ordinary button activation.
+function PhaseDashRules.usesButtonSignal(isTouch, pressed)
+    if isTouch == true then return pressed == true end
+    return pressed == false
+end
+
+function PhaseDashRules.controlState(active, remaining, grounded, queued, awaiting, reserve)
+    if active ~= true then return "Hidden" end
+    if remaining > 0 then return "Recovery" end
+    if awaiting == true then return "Pending" end
+    if grounded ~= true then return queued and "Queued" or "Air" end
+    return reserve and "Relay" or "Ready"
+end
+
+function PhaseDashRules.chargeProgress(remaining, duration)
+    if not finite(remaining) or remaining <= 0 then return 1 end
+    local span = duration == PhaseDashRules.RelayRecovery
+        and PhaseDashRules.RelayRecovery or PhaseDashRules.Cooldown
+    return 1 - math.clamp(remaining / span, 0, 1)
 end
 
 return PhaseDashRules

@@ -68,7 +68,7 @@ function D.start(ctx)
             -- configure() ran in a later spawned coroutine, leaving a
             -- temporary small, metadata-free warning in Workspace.
             HazardWarning.configure(
-                marker, "Bomb", warningSeconds, 5.5, radius * 2
+                marker, "Bomb", warningSeconds, 5.5, radius * 2, ctx.RoundNumber
             )
             marker.Parent = workspace
             pending[marker] = true

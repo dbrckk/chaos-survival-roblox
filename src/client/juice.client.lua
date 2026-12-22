@@ -12,6 +12,8 @@ local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLightingReadabilityRules)
 local ArenaRoundArtRules = require(ReplicatedStorage.Shared.ArenaRoundArtRules)
+local ArenaRenderBudget = require(ReplicatedStorage.Shared.ArenaRenderBudget)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local VisualBudgetRules = require(ReplicatedStorage.Shared.VisualBudgetRules)
 local PerformancePulseRules = require(ReplicatedStorage.Shared.PerformancePulseRules)
 local FramePacingRules = require(ReplicatedStorage.Shared.FramePacingRules)
@@ -23,6 +25,9 @@ local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresentation)
 local CameraFeelBus = require(script.Parent.CameraFeelBus)
+local fovOwner = require(script.Parent.CameraFovOwner).new(function(camera, value)
+    camera.FieldOfView = value
+end)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -31,12 +36,11 @@ local stateEvent = remotes:WaitForChild("RoundState")
 local feedbackEvent = remotes:WaitForChild("RoundFeedback")
 local performancePulseEvent = remotes:WaitForChild("PerformancePulse")
 
-local camera = workspace.CurrentCamera
 local terrain = workspace.Terrain
 
 local baseFovValue = Instance.new("NumberValue")
 baseFovValue.Name = "ChaosBaseFovDriver"
-baseFovValue.Value = camera and camera.FieldOfView or 70
+baseFovValue.Value = 70
 local baseFovTween = nil
 local lastCameraFovTarget = nil
 local damageFovKick = 0
@@ -115,6 +119,37 @@ damageGradient.Transparency = NumberSequence.new({
 })
 damageGradient.Rotation = 90
 damageGradient.Parent = damageFlash
+
+local damageEdges = Instance.new("Frame")
+damageEdges.Name = "DamageEdgeMarks"
+damageEdges.BackgroundTransparency = 1
+damageEdges.Size = UDim2.fromScale(1, 1)
+damageEdges.Visible = false
+damageEdges.ZIndex = damageFlash.ZIndex
+damageEdges.Parent = gui
+local damageEdgeBars = {}
+for _, left in ipairs({true, false}) do
+    local bar = Instance.new("Frame")
+    bar.AnchorPoint = Vector2.new(left and 0 or 1, 0.5)
+    bar.Position = UDim2.new(left and 0 or 1, left and 3 or -3, 0.49, 0)
+    bar.Size = UDim2.new(0, 3, 0.20, 0)
+    bar.BorderSizePixel = 0
+    bar.ZIndex = damageEdges.ZIndex + 1
+    bar.Parent = damageEdges
+    UITheme.addCorner(bar, UITheme.Corners.Pill)
+    table.insert(damageEdgeBars, bar)
+end
+
+local function clearDamageVisuals()
+    damageHitSerial += 1
+    if damageFadeTween then
+        damageFadeTween:Cancel()
+        damageFadeTween = nil
+    end
+    damageEdges.Visible = false
+    damageFlash.BackgroundTransparency = 1
+    damageFovKick = 0
+end
 
 local criticalFrame = Instance.new("Frame")
 criticalFrame.Name = "CriticalHealthEdge"
@@ -465,7 +500,8 @@ player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     if lastCameraFovTarget then
         baseFovValue.Value = lastCameraFovTarget
     end
-    damageFovKick = 0
+    clearDamageVisuals()
+    vignette.BackgroundTransparency = 1
     cancelBannerTweens()
     if banner.Visible then
         if bannerFadingOut then
@@ -497,6 +533,16 @@ local function activeRoundArenaVariant(expectedVariant)
     return replicated
 end
 
+-- Countdown snapshots may repeat the same authored grade. Avoid
+-- invalidating native effect properties for unchanged (float32) values.
+local function setOptic(target, property, goal)
+    local current = target[property]
+    if current == goal then return end
+    if type(current) == "number" and type(goal) == "number"
+        and math.abs(current - goal) < 0.0001 then return end
+    target[property] = goal
+end
+
 local function setMood(state)
     local phase = state.phase
     local doubleChaos = state.doubleChaos == true
@@ -511,18 +557,22 @@ local function setMood(state)
         variant, profile, vfxTier.Name, doubleChaos,
         player:GetAttribute("ReduceMotion") == true, darknessMode, phase
     )
+    local budget = ArenaRenderBudget.resolve(vfxTier.Name, UserInputService.TouchEnabled,
+        player:GetAttribute("OptionalVfxPressure"), phase, player:GetAttribute("ReduceMotion") == true,
+        darknessMode)
     if ownsRoundLook then
-        clouds.Enabled = vfxTier.Name ~= "Low"
+        setOptic(clouds, "Enabled", budget.Clouds)
         local cover, density, cloudColor
-        if primaryId == "Tornado" then
+        local weather = ArenaRoundArtRules.skyWeather(ids, darknessMode)
+        if weather == "Tornado" then
             cover, density, cloudColor = 0.72, 0.58, Color3.fromRGB(145, 175, 185)
-        elseif primaryId == "Darkness" then
+        elseif weather == "Darkness" then
             cover, density, cloudColor = 0.82, 0.66, Color3.fromRGB(78, 88, 118)
-        elseif primaryId == "RisingLava" then
+        elseif weather == "RisingLava" then
             cover, density, cloudColor = 0.42, 0.38, Color3.fromRGB(225, 165, 125)
-        elseif primaryId == "Freeze" then
+        elseif weather == "Freeze" then
             cover, density, cloudColor = 0.50, 0.42, Color3.fromRGB(190, 220, 238)
-        elseif primaryId == "Meteors" or primaryId == "Bombs" then
+        elseif weather == "Meteors" or weather == "Bombs" then
             cover, density, cloudColor = 0.46, 0.44, Color3.fromRGB(195, 150, 140)
         elseif doubleChaos then
             cover, density, cloudColor = 0.58, 0.50, Color3.fromRGB(165, 145, 205)
@@ -530,8 +580,10 @@ local function setMood(state)
             cover, density, cloudColor = 0.32, 0.34, Color3.fromRGB(205, 215, 235)
         end
         cover, density, cloudColor = ArenaRoundArtRules.cloudWeather(
-            grade, cover, density, cloudColor, primaryId == "Tornado")
-        clouds.Cover, clouds.Density, clouds.Color = cover, density, cloudColor
+            grade, cover, density, cloudColor, weather == "Tornado")
+        setOptic(clouds, "Cover", cover)
+        setOptic(clouds, "Density", density)
+        setOptic(clouds, "Color", cloudColor)
     end
 
     -- The disaster controller OWNS exposure/diffuse/specular during
@@ -543,13 +595,13 @@ local function setMood(state)
         ArenaLightingReadabilityRules.disasterLighting(
             phase, vfxTier.Name, doubleChaos, ids, variant)
     if exposure then
-        if Lighting.ExposureCompensation ~= exposure then
+        if math.abs(Lighting.ExposureCompensation - exposure) >= 0.0001 then
             Lighting.ExposureCompensation = exposure
         end
-        if Lighting.EnvironmentDiffuseScale ~= diffuse then
+        if math.abs(Lighting.EnvironmentDiffuseScale - diffuse) >= 0.0001 then
             Lighting.EnvironmentDiffuseScale = diffuse
         end
-        if Lighting.EnvironmentSpecularScale ~= specular then
+        if math.abs(Lighting.EnvironmentSpecularScale - specular) >= 0.0001 then
             Lighting.EnvironmentSpecularScale = specular
         end
         -- Values describe the authored target, not a screenshot/measurement.
@@ -566,16 +618,20 @@ local function setMood(state)
     end
 
     if ownsRoundLook then
-        rays.Enabled = phase == "ready" and vfxTier.RaysEnabled
-        rays.Intensity = phase == "ready" and (0.018 * vfxTier.Scale) or 0
-        rays.Spread = 0.78
+        setOptic(rays, "Enabled", budget.Rays)
+        setOptic(rays, "Intensity", budget.Rays and (0.018 * vfxTier.Scale) or 0)
+        setOptic(rays, "Spread", 0.78)
 
-        bloom.Enabled = true
-        bloom.Size = grade and grade.BloomSize or 22
-        bloom.Threshold = grade and grade.Threshold or (phase == "round" and 1.22 or 1.26)
+        setOptic(bloom, "Enabled", budget.Bloom)
+        setOptic(bloom, "Size", math.min(budget.BloomSize, grade and grade.BloomSize or budget.BloomSize))
+        setOptic(bloom, "Threshold", math.max(budget.BloomThreshold, grade and grade.Threshold or budget.BloomThreshold))
 
-        atmosphere.Glare = 0
-        atmosphere.Offset = 0.08
+        setOptic(atmosphere, "Glare", 0)
+        setOptic(atmosphere, "Offset", 0.08)
+        -- Always write the current arena's distance palette. Otherwise
+        -- an early round or streamed map inherits the previous map's
+        -- lobby Decay even after its active weather grade arrives.
+        setOptic(atmosphere, "Decay", ArenaRoundArtRules.atmosphereDecay(grade, darknessMode))
 
         roundDanger = phase == "round" and (tonumber(state.seconds) or 99) <= 5
 
@@ -586,10 +642,10 @@ local function setMood(state)
             activeAccent = profile.Accent
             secondaryAccent = secondaryProfile and secondaryProfile.Accent or nil
             activeDoubleChaos = doubleChaos
-            atmosphere.Density = grade and grade.Density or profile.Density
-            atmosphere.Haze = grade and grade.Haze or profile.Haze
-            atmosphere.Color = grade and grade.Atmosphere or profile.Atmosphere
-            bloom.Intensity = grade and grade.Bloom or profile.Bloom * vfxTier.Scale
+            setOptic(atmosphere, "Density", grade and grade.Density or profile.Density)
+            setOptic(atmosphere, "Haze", grade and grade.Haze or profile.Haze)
+            setOptic(atmosphere, "Color", grade and grade.Atmosphere or profile.Atmosphere)
+            setOptic(bloom, "Intensity", math.min(budget.BloomCap, grade and grade.Bloom or profile.Bloom * vfxTier.Scale))
             local roundParticipant = player:GetAttribute("RoundParticipant") == true
             local roundEliminated = player:GetAttribute("RoundEliminated") == true
             local targetBrightness = (roundParticipant and not roundEliminated)
@@ -606,9 +662,9 @@ local function setMood(state)
                     and -0.14 or -0.08
             end
             setHazardBrightness(targetBrightness, blackoutWindow)
-            color.Contrast = grade and grade.Contrast or profile.Contrast
-            color.Saturation = grade and grade.Saturation or profile.Saturation
-            color.TintColor = grade and grade.Tint or profile.Tint
+            setOptic(color, "Contrast", grade and grade.Contrast or profile.Contrast)
+            setOptic(color, "Saturation", grade and grade.Saturation or profile.Saturation)
+            setOptic(color, "TintColor", grade and grade.Tint or profile.Tint)
             vignette.BackgroundColor3 = profile.Accent
             local targetFov = profile.Fov
             if phase == "ready" then
@@ -618,23 +674,23 @@ local function setMood(state)
             end
             tweenCamera(targetFov, 0.24)
         elseif doubleChaos then
-            atmosphere.Density = 0.23
-            atmosphere.Haze = 1.15
-            bloom.Intensity = 0.75 * vfxTier.Scale
+            setOptic(atmosphere, "Density", 0.23)
+            setOptic(atmosphere, "Haze", 1.15)
+            setOptic(bloom, "Intensity", budget.BloomCap)
             setHazardBrightness(0, false)
-            color.Contrast = 0.16
-            color.Saturation = 0.22
-            color.TintColor = Color3.fromRGB(245, 225, 255)
+            setOptic(color, "Contrast", 0.16)
+            setOptic(color, "Saturation", 0.22)
+            setOptic(color, "TintColor", Color3.fromRGB(245, 225, 255))
             vignette.BackgroundColor3 = Color3.fromRGB(115, 15, 160)
             tweenCamera(roundDanger and 82 or 78, 0.24)
         else
-            atmosphere.Density = 0.18
-            atmosphere.Haze = 0.82
-            bloom.Intensity = 0.48 * vfxTier.Scale
+            setOptic(atmosphere, "Density", 0.18)
+            setOptic(atmosphere, "Haze", 0.82)
+            setOptic(bloom, "Intensity", budget.BloomCap)
             setHazardBrightness(0, false)
-            color.Contrast = 0.10
-            color.Saturation = 0.14
-            color.TintColor = Color3.new(1, 1, 1)
+            setOptic(color, "Contrast", 0.10)
+            setOptic(color, "Saturation", 0.14)
+            setOptic(color, "TintColor", Color3.new(1, 1, 1))
             vignette.BackgroundColor3 = Color3.fromRGB(255, 70, 35)
             tweenCamera(roundDanger and 79 or 75, 0.24)
         end
@@ -711,8 +767,11 @@ end
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refreshParticipantMood)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refreshParticipantMood)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshParticipantMood)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if UserInputService.TouchEnabled then refreshParticipantMood() end
+end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local previousNumber = currentState and tonumber(currentState.roundNumber)
     local incomingNumber = tonumber(state.roundNumber)
@@ -723,17 +782,13 @@ stateEvent.OnClientEvent:Connect(function(state)
             and currentState.roundNumber ~= state.roundNumber) then
         resultPulseSerial += 1
     end
+    local newNumber = previousNumber and incomingNumber and previousNumber ~= incomingNumber
+    local enteredBlackout = ArenaLightingReadabilityRules.hasDarkness(state.disasterIds)
+        and not ArenaLightingReadabilityRules.hasDarkness(currentState and currentState.disasterIds)
     currentState = state
-    if state.phase ~= "round" then
-        -- A late health event/tween may not repaint the READY, victory
-        -- or lobby screen with combat-red after the authoritative phase.
-        damageHitSerial += 1
-        if damageFadeTween then
-            damageFadeTween:Cancel()
-            damageFadeTween = nil
-        end
-        damageFlash.BackgroundTransparency = 1
-        damageFovKick = 0
+    if state.phase ~= "round" or newNumber or enteredBlackout then
+        -- Never carry an in-flight hit between rounds or into Blackout.
+        clearDamageVisuals()
     end
     currentIntensity = math.clamp(tonumber(state.intensity) or 1, 0.85, 1.25)
     setMood(state)
@@ -741,7 +796,11 @@ stateEvent.OnClientEvent:Connect(function(state)
     local alive = tonumber(state.survivorsAlive)
     local total = tonumber(state.contestantCount)
 
-    if state.phase == "round" and total and total > 1 and alive == 1 then
+    -- The bot-only coda owns its spectator label; don't stack an old
+    -- human last-survivor banner over the new finale HUD.
+    local humanSurvivor = tonumber(state.lastSurvivorUserId)
+    if state.phase == "round" and total and total > 1 and alive == 1
+        and humanSurvivor and humanSurvivor > 0 and state.botShowdown ~= true then
         if not lastSurvivorAnnounced then
             lastSurvivorAnnounced = true
             showBanner(
@@ -754,7 +813,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     elseif state.phase ~= "round" or (alive and alive > 1) then
         lastSurvivorAnnounced = false
     end
-end)
+end))
 
 local function celebrateCharacter(masterRound)
     local character = player.Character
@@ -981,20 +1040,18 @@ end
 
 RunService.RenderStepped:Connect(function(dt)
     if type(dt) ~= "number" or dt ~= dt or dt < 0 then return end
-    camera = workspace.CurrentCamera or camera
+    local camera = workspace.CurrentCamera
+    local character = player.Character
+    local subject = camera and camera.CameraSubject
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local ownsView = subject ~= nil and humanoid ~= nil and humanoid.Health > 0
+        and player:GetAttribute("RoundEliminated") ~= true
+        and camera.CameraType ~= Enum.CameraType.Scriptable
+        and subject:IsDescendantOf(character)
     damageFovKick *= math.exp(-math.max(0, dt) * 11.5)
-
-    if camera then
-        camera.FieldOfView = math.clamp(
-            baseFovValue.Value
-                + (player:GetAttribute("ReduceMotion") == true
-                    and 0 or CameraFeelBus.getMovementFovOffset())
-                + (player:GetAttribute("ReduceMotion") == true
-                    and 0 or damageFovKick),
-            60,
-            90
-        )
-    end
+    if not ownsView then damageFovKick = 0 end
+    fovOwner.update(camera, ownsView, player:GetAttribute("ReduceMotion") == true,
+        baseFovValue.Value, CameraFeelBus.getMovementFovOffset(), damageFovKick)
 
     -- A multi-second frame after switching Android apps is not an FPS
     -- sample; discard the interrupted window rather than punishing the
@@ -1186,7 +1243,7 @@ RunService.RenderStepped:Connect(function(dt)
         and healthRatio > 0
         and healthRatio <= 0.30
 
-    if criticalHealth and not finalRushActive then
+    if criticalHealth then
         criticalStroke.Color = UITheme.Colors.Red
         criticalStroke.Transparency = reducedMotion and 0.60 or (0.54 + wave * 0.24)
         criticalStroke.Thickness = reducedMotion and 5 or (4 + wave * 2)
@@ -1194,6 +1251,7 @@ RunService.RenderStepped:Connect(function(dt)
         criticalStroke.Transparency += (1 - criticalStroke.Transparency) * math.min(1, dt * 10)
     end
 
+    if reducedMotion then targetTransparency = 1 end
     vignette.BackgroundTransparency += (targetTransparency - vignette.BackgroundTransparency) * math.min(1, dt * 10)
 end)
 
@@ -1227,13 +1285,7 @@ local healthBoundHumanoid = nil
 local healthBindSerial = 0
 
 local function resetDamagePresentation()
-    damageHitSerial += 1
-    if damageFadeTween then
-        damageFadeTween:Cancel()
-        damageFadeTween = nil
-    end
-    damageFlash.BackgroundTransparency = 1
-    damageFovKick = 0
+    clearDamageVisuals()
     healthRatio = 1
 end
 
@@ -1304,54 +1356,32 @@ local function bindDamageFeedback(character)
             end
             local damageRatio = humanoid.MaxHealth > 0
                 and math.clamp(lost / humanoid.MaxHealth, 0, 1) or 0
-            local criticalHit = damageRatio >= 0.22
-            damageFlash.BackgroundColor3 = criticalHit
-                and Color3.fromRGB(255, 74, 54)
-                or Color3.fromRGB(210, 35, 35)
-            damageGradient.Rotation = (damageGradient.Rotation + 37) % 360
-            if damageFadeTween then
-                damageFadeTween:Cancel()
-            end
-            damageFlash.BackgroundTransparency = math.clamp(
-                0.90 - damageRatio * 0.82, 0.58, 0.88
+            local recipe = RoundEventPresentation.hitProfile(
+                damageRatio, UserInputService.TouchEnabled, player:GetAttribute("ReduceMotion") == true,
+                vfxTier.Name, ArenaLightingReadabilityRules.hasDarkness(currentState.disasterIds)
             )
-            damageFadeTween = TweenService:Create(
-                damageFlash,
-                TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                {BackgroundTransparency = 1}
-            )
-            damageFadeTween:Play()
-
-            local fovKick = 1.4 + damageRatio * 4.6
-            if player:GetAttribute("ReduceMotion") == true then
-                fovKick *= 0.16
-            end
-            damageFovKick = math.max(
-                damageFovKick, math.min(6.0, fovKick)
-            )
-
-            damageHitSerial += 1
-            local hitSerial = damageHitSerial
-            if criticalHit and vfxTier.Name ~= "Low"
-                and player:GetAttribute("ReduceMotion") ~= true and currentState
-                and not ArenaLightingReadabilityRules.hasDarkness(currentState.disasterIds) then
-                -- A brief impact accent stays below the explosion glare
-                -- ceiling. The full-screen health feedback is separate.
-                bloom.Intensity = math.min(
-                    0.46, bloom.Intensity + 0.07 * vfxTier.Scale
-                )
-                task.delay(0.10, function()
-                    if hitSerial ~= damageHitSerial
-                        or not RoundEventPresentation.damageOwnerValid(
-                            serial, healthBindSerial, character, player.Character,
-                            humanoid, healthBoundHumanoid
-                        ) then
-                        return
-                    end
-                    if currentState then
-                        setMood(currentState)
-                    end
+            clearDamageVisuals()
+            local hitColor = recipe.Critical
+                and Color3.fromRGB(255, 115, 77) or Color3.fromRGB(248, 81, 87)
+            if recipe.EdgeOnly then
+                for _, bar in ipairs(damageEdgeBars) do
+                    bar.BackgroundColor3 = hitColor
+                    bar.BackgroundTransparency = recipe.Critical and 0.20 or 0.44
+                end
+                damageEdges.Visible = true
+                local hitSerial = damageHitSerial
+                task.delay(recipe.Hold, function()
+                    if hitSerial == damageHitSerial then damageEdges.Visible = false end
                 end)
+            else
+                -- No rotating gradient, added bloom, or stacking zoom.
+                damageFlash.BackgroundColor3 = hitColor
+                damageFlash.BackgroundTransparency = recipe.TintTransparency
+                damageFadeTween = TweenService:Create(
+                    damageFlash, TweenInfo.new(recipe.Hold, Enum.EasingStyle.Quad,
+                        Enum.EasingDirection.Out), {BackgroundTransparency = 1})
+                damageFadeTween:Play()
+                damageFovKick = recipe.FovKick
             end
         end)
     end
@@ -1375,6 +1405,17 @@ end
 if player.Character then
     task.defer(bindDamageFeedback, player.Character)
 end
+
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
+    if player:GetAttribute("VfxQualityTier") == "Low" then clearDamageVisuals() end
+end)
+
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
+    if player:GetAttribute("RoundEliminated") == true then clearDamageVisuals() end
+end)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
+    if player:GetAttribute("RoundParticipant") ~= true then clearDamageVisuals() end
+end)
 
 player.CharacterAdded:Connect(bindDamageFeedback)
 player.CharacterRemoving:Connect(function(removingCharacter)

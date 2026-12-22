@@ -95,6 +95,24 @@ function ArenaFocalLightingRules.sourceCount(tierName)
     return 2
 end
 
+-- Keep all authored hardware. Under load switch off secondary light
+-- passes, not the physical fixtures or safety signage. The first
+-- authored beam is the key light on every arena (including Harbor).
+function ArenaFocalLightingRules.layerBudget(tier, touch, pressure, phase, finalRush, darkness)
+    if phase ~= "ready" and phase ~= "round" and phase ~= "result" then return 0, false end
+    local count = ArenaFocalLightingRules.sourceCount(tier)
+    local load = math.max(0, tonumber(pressure) or 0)
+    if darkness or load >= 2 then
+        count = math.min(count, 1)
+    elseif load >= 1 then
+        count = math.min(count, 2)
+        if touch then count = math.min(count, 1) end
+    end
+    local keyShadow = count > 0 and tier == "High" and not touch
+        and load < 1 and not darkness and not finalRush
+    return count, keyShadow
+end
+
 -- Visually ground every focal spotlight in real architectural hardware.
 -- The Low tier disables the spotlight and housing together.
 function ArenaFocalLightingRules.fixtureParts(tierName)

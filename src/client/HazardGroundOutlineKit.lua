@@ -78,6 +78,15 @@ function Kit.recipe(kind, diameter, progress, reduced, pulse, tier)
     }
 end
 
+-- Cap raster resolution rather than reduce the number or true size of
+-- nearby warning rings. The sizing direction is independent of geometry.
+local MAX_CANVAS = {Low = 384, Medium = 560, High = 768}
+function Kit.canvasPixels(worldWidth, tier)
+    if type(worldWidth) ~= "number" or worldWidth ~= worldWidth or worldWidth <= 0
+        or worldWidth == math.huge then return 64 end
+    return math.clamp(math.ceil(worldWidth * 32), 64, MAX_CANVAS[tier] or MAX_CANVAS.Low)
+end
+
 function Kit.create(parent, kind)
     local palette = PALETTES[kind]
     if typeof(parent) ~= "Instance" or not palette then return nil end
@@ -95,8 +104,8 @@ function Kit.create(parent, kind)
     local canvas = Instance.new("SurfaceGui")
     canvas.Name = "HollowImpactOutline"
     canvas.Face = Enum.NormalId.Top
-    canvas.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-    canvas.PixelsPerStud = 32
+    canvas.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+    canvas.CanvasSize = Vector2.new(64, 64)
     canvas.LightInfluence = 0
     canvas.AlwaysOnTop = false
     canvas.Parent = carrier
@@ -191,6 +200,11 @@ function Kit.update(visual, worldPosition, diameter, progress, reduced, pulse, t
     if visual.lastFrame ~= newFrame then
         visual.part.CFrame = newFrame
         visual.lastFrame = newFrame
+    end
+    local pixels = Kit.canvasPixels(recipe.Diameter, tier)
+    if visual.lastCanvasPixels ~= pixels then
+        visual.canvas.CanvasSize = Vector2.new(pixels, pixels)
+        visual.lastCanvasPixels = pixels
     end
     local previous = visual.lastRecipe
     if not previous or previous.Thickness ~= recipe.Thickness then

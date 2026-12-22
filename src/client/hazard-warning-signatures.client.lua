@@ -24,7 +24,13 @@ local currentPhase = "waiting"
 local lastRoundNumber = nil
 
 local warningEntries = {}
-local creationOrder = {}
+local touch = UserInputService.TouchEnabled
+local ordinal = 0
+local queued = false
+local running = false
+local reconcileWarnings
+local ensureSampler
+local updatePlatformHighlights
 
 local function profile()
     -- Until the adaptive sampler publishes the first tier, Android must
@@ -50,59 +56,18 @@ local function localPart(group, className, name, size, frame, color, transparenc
     return part
 end
 
-local function removeFromOrder(warning)
-    -- The ordered array holds strong refs. Purge even when this is the
-    -- last server warning of a round; no subsequent warning is guaranteed.
-    for i = #creationOrder, 1, -1 do
-        if creationOrder[i] == warning then
-            table.remove(creationOrder, i)
-        end
-    end
-end
-
-local function suspendSignature(warning)
-    local entry = warningEntries[warning]
-    if not entry then return end
-    -- Under Double Chaos, evict only the optional local decoration. Keep
-    -- the server warning and its attribute watcher eligible for a future
-    -- spare graphics slot, instead of permanently losing its signature.
-    removeFromOrder(warning)
-    entry.rendered = false
-    if entry.group then
-        entry.group:Destroy()
-        entry.group = nil
-    end
+local function suspendSignature(entry)
+    if entry.group then entry.group:Destroy(); entry.group = nil end
+    entry.tier = nil
 end
 
 local function releaseWarning(warning)
     local entry = warningEntries[warning]
     if not entry then return end
     warningEntries[warning] = nil
-    removeFromOrder(warning)
-    for _, connection in ipairs(entry.connections) do
-        connection:Disconnect()
-    end
+    for _, connection in ipairs(entry.connections) do connection:Disconnect() end
     table.clear(entry.connections)
-    if entry.group then
-        entry.group:Destroy()
-        entry.group = nil
-    end
-end
-
--- Warnings can overlap during Double Chaos. Evict only decorative signatures,
--- never the server warning, to keep the local part count bounded.
-local function reserveSignature(tierName, reduced)
-    for i = #creationOrder, 1, -1 do
-        local entry = warningEntries[creationOrder[i]]
-        if not entry or not entry.group or not entry.group.Parent then
-            table.remove(creationOrder, i)
-        end
-    end
-    local limit = WarningRules.activeLimit(tierName, reduced)
-    while #creationOrder >= limit do
-        local oldest = creationOrder[1]
-        suspendSignature(oldest)
-    end
+    suspendSignature(entry)
 end
 
 local function meteorSignature(warning, group, tierName, reduced, remaining, progress)
@@ -199,106 +164,123 @@ local function bombSignature(warning, group, tierName, reduced, remaining, progr
     end
 end
 
-local function tryPresent(warning)
-    local entry = warningEntries[warning]
-    -- The 3D silhouette is optional; only draw when the server's phase
-    -- confirms that a live round can still damage the player. A streamed
-    -- warning may replicate before its phase packet arrives: keep its
-    -- attribute listeners and retry it on the first round snapshot.
-    if currentPhase ~= "round" or not entry or entry.rendered
-        or warning.Parent ~= workspace then return end
-    local kind = warning.Name == "MeteorWarning" and "Meteor" or "Bomb"
-    if warning:GetAttribute("WarningKind") ~= kind then return end
-    local remaining, progress = WarningRules.window(
-        warning:GetAttribute("WarningStartedAt"),
-        warning:GetAttribute("WarningDuration"),
-        workspace:GetServerTimeNow()
-    )
-    if not remaining or remaining <= 0.05 then return end
-
-    local tier = profile()
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    reserveSignature(tier.Name, reduced)
-
+local function paint(candidate, tier)
+    local warning, entry = candidate.warning, candidate.entry
+    if entry.group and entry.group.Parent and entry.tier == tier then return end
+    suspendSignature(entry)
+    local snapshot = candidate.snapshot
     local group = Instance.new("Folder")
-    group.Name = kind .. "WarningSignature"
+    group.Name = snapshot.Kind .. "WarningSignature"
     group.Parent = folder
-    entry.rendered = true
-    entry.group = group
-    table.insert(creationOrder, warning)
+    entry.group, entry.tier = group, tier
 
-    if kind == "Meteor" then
-        meteorSignature(warning, group, tier.Name, reduced, remaining, progress)
+    if snapshot.Kind == "Meteor" then
+        meteorSignature(warning, group, tier, false, candidate.remaining, snapshot.Progress)
     else
-        bombSignature(warning, group, tier.Name, reduced, remaining, progress)
+        bombSignature(warning, group, tier, false, candidate.remaining, snapshot.Progress)
     end
-    Debris:AddItem(group, remaining + 0.10)
-    -- Debris owns the cosmetic folder, not the three attribute listeners
-    -- or our creationOrder slot. The warning may linger briefly after its
-    -- impact (streaming/server cleanup), so close the owner at the SAME
-    -- bounded lifetime instead of retaining it across idle sessions.
-    local issuedEntry = entry
-    task.delay(remaining + 0.12, function()
-        if warningEntries[warning] == issuedEntry then
+    Debris:AddItem(group, candidate.remaining + 0.06)
+end
+
+local function liveRoot(camera)
+    if player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then return nil end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local subject = camera and camera.CameraSubject
+    return root and root:IsA("BasePart") and humanoid and humanoid.Health > 0
+        and subject and (subject == humanoid or subject:IsDescendantOf(character)) and root or nil
+end
+
+reconcileWarnings = function()
+    if currentPhase ~= "round" then return end
+    local camera = workspace.CurrentCamera
+    local tier = profile().Name
+    local limit = WarningRules.decorationLimit(tier, touch,
+        player:GetAttribute("ReduceMotion") == true, player:GetAttribute("OptionalVfxPressure"))
+    local viewer = camera and camera.CFrame.Position
+    local look = camera and camera.CFrame.LookVector
+    local root = camera and liveRoot(camera)
+    local now = workspace:GetServerTimeNow()
+    local candidates, wanted = {}, {}
+    for warning, entry in pairs(warningEntries) do
+        local round = WarningRules.roundId(warning:GetAttribute("WarningRound"))
+        local start, duration = warning:GetAttribute("WarningStartedAt"), warning:GetAttribute("WarningDuration")
+        local finished = type(start) == "number" and type(duration) == "number"
+            and duration > 0 and now >= start + duration
+        if warning.Parent ~= workspace or (round and lastRoundNumber and round < lastRoundNumber)
+            or finished or (not round and now - entry.seenAt > 5) then
             releaseWarning(warning)
+        elseif limit > 0 and viewer and look then
+            local snapshot = WarningRules.snapshot(warning, now)
+            if snapshot and WarningRules.matchesRound(snapshot.RoundNumber, currentPhase, lastRoundNumber) then
+                local offset = warning.Position - viewer
+                local clearance = root and (root.Position - warning.Position - Vector3.new(0, 1, 0)).Magnitude
+                    - snapshot.EndSize * 0.5 or nil
+                local remaining = snapshot.StartedAt + snapshot.Duration - now
+                local urgency, bucket, distance = WarningRules.decorationRank(
+                    offset.Magnitude, offset:Dot(look), clearance, remaining, touch, entry.group ~= nil)
+                if urgency ~= nil then
+                    candidates[#candidates + 1] = {warning = warning, entry = entry,
+                        snapshot = snapshot, remaining = remaining, urgency = urgency,
+                        bucket = bucket, distance = distance}
+                end
+            end
         end
+    end
+    table.sort(candidates, function(a, b)
+        if a.urgency ~= b.urgency then return a.urgency < b.urgency end
+        if a.bucket ~= b.bucket then return a.bucket < b.bucket end
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        return a.entry.ordinal < b.entry.ordinal
+    end)
+    for i = 1, math.min(limit, #candidates) do wanted[candidates[i].warning] = true end
+    -- Release first so a camera turn or tier change never exceeds budget.
+    for warning, entry in pairs(warningEntries) do
+        if not wanted[warning] or entry.tier ~= tier then suspendSignature(entry) end
+    end
+    for i = 1, math.min(limit, #candidates) do paint(candidates[i], tier) end
+end
+
+local function queueRefresh()
+    if queued then return end
+    queued = true
+    task.defer(function()
+        queued = false
+        reconcileWarnings()
+        ensureSampler()
     end)
 end
 
 local function bindWarning(warning)
-    if not warning:IsA("BasePart")
+    if not warning:IsA("BasePart") or warning.Parent ~= workspace
         or (warning.Name ~= "MeteorWarning" and warning.Name ~= "BombWarning")
-        or warningEntries[warning] then
-        return
-    end
+        or warningEntries[warning] then return end
 
-    -- Do not assume WarningKind/StartedAt replicated with the Part.
-    local entry = {rendered = false, group = nil, connections = {}}
+    ordinal += 1
+    local entry = {connections = {}, ordinal = ordinal, seenAt = workspace:GetServerTimeNow()}
     warningEntries[warning] = entry
-    table.insert(entry.connections,
-        warning:GetAttributeChangedSignal("WarningKind"):Connect(function()
-            tryPresent(warning)
-        end))
-    table.insert(entry.connections,
-        warning:GetAttributeChangedSignal("WarningStartedAt"):Connect(function()
-            tryPresent(warning)
-        end))
-    table.insert(entry.connections,
-        warning:GetAttributeChangedSignal("WarningDuration"):Connect(function()
-            tryPresent(warning)
-        end))
-    task.defer(tryPresent, warning)
+    for _, name in ipairs({"WarningKind", "WarningStartedAt", "WarningDuration",
+        "WarningStartSize", "WarningEndSize", "WarningRound"}) do
+        table.insert(entry.connections, warning:GetAttributeChangedSignal(name):Connect(queueRefresh))
+    end
+    queueRefresh()
 end
 
 workspace.ChildAdded:Connect(bindWarning)
 workspace.ChildRemoved:Connect(function(child)
-    if warningEntries[child] then releaseWarning(child) end
+    if warningEntries[child] then
+        releaseWarning(child)
+        queueRefresh()
+    end
 end)
-for _, child in ipairs(workspace:GetChildren()) do
-    bindWarning(child)
-end
+for _, child in ipairs(workspace:GetChildren()) do bindWarning(child) end
 
--- Changes to motion or visual quality must apply to warning effects already
--- playing. Tear down their local artwork and recreate only the remainder
--- of the same server warning; do not extend the damage timer.
-local function refreshWarningSignatures()
-    local live = {}
-    for warning in pairs(warningEntries) do
-        table.insert(live, warning)
-    end
-    for _, warning in ipairs(live) do
-        releaseWarning(warning)
-    end
-    table.clear(creationOrder)
-    for _, warning in ipairs(live) do
-        if warning.Parent == workspace then
-            bindWarning(warning)
-        end
-    end
+for _, key in ipairs({"ReduceMotion", "VfxQualityTier", "OptionalVfxPressure"}) do
+    player:GetAttributeChangedSignal(key):Connect(queueRefresh)
 end
-
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshWarningSignatures)
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refreshWarningSignatures)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(queueRefresh)
 
 local function removePlatformHighlight(part)
     local highlight = platformHighlights[part]
@@ -316,7 +298,7 @@ local function clearPlatformHighlights()
     end
 end
 
-local function updatePlatformHighlights()
+updatePlatformHighlights = function()
     if not disappearingActive then
         clearPlatformHighlights()
         return
@@ -335,6 +317,7 @@ local function updatePlatformHighlights()
 
     local tier = profile()
     local style = WarningRules.platformHighlightStyle(tier.Name)
+    local camera = workspace.CurrentCamera
     local seen = {}
 
     -- The server tags only the physical warning deck(s), usually one
@@ -347,12 +330,20 @@ local function updatePlatformHighlights()
             and part.CanCollide
             and part.Transparency < 0.75
         then
+            if not camera then continue end
+            local relative = part.CFrame:PointToObjectSpace(camera.CFrame.Position)
+            local size = part.Size
+            local x = math.max(0, math.abs(relative.X) - size.X * 0.5)
+            local y = math.max(0, math.abs(relative.Y) - size.Y * 0.5)
+            local z = math.max(0, math.abs(relative.Z) - size.Z * 0.5)
+            local reach = (touch and 64 or 100) + (platformHighlights[part] and 7 or 0)
+            if x*x + y*y + z*z > reach*reach then continue end
             seen[part] = true
             if not platformHighlights[part] then
                 local highlight = Instance.new("Highlight")
                 highlight.Name = "DisappearingPlatformWarningLocal"
                 highlight.Adornee = part
-                highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                highlight.DepthMode = Enum.HighlightDepthMode.Occluded
                 highlight.FillColor = Color3.fromRGB(255, 190, 45)
                 highlight.OutlineColor = Color3.fromRGB(255, 235, 120)
                 highlight.Parent = folder
@@ -380,113 +371,66 @@ local function updatePlatformHighlights()
     end
 end
 
--- Existing single warning sampler stays for late streaming/quality, but
--- tag changes also update instantly without a new loop or map scan.
-CollectionService:GetInstanceAddedSignal(WARNING_TAG):Connect(function()
+local collapseCount = 0
+local collapseTagged = {}
+local function noteCollapse(part, present)
+    if present and not collapseTagged[part] then
+        collapseTagged[part] = true
+        collapseCount += 1
+    elseif not present and collapseTagged[part] then
+        collapseTagged[part] = nil
+        collapseCount -= 1
+        removePlatformHighlight(part)
+    end
+    queueRefresh()
+end
+for _, part in ipairs(CollectionService:GetTagged(WARNING_TAG)) do noteCollapse(part, true) end
+CollectionService:GetInstanceAddedSignal(WARNING_TAG):Connect(function(part) noteCollapse(part, true) end)
+CollectionService:GetInstanceRemovedSignal(WARNING_TAG):Connect(function(part) noteCollapse(part, false) end)
+
+ensureSampler = function()
+    if running or currentPhase ~= "round" then return end
     if disappearingActive then updatePlatformHighlights() end
-end)
-CollectionService:GetInstanceRemovedSignal(WARNING_TAG):Connect(function(part)
-    removePlatformHighlight(part)
-end)
+    if next(warningEntries) == nil and (not disappearingActive or collapseCount == 0) then return end
+    running = true
+    task.spawn(function()
+        while currentPhase == "round"
+            and (next(warningEntries) ~= nil or (disappearingActive and collapseCount > 0)) do
+            task.wait(0.13)
+            if currentPhase == "round" then
+                reconcileWarnings()
+                if disappearingActive then updatePlatformHighlights() end
+            end
+        end
+        running = false
+    end)
+end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    local incoming = tonumber(state.roundNumber)
-    if not incoming or incoming ~= incoming or incoming < 1
-        or incoming == math.huge or incoming ~= math.floor(incoming) then
-        incoming = nil
-    end
-    -- A delayed previous-round snapshot must not resurrect old markers
-    -- after a newer numbered round has already been observed.
-    if incoming and lastRoundNumber and incoming < lastRoundNumber then
-        return
-    end
-    local newRound = incoming and lastRoundNumber
-        and incoming ~= lastRoundNumber
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
+    local incoming = WarningRules.roundId(state.roundNumber)
+    if incoming and lastRoundNumber and incoming < lastRoundNumber then return end
+    local phaseChanged = currentPhase ~= state.phase
+    local newRound = incoming and incoming ~= lastRoundNumber
     if incoming then lastRoundNumber = incoming end
-    local nextPhase = tostring(state.phase or "waiting")
-    local changedPhase = nextPhase ~= currentPhase
-    currentPhase = nextPhase
+    currentPhase = state.phase
+    disappearingActive = currentPhase == "round" and type(state.disasterIds) == "table"
+        and table.find(state.disasterIds, "DisappearingPlatforms") ~= nil
 
-    if newRound then
-        -- A missing intermission snapshot must not carry optional 3D
-        -- signatures from the previous round into a new numbered round.
-        -- The server warning Parts remain untouched.
-        local previous = {}
-        for warning in pairs(warningEntries) do
-            previous[#previous + 1] = warning
-        end
-        for _, warning in ipairs(previous) do
-            releaseWarning(warning)
-        end
-        table.clear(creationOrder)
-    end
-
-    local active = false
-    if currentPhase == "round" then
-        for _, id in ipairs(
-            type(state.disasterIds) == "table" and state.disasterIds or {}
-        ) do
-            if id == "DisappearingPlatforms" then
-                active = true
-                break
-            end
-        end
-        if changedPhase or newRound then
-            -- Warnings can replicate before RoundState or survive a brief
-            -- streaming transition. Rebind existing server Parts once at
-            -- round entry, then present pending Parts using their actual
-            -- server timestamp (no restarted damage countdown).
-            for _, child in ipairs(workspace:GetChildren()) do
-                bindWarning(child)
-            end
+    if not disappearingActive then clearPlatformHighlights() end
+    if currentPhase ~= "round" then
+        if phaseChanged or newRound then
             for warning in pairs(warningEntries) do
-                tryPresent(warning)
-            end
-        end
-    elseif changedPhase or newRound then
-        -- No cosmetic blast warning may persist into result/READY/lobby.
-        -- Run teardown once per real transition, not per-second heartbeat.
-        local toRelease = {}
-        for warning in pairs(warningEntries) do
-            table.insert(toRelease, warning)
-        end
-        for _, warning in ipairs(toRelease) do
-            releaseWarning(warning)
-        end
-        table.clear(creationOrder)
-    end
-    local wasActive = disappearingActive
-    disappearingActive = active
-    if not active or not wasActive or newRound then
-        updatePlatformHighlights()
-    end
-end)
-
-task.spawn(function()
-    while true do
-        if disappearingActive then
-            updatePlatformHighlights()
-            task.wait(0.12)
-        else
-            task.wait(0.35)
-        end
-
-        -- A Double Chaos burst may initially exceed the local signature
-        -- budget. When an earlier warning expires/streams away, reuse that
-        -- spare slot for a still-live suspended warning. The server warning,
-        -- impact timer, and hitbox are never changed. This reuses the
-        -- existing slow visual-controller loop (no new scheduler).
-        local limit = WarningRules.activeLimit(
-            profile().Name, player:GetAttribute("ReduceMotion") == true
-        )
-        if #creationOrder < limit then
-            for warning, entry in pairs(warningEntries) do
-                if #creationOrder >= limit then break end
-                if not entry.rendered and warning.Parent == workspace then
-                    tryPresent(warning)
+                local round = WarningRules.roundId(warning:GetAttribute("WarningRound"))
+                if not round or not lastRoundNumber or round <= lastRoundNumber then
+                    releaseWarning(warning)
                 end
             end
         end
+        return
     end
-end)
+
+    if phaseChanged or newRound then
+        for _, child in ipairs(workspace:GetChildren()) do bindWarning(child) end
+    end
+    queueRefresh()
+end))

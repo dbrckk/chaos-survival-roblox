@@ -31,6 +31,14 @@ function RoundSettlement.snapshot(players, eliminated, eligible, alive)
     return participantUserIds, survivorUserIds, survivedById
 end
 
+-- A read-only profile is a normal practice result; losing an already
+-- writable profile mid-settlement is different because some gains may
+-- have been applied. Do not retry either type as a new reward grant.
+function RoundSettlement.rewardStatus(writableAtStart, writableAtEnd)
+    if writableAtStart ~= true then return "practice" end
+    return writableAtEnd == true and "applied" or "unverified"
+end
+
 function RoundSettlement.eachPlayer(players, process, onError)
     local succeeded = 0
     local failed = 0

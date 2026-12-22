@@ -7,6 +7,7 @@ if not UserInputService.TouchEnabled then return end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CameraOcclusionRules = require(ReplicatedStorage.Shared.CameraOcclusionRules)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local CameraSightlineFilterCache = require(script.Parent.CameraSightlineFilterCache)
 
 local player = Players.LocalPlayer
@@ -16,7 +17,7 @@ local activePhase = "waiting"
 -- Two ray samples protect both the head and torso on small Android
 -- screens. One metal girder may hide the torso while another obscures the
 -- head. Never soften more than TWO actual arena structural blockers.
-local fadedStructures = {} -- BasePart -> original LocalTransparencyModifier
+local fadedStructures = {} -- BasePart -> original modifier and short-lived connections
 local fadeValue = 0.72
 local STRUCTURAL_SIGHTLINE_HEIGHTS = {1.25, 3.05}
 local lastCamera = nil
@@ -161,16 +162,44 @@ local function refreshAvatarOccluder(camera, localRoot, localCharacter)
     applyAvatarFades(CameraOcclusionRules.chooseOccluders(candidates, 2))
 end
 
+local function protectedRoute(part)
+    return CameraOcclusionRules.protectRoute(part:GetAttribute("CollapsePhase"),
+        part:GetAttribute("BridgeShutterPhase"))
+end
+
 local function restoreStructural(part)
-    local original = fadedStructures[part]
-    if original == nil then return end
-    if part.Parent
-        and math.abs(part.LocalTransparencyModifier - fadeValue) < 0.001 then
+    local record = fadedStructures[part]
+    if not record then return end
+    fadedStructures[part] = nil
+    for _, connection in ipairs(record.connections) do connection:Disconnect() end
+    if part.Parent and math.abs(part.LocalTransparencyModifier - fadeValue) < 0.001 then
         -- Yield to the native camera when another visibility owner has
         -- already replaced this local modifier.
-        part.LocalTransparencyModifier = original
+        part.LocalTransparencyModifier = record.original
     end
-    fadedStructures[part] = nil
+end
+
+local function softenStructural(part)
+    if fadedStructures[part] or not part.Parent or not part.CanCollide
+        or protectedRoute(part) then return end
+    local original = part.LocalTransparencyModifier
+    if original >= 0.55 then return end
+    local record = {original = original, connections = {}}
+    fadedStructures[part] = record
+    local function releaseWhenUnsafe()
+        if fadedStructures[part] == record
+            and (not part:IsDescendantOf(workspace) or not part.CanCollide or protectedRoute(part)) then
+            restoreStructural(part)
+        end
+    end
+    -- At most two currently faded blockers own listeners. Restore the
+    -- server's solid warning deck immediately, not at the next ray sample.
+    for _, key in ipairs({"CollapsePhase", "BridgeShutterPhase"}) do
+        table.insert(record.connections, part:GetAttributeChangedSignal(key):Connect(releaseWhenUnsafe))
+    end
+    table.insert(record.connections, part:GetPropertyChangedSignal("CanCollide"):Connect(releaseWhenUnsafe))
+    table.insert(record.connections, part.AncestryChanged:Connect(releaseWhenUnsafe))
+    part.LocalTransparencyModifier = fadeValue
 end
 
 local function restoreStructures()
@@ -247,6 +276,7 @@ local function supportedTarget(part, arena, base)
         and part:IsDescendantOf(arena)
         and part.Anchored
         and part.CanCollide
+        and not protectedRoute(part)
         and part.Transparency < 0.35
         and part.Material ~= Enum.Material.Neon
         -- Decorations, warning areas, lifts, and mobile wayfinding are
@@ -334,16 +364,7 @@ local function update()
             restoreStructural(part)
         end
     end
-    for part in pairs(wanted) do
-        if fadedStructures[part] == nil and part.Parent then
-            local original = part.LocalTransparencyModifier
-            -- Respect the native camera and other local visibility owners.
-            if original < 0.55 then
-                fadedStructures[part] = original
-                part.LocalTransparencyModifier = fadeValue
-            end
-        end
-    end
+    for part in pairs(wanted) do softenStructural(part) end
 
     refreshAvatarOccluder(camera, root, character)
 end
@@ -376,11 +397,10 @@ syncSampling = function()
     end
 end
 
-roundState.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    activePhase = tostring(state.phase or "waiting")
+roundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    activePhase = state.phase
     syncSampling()
-end)
+end))
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(syncSampling)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(syncSampling)
 player.CharacterRemoving:Connect(restore)

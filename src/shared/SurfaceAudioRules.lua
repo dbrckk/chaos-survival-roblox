@@ -23,6 +23,14 @@ local PROFILES = {
         Wet = -29,
         Decay = 0.24,
     },
+    -- The Harbor's weathered gantries should not sound like its timber.
+    [Enum.Material.CorrodedMetal] = {
+        Low = 0.6,
+        Mid = 2.0,
+        High = -1.1,
+        Wet = -32,
+        Decay = 0.22,
+    },
     [Enum.Material.Slate] = {
         Low = 1.8,
         Mid = 0.4,
@@ -43,6 +51,21 @@ local PROFILES = {
         High = 3.6,
         Wet = -27,
         Decay = 0.32,
+    },
+    -- Short, low-mid knock on the Harbor's timber planks.
+    [Enum.Material.WoodPlanks] = {
+        Low = 2.4,
+        Mid = 1.4,
+        High = -3.4,
+        Wet = -41,
+        Decay = 0.13,
+    },
+    [Enum.Material.CeramicTiles] = {
+        Low = -3.1,
+        Mid = 0.5,
+        High = 2.7,
+        Wet = -35,
+        Decay = 0.17,
     },
     [Enum.Material.Concrete] = {
         Low = 1.2,

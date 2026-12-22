@@ -4,6 +4,10 @@ local Players = game:GetService("Players")
 local movementModule = script and script.Parent:FindFirstChild("MovementSafety")
 local MovementSafety = if movementModule
     then require(movementModule) else require("./MovementSafety")
+local OrbitalPresentationRules = if script
+    then require(game:GetService("ReplicatedStorage").Shared.OrbitalPresentationRules)
+    else require("../shared/OrbitalPresentationRules")
+
 local OrbitalHelix = {}
 
 OrbitalHelix.Count = 8
@@ -608,7 +612,9 @@ function OrbitalHelix.tryFlow(ctx, sensor, hit, ready, now)
     -- celebration for nearby spectators and bots.
     sensor:SetAttribute("HelixFlowTier", newChain.tier)
     sensor:SetAttribute("HelixPulseAward", pulsed)
-    sensor:SetAttribute("HelixFlowAt", workspace:GetServerTimeNow())
+    local visualAt = workspace:GetServerTimeNow()
+    sensor:SetAttribute("HelixFlowAt", visualAt)
+    sensor:SetAttribute("HelixFlowVisual", OrbitalPresentationRules.flowStamp(visualAt, newChain.tier, pulsed))
     if player then
         player:SetAttribute("RoundHelixFlowChain", newChain.tier)
         player:SetAttribute("RoundHelixFlowBest", math.max(

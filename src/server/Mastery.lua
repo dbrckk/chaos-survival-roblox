@@ -47,13 +47,14 @@ end
 
 function Mastery.add(raw, id, amount)
     if type(id) ~= "string" or id == "" then
-        return raw or "", 0
+        return raw or "", 0, 0
     end
 
     local values = Mastery.deserialize(raw)
-    local nextValue = math.max(0, (values[id] or 0) + math.max(0, math.floor(tonumber(amount) or 0)))
+    local previous = values[id] or 0
+    local nextValue = math.max(0, previous + math.max(0, math.floor(tonumber(amount) or 0)))
     values[id] = nextValue
-    return Mastery.serialize(values), nextValue
+    return Mastery.serialize(values), nextValue, previous
 end
 
 function Mastery.points(raw, id)

@@ -11,6 +11,7 @@ local CinematicPulseRingKit = require(script.Parent.CinematicPulseRingKit)
 local ImpactPulseRules = require(ReplicatedStorage.Shared.ImpactPulseRules)
 local ImpactMaterialRules = require(ReplicatedStorage.Shared.ImpactMaterialRules)
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
+local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLightingReadabilityRules)
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -22,6 +23,7 @@ local activeBursts = 0
 local activePeripheralBursts = 0
 local activeDecorativeBundles = 0
 local activeDisasterCount = 1
+local blackoutActive = false
 local currentPhase = "waiting"
 local hasRoundSnapshot = false
 local lastRoundNumber = nil
@@ -151,7 +153,8 @@ local function renderBurst(payload)
     local touch = UserInputService.TouchEnabled
     local cameraDistance = camera and (camera.CFrame.Position - position).Magnitude
         or viewerDistance
-    local ringOnly = ImpactPulseRules.ringOnly(reduced, cameraDistance, radius, kind)
+    local comfortRing = ImpactPulseRules.ringOnly(
+        reduced, cameraDistance, radius, kind, touch, blackoutActive)
     local peripheralCap = ImpactPulseRules.peripheralBurstCap(
         profile.Name, reduced, UserInputService.TouchEnabled, viewerDistance
     )
@@ -170,7 +173,7 @@ local function renderBurst(payload)
     -- a 10% viewport margin so partly visible blast clouds keep detail.
     -- Missing cameras do not suppress critical nearby feedback.
     local inViewport = nil
-    if not ringOnly and camera and touch then
+    if not comfortRing and camera and touch then
         local point = camera:WorldToViewportPoint(position)
         local viewport = camera.ViewportSize
         local margin = math.max(40, math.min(viewport.X, viewport.Y) * 0.10)
@@ -181,6 +184,10 @@ local function renderBurst(payload)
     local foregroundDetail = ImpactPulseRules.richDetailVisible(
         touch, viewerDistance, inViewport
     )
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local allowShell, allowSculpture, allowRich = ImpactPulseRules.layers(
+        comfortRing, touch, foregroundDetail, peripheralCap ~= nil, pressure)
+    local ringOnly = not allowShell
     -- Preserve rich impact sculpture for nearby play. Distant bursts still
     -- retain their authoritative warnings and a compact visual pulse, but
     -- skip high-overdraw smoke, bloom light and additional shrapnel. This
@@ -191,7 +198,8 @@ local function renderBurst(payload)
     -- never spends this optional geometry budget.
     local bundleCap = touch and ImpactPulseRules.decorativeBundleCap(
         profile.Name, reduced, activeDisasterCount) or nil
-    local decorate = not ringOnly and foregroundDetail
+    if touch and pressure >= 1 then bundleCap = math.min(1, bundleCap) end
+    local decorate = allowSculpture
         and (not touch or (bundleCap > 0
             and activeDecorativeBundles < bundleCap))
     if touch and decorate then
@@ -205,7 +213,7 @@ local function renderBurst(payload)
             end
         end)
     end
-    local richDetail = decorate and not peripheralCap
+    local richDetail = decorate and allowRich
         and ImpactPulseRules.richDetailAllowed(
             profile.Name, reduced, viewerDistance,
             touch and activeDecorativeBundles or activeBursts, touch
@@ -274,6 +282,8 @@ local function renderBurst(payload)
         }, richDetail and profile.Name or "Low", reduced)
     end
 
+    local shell = ImpactPulseRules.shellProfile(touch, activeBursts, activeDisasterCount)
+    local shellDiameter = targetDiameter * shell.Scale
     local burst = Instance.new("Part")
     burst.Name = "LocalHazardImpactBurst"
     burst.Shape = Enum.PartType.Ball
@@ -286,7 +296,7 @@ local function renderBurst(payload)
     burst.CastShadow = false
     burst.Material = Enum.Material.Neon
     burst.Color = color
-    burst.Transparency = (touch or activeDisasterCount > 1) and 0.48 or 0.28
+    burst.Transparency = shell.ShellAlpha
     burst.Parent = setpieceFolder
 
     -- Hollow arcs above replace screen-covering circular pressure discs.
@@ -386,15 +396,15 @@ local function renderBurst(payload)
         core.Color = kind == "Meteor"
             and Color3.fromRGB(255, 218, 115)
             or color:Lerp(Color3.new(1, 1, 1), 0.18)
-        core.Transparency = 0.05
+        core.Transparency = shell.CoreAlpha
         core.Parent = setpieceFolder
     end
 
     local light
-    if richDetail then
+    if richDetail and shell.Light then
         light = Instance.new("PointLight")
         light.Color = color
-        light.Brightness = 2.2 * profile.Scale
+        light.Brightness = 1.55 * profile.Scale
         light.Range = math.max(10, radius * (1.7 + 0.4 * profile.Scale))
         light.Shadows = false
         light.Parent = burst
@@ -407,10 +417,10 @@ local function renderBurst(payload)
             -- Squashed kind-dependent volume reveals the playfield behind it
             -- instead of a huge generic glowing sphere.
             Size = kind == "Meteor"
-                and Vector3.new(targetDiameter * 0.54,
-                    targetDiameter * 0.68, targetDiameter * 0.54)
-                or Vector3.new(targetDiameter * 0.82,
-                    targetDiameter * 0.24, targetDiameter * 0.82),
+                and Vector3.new(shellDiameter * 0.54,
+                    shellDiameter * 0.68, shellDiameter * 0.54)
+                or Vector3.new(shellDiameter * 0.82,
+                    shellDiameter * 0.24, shellDiameter * 0.82),
             Transparency = 1,
         }
     ):Play()
@@ -421,10 +431,10 @@ local function renderBurst(payload)
             TweenInfo.new(duration * 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
             {
                 Size = kind == "Meteor"
-                    and Vector3.new(targetDiameter * 0.25, targetDiameter * 0.36,
-                        targetDiameter * 0.25)
-                    or Vector3.new(targetDiameter * 0.38, targetDiameter * 0.15,
-                        targetDiameter * 0.38),
+                    and Vector3.new(shellDiameter * 0.25, shellDiameter * 0.36,
+                        shellDiameter * 0.25)
+                    or Vector3.new(shellDiameter * 0.38, shellDiameter * 0.15,
+                        shellDiameter * 0.38),
                 Transparency = 1,
             }
         ):Play()
@@ -513,7 +523,7 @@ local function renderBurst(payload)
     task.delay(lifetime, releaseBurst)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     if type(state) ~= "table" or type(state.phase) ~= "string" then
         return
     end
@@ -544,12 +554,16 @@ stateEvent.OnClientEvent:Connect(function(state)
         newCount = math.max(1, count)
     end
     activeDisasterCount = newCount
-    if (hasRoundSnapshot and nextPhase ~= currentPhase) or newRound then
+    local nextBlackout = nextPhase == "round"
+        and ArenaLightingReadabilityRules.hasDarkness(state.disasterIds)
+    if (hasRoundSnapshot and nextPhase ~= currentPhase) or newRound
+        or nextBlackout ~= blackoutActive then
         clearBurstVisuals()
     end
+    blackoutActive = nextBlackout
     currentPhase = nextPhase
     hasRoundSnapshot = true
-end)
+end))
 
 workspace.ChildRemoved:Connect(function(child)
     if child.Name == "GeneratedMap" then

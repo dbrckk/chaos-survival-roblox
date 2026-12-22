@@ -1,160 +1,118 @@
-local Lighting = game:GetService("Lighting")
+-- Result grading belongs to the camera actually viewing the completed
+-- arena, not Lighting (which would also affect the lobby).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
-local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
-local DisasterAftermathTone = require(ReplicatedStorage.Shared.DisasterAftermathTone)
+local Shared = ReplicatedStorage.Shared
+local VfxQuality = require(Shared.VfxQuality)
+local DisasterAftermathTone = require(Shared.DisasterAftermathTone)
+local VisualTheme = require(Shared.VisualTheme)
+local RoundSnapshotOrder = require(Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
+local touchDevice = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
+local lastState
+local active
 
-local tint = Lighting:FindFirstChild("ChaosAftermathTint")
-if tint and not tint:IsA("ColorCorrectionEffect") then
-    tint:Destroy()
-    tint = nil
-end
-if not tint then
-    tint = Instance.new("ColorCorrectionEffect")
-end
-tint.Name = "ChaosAftermathTint"
-tint.Enabled = true
-tint.Brightness = 0
-tint.Contrast = 0
-tint.Saturation = 0
-tint.TintColor = Color3.new(1, 1, 1)
-tint.Parent = Lighting
+local neutral = {
+    TintColor = Color3.new(1, 1, 1),
+    Contrast = 0,
+    Saturation = 0,
+}
 
-local blur = Lighting:FindFirstChild("ChaosAftermathBlur")
-if blur and not blur:IsA("BlurEffect") then
-    blur:Destroy()
-    blur = nil
+local function stop()
+    local previous = active
+    if not previous then return end
+    active = nil
+    if previous.tween then previous.tween:Cancel() end
+    for _, connection in ipairs(previous.connections) do connection:Disconnect() end
+    previous.effect:Destroy()
 end
-if not blur then
-    blur = Instance.new("BlurEffect")
-end
-blur.Name = "ChaosAftermathBlur"
-blur.Enabled = true
-blur.Size = 0
-blur.Parent = Lighting
 
-local lastPhase = "waiting"
-local lastDisasters = {}
-local lastRoundNumber = nil
-local token = 0
-local tintTween = nil
-local blurTween = nil
-
-local function cancelTweens()
-    if tintTween then
-        tintTween:Cancel()
-        tintTween = nil
+local function arenaFor(arenaId)
+    local map = workspace:FindFirstChild("GeneratedMap")
+    local arena = map and map:FindFirstChild("Arena")
+    local base = arena and arena:FindFirstChild("Base")
+    if type(arenaId) == "string" and arena and arena:GetAttribute("VariantId") == arenaId
+        and base and base:IsA("BasePart") then
+        return base
     end
-    if blurTween then
-        blurTween:Cancel()
-        blurTween = nil
-    end
+    return nil
 end
 
-local function reset(duration)
-    cancelTweens()
-
-    tintTween = TweenService:Create(
-        tint,
-        TweenInfo.new(duration or 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {
-            Brightness = 0,
-            Contrast = 0,
-            Saturation = 0,
-            TintColor = Color3.new(1, 1, 1),
-        }
-    )
-    blurTween = TweenService:Create(
-        blur,
-        TweenInfo.new(duration or 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {Size = 0}
-    )
-    tintTween:Play()
-    blurTween:Play()
+local function cameraInside(camera, base)
+    local p, size = base.CFrame:PointToObjectSpace(camera.CFrame.Position), base.Size
+    return DisasterAftermathTone.cameraInside(p.X, p.Y, p.Z, size.X, size.Z)
 end
 
-local function playAftermath(ids)
-    local quality = VfxQuality.deviceTier(
-        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled
-    )
-    local profile = DisasterAftermathTone.presentation(
-        ids, quality.Name, player:GetAttribute("ReduceMotion") == true)
+local function play(result)
+    local camera, base = workspace.CurrentCamera, arenaFor(result.arenaId)
+    if not camera or not base or not cameraInside(camera, base) then return end
+    local quality = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
+    local arena = VisualTheme.arena(result.arenaId)
+    local profile = DisasterAftermathTone.viewportGrade(
+        result.disasterIds, quality.Name, touchDevice, player:GetAttribute("ReduceMotion") == true,
+        player:GetAttribute("OptionalVfxPressure"), arena and arena.Accent)
     if not profile then return end
 
-    token += 1
-    local current = token
-
-    cancelTweens()
-    tint.TintColor = Color3.new(1, 1, 1)
-    tint.Saturation = 0
+    local tint = Instance.new("ColorCorrectionEffect")
+    tint.Name = "ChaosAftermathTint"
+    tint.Enabled = true
+    tint.Brightness = 0
+    tint.TintColor = neutral.TintColor
     tint.Contrast = 0
-    blur.Size = 0
+    tint.Saturation = 0
+    tint.Parent = camera
 
-    tintTween = TweenService:Create(
-        tint,
-        TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {
-            TintColor = profile.Tint,
-            Saturation = profile.Saturation,
-            Contrast = profile.Contrast,
-        }
-    )
-    blurTween = TweenService:Create(
-        blur,
-        TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {Size = profile.Blur}
-    )
-    tintTween:Play()
-    blurTween:Play()
+    local record = {effect = tint, connections = {}}
+    active = record
+    local function confirmView()
+        if active ~= record then return end
+        if camera ~= workspace.CurrentCamera or not base.Parent
+            or not cameraInside(camera, base) then stop() end
+    end
+    -- These subscriptions exist for the short grade only. Stable frames
+    -- never trigger a new tween or re-apply the post effect.
+    table.insert(record.connections, camera:GetPropertyChangedSignal("CFrame"):Connect(confirmView))
+    table.insert(record.connections, base.AncestryChanged:Connect(function()
+        if active == record and base ~= arenaFor(result.arenaId) then stop() end
+    end))
 
+    local function tween(seconds, target)
+        if record.tween then record.tween:Cancel() end
+        record.tween = TweenService:Create(tint,
+            TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target)
+        record.tween:Play()
+    end
+    tween(0.20, {TintColor = profile.Tint, Contrast = profile.Contrast, Saturation = profile.Saturation})
     task.delay(profile.Hold, function()
-        if current == token then
-            reset(profile.Release)
-        end
+        if active ~= record then return end
+        tween(profile.Release, neutral)
+        task.delay(profile.Release, function()
+            if active == record then stop() end
+        end)
     end)
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" or type(state.phase) ~= "string" then
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local previous = lastState
+    lastState = state
+    if state.phase ~= "result" then
+        stop()
         return
     end
-    local phase = tostring(state.phase or "waiting")
-    local incoming = tonumber(state.roundNumber)
-    if not incoming or incoming ~= incoming or incoming <= 0
-        or incoming == math.huge or incoming ~= math.floor(incoming) then
-        incoming = nil
+    if previous and previous.phase == "result"
+        and previous.roundNumber ~= state.roundNumber then stop() end
+    if DisasterAftermathTone.resultTransition(previous, state) then
+        stop()
+        play(state)
     end
-    -- A late old snapshot must not roll back post-round color treatment.
-    if incoming and lastRoundNumber and incoming < lastRoundNumber then
-        return
-    end
-    local newRound = incoming ~= nil and lastRoundNumber ~= nil
-        and incoming ~= lastRoundNumber
-    if incoming then lastRoundNumber = incoming end
+end))
 
-    if phase == "round" then
-        -- Keep the final disaster mix current without creating two new
-        -- Tweens on EVERY per-second RoundState heartbeat.
-        lastDisasters = type(state.disasterIds) == "table"
-            and table.clone(state.disasterIds) or {}
-        if lastPhase ~= "round" or newRound then
-            token += 1
-            reset(0.18)
-        end
-    elseif lastPhase == "round" and phase == "result" then
-        playAftermath(lastDisasters)
-    elseif phase ~= "result" and (phase ~= lastPhase or newRound) then
-        -- Do not repeatedly cancel/recreate neutral tweens throughout
-        -- an idle lobby, READY countdown or intermission.
-        token += 1
-        reset(0.35)
-    end
-
-    lastPhase = phase
-end)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(stop)
+for _, key in ipairs({"ReduceMotion", "VfxQualityTier", "OptionalVfxPressure"}) do
+    player:GetAttributeChangedSignal(key):Connect(stop)
+end

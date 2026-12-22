@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PhaseDashRules = require(ReplicatedStorage.Shared.PhaseDashRules)
+local HapticFeedbackRules = require(ReplicatedStorage.Shared.HapticFeedbackRules)
 
 local PhaseDashService = {}
 
@@ -87,8 +88,9 @@ function PhaseDashService.start(remote, phaseProvider)
         end
 
         local now = os.clock()
+        local phase, round = phaseProvider()
         if not PhaseDashRules.canActivate(
-            phaseProvider(),
+            phase,
             player:GetAttribute("RoundParticipant"),
             player:GetAttribute("RoundEliminated"),
             humanoid.Health,
@@ -107,8 +109,8 @@ function PhaseDashService.start(remote, phaseProvider)
             relayReserve[player] = nil
             player:SetAttribute("TeamDashReserve", 0)
         end
-        nextAllowed[player] = shared
-            and (now + 0.85) or PhaseDashRules.nextReadyAt(now)
+        local cooldown = shared and PhaseDashRules.RelayRecovery or PhaseDashRules.Cooldown
+        nextAllowed[player] = now + cooldown
         -- The same server-validated heading drives movement and the
         -- replicated cosmetic shockwave (including sideways dashes).
         local heading = PhaseDashRules.direction(
@@ -117,14 +119,21 @@ function PhaseDashService.start(remote, phaseProvider)
         root.AssemblyLinearVelocity = PhaseDashRules.velocity(
             root.AssemblyLinearVelocity, heading, heading
         )
-        local readyAt = workspace:GetServerTimeNow()
-            + (shared and 0.85 or PhaseDashRules.Cooldown)
+        local serverNow = workspace:GetServerTimeNow()
+        local readyAt = serverNow + cooldown
+        -- This is a HUD hint only. The server's private cooldown above
+        -- remains the sole source of truth for the next request.
+        player:SetAttribute("PhaseDashCooldownSpan", cooldown)
         player:SetAttribute("PhaseDashReadyAt", readyAt)
 
         -- Replicate the heading before the pulse so remote observers do
         -- not incorrectly orient strafe dashes along the avatar's facing.
         -- Older clients that lack this attribute still use avatar facing.
         character:SetAttribute("PhaseDashHeading", heading)
+        if type(round) == "number" and round > 0 then
+            character:SetAttribute("PhaseDashHapticStamp",
+                HapticFeedbackRules.dashStamp(round, serverNow, shared))
+        end
         -- Replicated one-shot on the character makes the effect visible to
         -- other players without trusting a VFX event from the requestor.
         character:SetAttribute(

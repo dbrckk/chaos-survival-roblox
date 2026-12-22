@@ -1,3 +1,7 @@
+local RoundCircuit = if script
+    then require(game:GetService("ReplicatedStorage").Shared.RoundCircuit)
+    else require("../shared/RoundCircuit")
+
 local RoundChallenge = {}
 
 RoundChallenge.FirstRoundDefinition = {
@@ -57,13 +61,22 @@ RoundChallenge.Definitions = {
         XP = 8,
     },
     {
-        Id = "MIX_IT_UP",
-        Title = "MIX IT UP",
-        Short = "VARIETY",
-        Metric = "variety",
+        Id = "ARENA_CIRCUIT",
+        Title = "ARENA CIRCUIT",
+        Short = "CIRCUIT",
+        Metric = "circuit",
         Target = 2,
         Coins = 7,
         XP = 7,
+    },
+    {
+        Id = "PARKOUR_RUN",
+        Title = "TWO CLEAN JUMPS",
+        Short = "ROUTE JUMPS",
+        Metric = "parkour",
+        Target = RoundCircuit.ParkourTarget,
+        Coins = 8,
+        XP = 8,
     },
 }
 
@@ -125,9 +138,9 @@ function RoundChallenge.forContext(roundNumber, firstRound, arenaId, activeDisas
         end
     end
     local routeMission = RoundChallenge.HighGround[tostring(arenaId)]
-    if routeMission and sequence > 0 and sequence % 3 == 0
-        and not terrainUnstable
-        and (type(activeDisasters) ~= "table" or #activeDisasters <= 1) then
+    local stableRoute = routeMission ~= nil and not terrainUnstable
+        and (type(activeDisasters) ~= "table" or #activeDisasters <= 1)
+    if routeMission and stableRoute and sequence > 0 and sequence % 3 == 0 then
         -- A high-ground round doesn't consume a standard rotation slot.
         return routeMission, nextStandard
     end
@@ -141,7 +154,9 @@ function RoundChallenge.forContext(roundNumber, firstRound, arenaId, activeDisas
         -- Bomb and Jump Shock. Don't promise the objective without one.
         local attainable = (candidate.Metric ~= "nearMisses" or hasCloseCall
             or type(activeDisasters) ~= "table")
-            and (candidate.Metric ~= "shards" or not floodsFloor)
+            and ((candidate.Metric ~= "shards" and candidate.Metric ~= "flow") or not floodsFloor)
+            and ((candidate.Metric ~= "parkour" and candidate.Metric ~= "circuit")
+                or stableRoute)
         if attainable then
             return candidate, (index % count) + 1
         end
@@ -149,7 +164,7 @@ function RoundChallenge.forContext(roundNumber, firstRound, arenaId, activeDisas
     return RoundChallenge.Definitions[1], 2
 end
 
-function RoundChallenge.progress(definition, shards, pads, nearMisses, momentumBest, flowCoins, survived, highGround)
+function RoundChallenge.progress(definition, shards, pads, nearMisses, momentumBest, flowCoins, survived, highGround, parkourBest)
     if not definition then
         return 0
     end
@@ -169,18 +184,16 @@ function RoundChallenge.progress(definition, shards, pads, nearMisses, momentumB
         value = math.max(0, tonumber(highGround) or 0)
     elseif definition.Metric == "survive" then
         value = survived == true and 1 or 0
-    elseif definition.Metric == "variety" then
-        value = 0
-        if (tonumber(shards) or 0) > 0 then value += 1 end
-        if (tonumber(pads) or 0) > 0 then value += 1 end
-        if (tonumber(nearMisses) or 0) > 0 then value += 1 end
-        if (tonumber(momentumBest) or 0) >= 2 then value += 1 end
+    elseif definition.Metric == "parkour" then
+        value = parkourBest
+    elseif definition.Metric == "circuit" then
+        value = RoundCircuit.progress(shards, pads, parkourBest)
     end
 
     return math.clamp(math.floor(tonumber(value) or 0), 0, definition.Target)
 end
 
-function RoundChallenge.completed(definition, shards, pads, nearMisses, momentumBest, flowCoins, survived, highGround)
+function RoundChallenge.completed(definition, shards, pads, nearMisses, momentumBest, flowCoins, survived, highGround, parkourBest)
     return RoundChallenge.progress(
         definition,
         shards,
@@ -189,7 +202,8 @@ function RoundChallenge.completed(definition, shards, pads, nearMisses, momentum
         momentumBest,
         flowCoins,
         survived,
-        highGround
+        highGround,
+        parkourBest
     ) >= (definition and definition.Target or math.huge)
 end
 

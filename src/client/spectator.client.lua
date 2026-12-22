@@ -10,6 +10,7 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local HazardGlyphs = require(ReplicatedStorage.Shared.HazardGlyphs)
 local SpectatorTargetRules = require(ReplicatedStorage.Shared.SpectatorTargetRules)
 local ResultPresentation = require(ReplicatedStorage.Shared.ResultPresentation)
+local LobbyArrivalGuide = require(script.Parent.LobbyArrivalGuide)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -184,6 +185,9 @@ end
 local roundActive = false
 local lastRoundNumber = nil
 local practiceMode = false
+local practiceGuide = LobbyArrivalGuide.new(workspace)
+local refreshPracticeGuide
+local refreshPracticePresentation
 local selectedArrivalMode = false
 local practiceLayout = false
 -- Track exactly which native camera/subject we took over. Once another
@@ -208,6 +212,8 @@ local cardEntranceTween = nil
 local spectateIndex
 local viewportConnection = nil
 local cameraModeConnection = nil
+local cameraSubjectConnection = nil
+local scheduledCamera = nil
 local applyResponsive
 
 local function renderSpectatorGlyph(container, hazardId, color, transparency)
@@ -367,6 +373,25 @@ applyResponsive = function()
     end
 end
 
+-- React to native camera handoffs, including a Custom director replacing
+-- its subject without changing CameraType. Deferral coalesces our own
+-- CameraSubject write and reads the actual state after both properties settle.
+local function reconcileCamera(camera)
+    if not camera or scheduledCamera == camera then return end
+    scheduledCamera = camera
+    task.defer(function()
+        if scheduledCamera ~= camera then return end
+        scheduledCamera = nil
+        if workspace.CurrentCamera ~= camera then return end
+        if roundActive and card.Visible and not practiceMode and spectateIndex then
+            spectateIndex(false)
+        elseif restoreCamera then
+            restoreCamera()
+        end
+        if refreshPracticePresentation then refreshPracticePresentation(camera) end
+    end)
+end
+
 local function bindCamera()
     if viewportConnection then
         viewportConnection:Disconnect()
@@ -377,33 +402,27 @@ local function bindCamera()
         cameraModeConnection:Disconnect()
         cameraModeConnection = nil
     end
+    if cameraSubjectConnection then
+        cameraSubjectConnection:Disconnect()
+        cameraSubjectConnection = nil
+    end
     local camera = workspace.CurrentCamera
     if camera then
         viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
         cameraModeConnection = camera:GetPropertyChangedSignal("CameraType"):Connect(function()
-            -- A temporary cutscene can release the same CurrentCamera
-            -- without replacing it. Resume only once it becomes native.
-            if workspace.CurrentCamera == camera and roundActive and card.Visible
-                and not practiceMode and spectateIndex then
-                spectateIndex(false)
-            end
+            reconcileCamera(camera)
         end)
+        cameraSubjectConnection = camera:GetPropertyChangedSignal("CameraSubject"):Connect(function()
+            reconcileCamera(camera)
+        end)
+    elseif roundActive and card.Visible and not practiceMode and spectateIndex then
+        spectateIndex(false)
     end
     applyResponsive()
-    -- Roblox may replace CurrentCamera during streaming or a respawn.
-    -- Restore the selected spectator target immediately instead of waiting
-    -- for the next one-second RoundState update.
-    if roundActive and card.Visible then
-        task.defer(function()
-            if workspace.CurrentCamera == camera
-                and roundActive and card.Visible then
-                if practiceMode then
-                    if restoreCamera then restoreCamera() end
-                elseif spectateIndex then
-                    spectateIndex(false)
-                end
-            end
-        end)
+    if camera then
+        reconcileCamera(camera)
+    elseif refreshPracticePresentation then
+        refreshPracticePresentation(nil)
     end
 end
 
@@ -551,17 +570,79 @@ end
 
 restoreCamera = function()
     local camera = workspace.CurrentCamera
-    local controlled = camera ~= nil and camera == ownedCamera
-        and camera.CameraType == Enum.CameraType.Custom
-        and camera.CameraSubject == ownedSubject
-    ownedCamera, ownedSubject = nil, nil
-    if not controlled then return end
-    local hum = localHumanoid()
-    if hum and hum.Parent == player.Character then
-        -- Release ONLY our own spectator camera assignment. Native
-        -- Roblox controls the transition to the player's new character.
-        camera.CameraSubject = hum
+    if not camera or camera ~= ownedCamera or camera.CameraSubject ~= ownedSubject then
+        ownedCamera, ownedSubject = nil, nil
+        return
     end
+    -- A cinematic may temporarily own CameraType while keeping the same
+    -- subject. Wait for native mode instead of overriding its transition.
+    if camera.CameraType ~= Enum.CameraType.Custom then return end
+    local hum = localHumanoid()
+    if hum and hum.Health > 0 and hum.Parent == player.Character then
+        -- Release only our assignment. If the rig has not respawned yet,
+        -- retain ownership until CharacterAdded supplies a live subject.
+        camera.CameraSubject = hum
+        ownedCamera, ownedSubject = nil, nil
+    end
+end
+
+local function confirmedLobbyAvatar()
+    local character = player.Character
+    local hum = loadedHumanoid(character)
+    if not hum then return false end
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not root or root.Anchored or hum.PlatformStand then return false end
+    local map = workspace:FindFirstChild("GeneratedMap")
+    local lobby = map and map:FindFirstChild("Lobby")
+    local floor = lobby and lobby:FindFirstChild("Floor")
+    if not floor or not floor:IsA("BasePart") or not floor.CanCollide then return false end
+    local point = floor.CFrame:PointToObjectSpace(root.Position)
+    local inside = SpectatorTargetRules.inLobbyFootprint(point.X, point.Y, point.Z,
+        floor.Size.X, floor.Size.Y, floor.Size.Z)
+    return inside, lobby, floor, root
+end
+
+local function practiceSeconds()
+    local state = latestState
+    return state and (state.botShowdown == true and tonumber(state.botShowdownSeconds)
+        or tonumber(state.seconds))
+end
+
+refreshPracticeGuide = function(camera)
+    local hum = localHumanoid()
+    local seconds = practiceSeconds()
+    if not practiceMode or not roundActive or not seconds or seconds <= 5
+        or player:GetAttribute("RoundParticipant") ~= false
+        or player:GetAttribute("RoundEliminated") ~= false
+        or (tonumber(player:GetAttribute("LobbyPracticeUses")) or 0) > 0
+        or not camera or camera.CameraType ~= Enum.CameraType.Custom
+        or not hum then
+        practiceGuide:clear()
+        return false
+    end
+
+    local inside, lobby, floor, root = confirmedLobbyAvatar()
+    if not inside or hum.FloorMaterial == Enum.Material.Air
+        or (camera.CameraSubject ~= hum and camera.CameraSubject ~= root) then
+        practiceGuide:clear()
+        return false
+    end
+    return practiceGuide:show(lobby, floor, root)
+end
+
+local function allowedLobbyMode(hum)
+    local participant = player:GetAttribute("RoundParticipant")
+    local eliminated = player:GetAttribute("RoundEliminated")
+    if not hum or hum.Health <= 0 then return false, false end
+    if SpectatorTargetRules.canPractice(roundActive, participant, eliminated) then
+        return true, false
+    end
+    if not roundActive or participant ~= true or eliminated ~= true then return false, false end
+    local cause = ResultPresentation.eliminationStamp(
+        player:GetAttribute("RoundEliminationHint"), lastRoundNumber)
+    local canUseLobby = SpectatorTargetRules.canWatchFromLobby(
+        roundActive, participant, eliminated, cause ~= nil, confirmedLobbyAvatar())
+    return canUseLobby, canUseLobby
 end
 
 -- Keep the first late-join explanation inside the existing spectator card.
@@ -590,7 +671,8 @@ local function roundSummary()
         local tip = ResultPresentation.spectatorReplayTip(
             player:GetAttribute("RoundEliminationHint"),
             tonumber(state.roundNumber),
-            localeId
+            localeId,
+            state.arenaId
         )
         if tip then
             -- The top HUD retains the survivor count. Use this scarce
@@ -634,6 +716,22 @@ local function showLines(title, summary)
     details.Text = summary
 end
 
+-- Keep the instruction and its world marker in sync even when a landing
+-- or the native camera handoff occurs between server countdown packets.
+refreshPracticePresentation = function(camera)
+    if not practiceMode or not roundActive or not card.Visible then
+        practiceGuide:clear()
+        return
+    end
+    local marked = refreshPracticeGuide(camera)
+    local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
+    local seconds = practiceSeconds()
+    local key = player:GetAttribute("RoundEliminated") == true and "SPECTATOR_LOBBY_STATUS"
+        or ((uses > 0 or (seconds and seconds <= 5)) and "SPECTATOR_PRACTICED")
+        or (marked and "SPECTATOR_TRAINING_MARKED" or "SPECTATOR_TRAINING")
+    showLines(CoreLocalization.text(localeId, key), roundSummary())
+end
+
 local function updateNextControl(visible)
     if visible then
         nextButton.Text = CoreLocalization.text(localeId, "SPECTATOR_NEXT_INDEX", targetIndex, #targets)
@@ -650,9 +748,10 @@ spectateIndex = function(advance)
     if #targets == 0 then
         targetIndex = 0
         -- Keep the previous seat in memory if a rig is briefly unloaded.
-        showLines(CoreLocalization.text(localeId,
-            player:GetAttribute("RoundParticipant") == true and "ELIMINATED_WAITING" or "JOINING_WAITING"),
-            roundSummary())
+        local alive = latestState and latestState.survivorsAlive
+        local waitingKey = type(alive) == "number" and alive > 0 and "SPECTATOR_LOADING_ARENA"
+            or (player:GetAttribute("RoundParticipant") == true and "ELIMINATED_WAITING" or "JOINING_WAITING")
+        showLines(CoreLocalization.text(localeId, waitingKey), roundSummary())
         updateNextControl(false)
         clearTargetHealth()
         restoreCamera()
@@ -677,6 +776,16 @@ spectateIndex = function(advance)
         end
     end
 
+    -- A selected seat is not necessarily the actual camera feed. Don't
+    -- label a cutscene, local spawn or another director's view as this
+    -- survivor, and don't expose their health until the subject is live.
+    if not camera or camera.CameraType ~= Enum.CameraType.Custom or camera.CameraSubject ~= hum then
+        showLines(CoreLocalization.text(localeId, "SPECTATOR_CAMERA_PAUSED"), roundSummary())
+        updateNextControl(false)
+        clearTargetHealth()
+        return
+    end
+
     local displayName = tostring(target.DisplayName or CoreLocalization.text(localeId, "SURVIVOR_LABEL"))
     showLines(displayName, roundSummary())
     updateNextControl(#targets > 1)
@@ -690,15 +799,12 @@ local function refresh()
         roundActive, participant, eliminated
     )
     local hum = localHumanoid()
-    local canPractice = SpectatorTargetRules.canPractice(
-        roundActive,
-        player:GetAttribute("RoundParticipant"),
-        player:GetAttribute("RoundEliminated")
-    ) and hum ~= nil and hum.Health > 0
+    local canPractice, eliminatedInLobby = allowedLobbyMode(hum)
 
     if not canPractice then
         practiceMode = false
-    elseif not selectedArrivalMode and SpectatorTargetRules.preferArrivalPractice(
+    elseif not eliminatedInLobby and not selectedArrivalMode
+        and SpectatorTargetRules.preferArrivalPractice(
         UserInputService.TouchEnabled, UserInputService.KeyboardEnabled,
         player:GetAttribute("DataLoaded"), player:GetAttribute("DataLoadFailed"),
         player:GetAttribute("Games"), player:GetAttribute("SessionRoundsPlayed")
@@ -711,7 +817,8 @@ local function refresh()
     local changedPracticeVisibility = practiceButton.Visible ~= canPractice
     practiceButton.Visible = canPractice
     practiceButton.Text = CoreLocalization.text(localeId,
-        practiceMode and "SPECTATOR_WATCH" or "SPECTATOR_PRACTICE")
+        practiceMode and "SPECTATOR_WATCH"
+            or (eliminatedInLobby and "SPECTATOR_LOBBY_ACTION" or "SPECTATOR_PRACTICE"))
 
     if shouldSpectate then
         if not card.Visible then
@@ -735,13 +842,13 @@ local function refresh()
             updateNextControl(false)
             clearTargetHealth()
             restoreCamera()
-            local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
-            showLines(CoreLocalization.text(localeId,
-                uses > 0 and "SPECTATOR_PRACTICED" or "SPECTATOR_TRAINING"), roundSummary())
+            refreshPracticePresentation(workspace.CurrentCamera)
         else
+            practiceGuide:clear()
             spectateIndex(false)
         end
     else
+        practiceGuide:clear()
         practiceMode = false
         practiceButton.Visible = false
         card.Visible = false
@@ -760,13 +867,7 @@ local function refresh()
 end
 
 practiceButton.Activated:Connect(function()
-    if not SpectatorTargetRules.canPractice(
-        roundActive,
-        player:GetAttribute("RoundParticipant"),
-        player:GetAttribute("RoundEliminated")
-    ) then return end
-    local hum = localHumanoid()
-    if not hum or hum.Health <= 0 then return end
+    if not allowedLobbyMode(localHumanoid()) then return end
     selectedArrivalMode = true
     practiceMode = not practiceMode
     refresh()
@@ -802,7 +903,17 @@ end)
 -- Only observe the current rig and refresh as soon as its Humanoid arrives.
 local observedLocalCharacter = nil
 local localCharacterConnections = {}
+local practiceFloorConnection
+local practiceDeathConnection
+
+local function stopPracticeRigSignals()
+    if practiceFloorConnection then practiceFloorConnection:Disconnect() end
+    if practiceDeathConnection then practiceDeathConnection:Disconnect() end
+    practiceFloorConnection, practiceDeathConnection = nil, nil
+end
 local function releaseLocalCharacter()
+    stopPracticeRigSignals()
+    practiceGuide:clear()
     observedLocalCharacter = nil
     for _, connection in ipairs(localCharacterConnections) do
         connection:Disconnect()
@@ -815,15 +926,41 @@ local function watchLocalCharacter(character)
     releaseLocalCharacter()
     if not character then return end
     observedLocalCharacter = character
+    local function bindPracticeHumanoid()
+        stopPracticeRigSignals()
+        local hum = localHumanoid()
+        if not hum then return end
+        local grounded = hum.FloorMaterial ~= Enum.Material.Air
+        local function updatePractice()
+            if practiceMode and observedLocalCharacter == character
+                and player.Character == character and localHumanoid() == hum then
+                refreshPracticePresentation(workspace.CurrentCamera)
+            end
+        end
+        practiceFloorConnection = hum:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+            local nextGrounded = hum.FloorMaterial ~= Enum.Material.Air
+            if grounded ~= nextGrounded then
+                grounded = nextGrounded
+                updatePractice()
+            end
+        end)
+        practiceDeathConnection = hum.Died:Connect(function()
+            if practiceMode and observedLocalCharacter == character and player.Character == character then
+                refreshPracticePresentation(workspace.CurrentCamera)
+            end
+        end)
+    end
     local function onHumanoidChanged(child)
         if observedLocalCharacter == character and player.Character == character
-            and child:IsA("Humanoid") then
+            and (child:IsA("Humanoid") or child.Name == "HumanoidRootPart") then
+            if child:IsA("Humanoid") then bindPracticeHumanoid() end
             refresh()
         end
     end
     -- Reconcile both arrival and removal; old rigs own neither listener.
     table.insert(localCharacterConnections, character.ChildAdded:Connect(onHumanoidChanged))
     table.insert(localCharacterConnections, character.ChildRemoved:Connect(onHumanoidChanged))
+    bindPracticeHumanoid()
     if localHumanoid() then refresh() end
 end
 
@@ -835,7 +972,7 @@ player.CharacterRemoving:Connect(function(character)
 end)
 watchLocalCharacter(player.Character)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
     -- Invalid or older numbered packets must not restore a past camera
     -- target after the player already entered the next round.
     local nextActive = SpectatorTargetRules.roundActive(state)
@@ -853,4 +990,4 @@ stateEvent.OnClientEvent:Connect(function(state)
     roundActive = nextActive
     refreshHazardIdentity(state)
     refresh()
-end)
+end))

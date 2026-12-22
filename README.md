@@ -1,3 +1,361 @@
+## Première partie : essayer un geste utile sans attendre
+
+En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. La consigne suit le repère dès que le joueur atterrit ou reprend sa caméra. Dans les cinq dernières secondes, elle annonce la prochaine manche plutôt que d’envoyer le joueur chercher une dalle. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).
+
+## Rendu : éclairage natif Realistic et effets adaptés au jeu
+
+Le niveau de rendu Realistic et le tone mapping natif sont intégrés au fichier de place. Les cinq arènes conservent leurs matériaux PBR approuvés et leurs profils de ciel, de brume et de lumière. L’image reste nette pendant la manche ; le bloom se concentre sur les hautes lumières et tombe sous charge mobile. Les transitions du hall ne réécrivent plus l’exposition ou la brume d’un danger actif. [Périmètre et validation](docs/NATIVE_RENDER_PIPELINE.md).
+
+## Arènes : cinq signatures d’entrée
+
+Le lancement suit les lignes du décor : grille Classic, balises montantes Tower Run, axes sortants Crossroads, couronne Orbital, lignes de quai Storm Harbor. L’animation se coupe au changement de manche ou de carte. Sur mobile sous charge et en Mouvement réduit, elle se simplifie sans masquer les consignes ni ajouter d’obstacle.
+
+## Collectes : le retour reste lisible pendant le chaos
+
+Une alerte urgente passe devant le message de collecte et coupe son effet lumineux. Si deux récompenses arrivent rapidement, la plus récente garde la priorité. Mouvement réduit garde un reflet fixe sans zoom. Sur mobile sous charge, l’effet se simplifie ou disparaît, sans modifier la récompense ni son affichage quand la place revient.
+
+## Audio : appuis et atterrissages plus distincts
+
+Les pas et les réceptions n’ont plus le même traitement sonore, et le métal corrodé de Storm Harbor se distingue du bois des quais. Une alerte immédiate baisse brièvement les appuis, sans couvrir les autres sons d’action. Le volume et le mode muet restent appliqués après un chargement tardif ou un remplacement d’avatar. Aucun nouveau son à télécharger.
+
+## Saut : la marge de rattrapage démarre au bord
+
+La marge de 100 ms pour sauter après avoir quitté un rebord démarre réellement en quittant le sol, même après une longue course sur le même matériau. La fenêtre ne repart pas si les signaux du sol et de chute arrivent à des moments différents. Aucun double saut et aucun rattrapage pendant le gel. La hauteur du saut et la durée de l’aide ne changent pas.
+
+## Boucliers : savoir quand on est vraiment à couvert
+
+Le délai de protection contre les explosions s’affiche dans la barre du bas seulement si ton avatar est dans un bouclier ou une liaison actifs de la manche en cours. L’indication s’efface en sortant du volume, à expiration ou à l’élimination. Les alertes urgentes restent prioritaires. Aucun changement de dégâts, de collision ou de durée de protection.
+
+## Vibrations : le retour suit la commande active
+
+Avec une manette connectée à un téléphone, seul l’appareil utilisé vibre. Une vibration en cours se coupe si le joueur change de commande ou quitte la fenêtre, sans rejouer la fin du motif sur le nouvel appareil. Le sprint final passe avant le retour discret d’une collecte ou d’un dash ; un impact proche ou un résultat garde la priorité. Mouvement réduit et Vibrations désactivées restent respectés.
+
+## Interface mobile : la survie passe devant les bonus
+
+Quand une alerte locale, une surcharge ou le sprint final prend la priorité, la barre du bas affiche un seul état lisible sur toute sa largeur. Les défis et les éclats reprennent leur place après l’urgence, sans perdre leur progression. La barre garde sa disposition lors d’un redimensionnement et ne se met pas à rebondir pour un bonus masqué.
+
+## Éclairage : les projecteurs laissent les dangers lisibles
+
+En panne de courant, seul le projecteur principal garde une lumière faible et neutre. Pendant la lave, les éclairages du décor refroidissent pour mieux séparer les passages de la zone orange. Sur mobile sous charge, les faisceaux secondaires se coupent sans faire disparaître les luminaires. Les ombres des spots se limitent au projecteur principal sur ordinateur en qualité haute.
+
+## Bots : sortir du vent au lieu de poursuivre un ancien trajet
+
+Un bot au sol réagit au vent réel de la tornade. Il peut s’en éloigner sur un trajet dégagé, même s’il venait de choisir un autre objectif. Il ne traverse ni mur, ni bord de l’arène pour fuir ; les dangers immédiats gardent la priorité. Sa vitesse, ses sauts et la force du vent ne changent pas.
+
+## Bots : ne pas alterner entre deux chemins bloqués
+
+Un bot garde en mémoire jusqu’à trois destinations récemment bloquées. En rencontrer une deuxième ne lui fait plus oublier la première. Un palier au-dessus de l’obstacle reste un choix possible, et une urgence passe toujours avant cette mémoire. Aucun changement de vitesse, de saut ni de téléportation.
+
+## Maîtrise : un repère de montée discret sur mobile
+
+Pendant un défi de hauteur, un joueur expérimenté peut suivre un seul petit repère posé sur le prochain palier ou à l’entrée d’une rampe d’Orbital. Il s’efface dès un saut ou une alerte urgente, laisse passer le guide prioritaire et ne pointe pas vers une plateforme condamnée. Les rampes mobiles gardent leur repère à leur véritable entrée. Le défi et ses récompenses restent inchangés.
+
+## Premiers pas : les commandes suivent l’appareil utilisé
+
+L’aide et le rappel du hall suivent la saisie active : écran tactile, clavier ou manette. L’aide explique le dash avec la touche correspondante et place le focus sur « J’ai compris » à la manette. Un nouveau vote, une manche ou l’ouverture du menu Roblox rend la main au joueur sans refermer l’aide à chaque seconde du compte à rebours.
+
+## Relais de dash : confirmation distincte d’une propulsion
+
+Une recharge d’équipe reçoit un son court et une vibration légère, sans secousse de caméra ni jaillissement de propulsion. Les confirmations périmées ne se rejouent plus dans le hall ni dans une autre manche. Sur mobile, une alerte urgente garde la priorité et les particules décoratives s’effacent sous charge. Les charges, leurs conditions et les impulsions réelles ne changent pas.
+
+## Arène rétrécissante : distinguer le bord d’un palier qui cède
+
+Un palier haut et stable continue de masquer l’alerte du sol. S’il commence à céder, le bandeau l’indique à la place du conseil « Rejoins le centre », sans suggérer de courir dans le vide. En saut, il indique de viser l’intérieur. Après une élimination, le suivi du bord s’arrête en mode spectateur. Les collisions et le rythme du rétrécissement ne changent pas.
+
+## Partage : capturer le bon résultat
+
+Le bouton de partage attend le résultat personnel de la manche affichée. Une capture inachevée est abandonnée en quittant les résultats ; elle ne peut pas ouvrir par surprise un menu de partage au milieu de la partie suivante. Si une capture échoue ou arrive hors délai, le bouton redevient utilisable.
+
+## Réactions : réservées au résultat de la bonne manche
+
+Les joueurs d’une manche multijoueur peuvent se dire « GG », « Encore ! » ou « Incroyable ! » une fois, pendant leurs résultats. Une réaction reçue en retard ne déborde plus sur la manche suivante. Les bulles disparaissent en quittant les résultats, ne traversent pas les murs et restent statiques en Mouvement réduit.
+
+## Survivants : le dernier trio sans encombrer le mode spectateur
+
+Le bandeau des survivants annonce le dernier trio aux joueurs encore en lice, puis laisse la place aux signaux de fin de manche. Il disparaît dès l’élimination locale et ne s’affiche pas pour les spectateurs. Sur mobile, une alerte urgente garde la priorité et une ancienne notification ne peut plus effacer un bandeau qui vient d’obtenir sa place.
+
+## Impacts : les explosions proches gardent la priorité
+
+Sur mobile, une frappe lointaine conserve son onde au sol mais ne prend plus la place des fragments d’une frappe proche. Les explosions lointaines hors champ n’ajoutent plus de volume lumineux ; sous forte charge, il ne reste que le contour. Les avertissements, les rayons et les dégâts ne changent pas.
+
+## Caméra mobile : une passerelle en danger reste bien visible
+
+Un obstacle peut s’estomper devant la caméra pour dégager la vue. Une passerelle cesse immédiatement de s’estomper si elle va céder ou si son portillon s’active. L’aide reprend uniquement quand le passage est rouvert et bloque encore la caméra. Aucun changement de collision ni de zoom.
+
+## Lave : braises proches et plateformes mieux dégagées
+
+Les braises apparaissent sur la lave près de la caméra, au lieu de sortir toujours du centre. Elles s’effacent quand on prend de la hauteur ou qu’on s’éloigne. L’éclairage d’ambiance se coupe en qualité basse ou sous charge ; la surface reste visible et distingue toujours la montée rapide. La hauteur et les dégâts de la lave ne changent pas.
+
+## Tornade : contour conservé, débris réservés à la vue proche
+
+Les débris 3D suivent la caméra et se retirent quand la tornade est loin ou derrière la caméra. Sur mobile, ils se réduisent sous charge et disparaissent sous forte charge, sans retirer le contour ambré ni la silhouette de la tornade. Même si la tornade est déjà chargée à l’arrivée, le contour suit son déplacement réel. Le vent et son rayon ne changent pas.
+
+## Gel : le givre reste visible sans voiler la partie
+
+Le cristal principal est placé dans le dos, face à la caméra de suivi, même en qualité basse. Le filtre bleu s’efface dès que la caméra quitte ton avatar ou que tu es éliminé. En qualité basse, en Mouvement réduit ou sous forte charge, l’avatar garde un repère de gel mais l’écran reste net. Le gel et sa durée ne changent pas.
+
+## Tower Run : la bande des portillons reste visible sur le revêtement
+
+La bande ambrée passe au-dessus du revêtement de la passerelle au lieu de rester dessous. Le compte à rebours suit l’état réel du portillon ; si la collision et l’état ne concordent pas encore, il conseille d’attendre. Le panneau se retire quand le joueur s’éloigne. Aucun changement de collision ni de durée.
+
+## Tower Run : pas de propulsion vers une passerelle condamnée
+
+Une passerelle qui va céder ou dont le portillon est actif ne déclenche plus de propulsion, même tant que le sol est encore solide. Elle ne dépense pas le bonus de réserve ni ne fait avancer le combo. Les lumières de propulsion et les traînées déjà lancées s’effacent pour laisser place au danger. Les impulsions des passerelles ouvertes ne changent pas.
+
+## Tower Run : les passerelles avertissent avant de céder
+
+Les passerelles qui vont disparaître utilisent désormais le même avertissement synchronisé que les plateformes, avec des bandes au sol à leurs deux entrées. Quand deux plateformes sont menacées, le signal sonore donne la priorité à celle qui est la plus proche du joueur, sans répéter la même vague. La collision, le délai de fermeture et la durée de la coupure ne changent pas.
+
+## Dangers : détail aux impacts proches, terrain lisible
+
+Les colonnes de météore et les croix de bombe détaillées sont réservées aux avertissements réellement proches. Sur mobile, une frappe qui menace le joueur passe devant un effet éloigné. Les plateformes qui vont céder ne brillent plus à travers les murs. Les anneaux d’alerte, leurs délais et les dégâts restent inchangés.
+
+## Sauts : un repère d’atterrissage qui reste sur le vrai palier
+
+Le repère vérifie les obstacles pendant une descente latérale. Il se réduit et passe à l’ambre près du bord, puis disparaît si la trajectoire sort du palier ou si celui-ci bouge. Le X rouge conserve la priorité sur un danger annoncé. L’aide reste indicative : elle ne modifie ni les sauts ni les collisions.
+
+## Sensation de vitesse : des traits stables qui suivent le déplacement
+
+Les filets de vitesse réagissent au déplacement horizontal réel et s’estompent au freinage, sans trembler. Sur mobile, ils se limitent à deux traits discrets et s’effacent devant les alertes urgentes. Ils sont désactivés pendant le Blackout, en qualité basse ou en Mouvement réduit. Aucun calcul de vitesse ne tourne dans le hall.
+
+## Fin de manche : couleurs d’arène, sans flou ni filtre dans le hall
+
+La caméra garde brièvement une teinte inspirée du danger et de la palette de l’arène. Elle reste nette. Le filtre disparaît dès que la caméra quitte l’arène ou change de vue. En qualité basse, en Mouvement réduit ou sous forte charge graphique, il ne s’affiche pas.
+
+## Traces de dangers : pas de marques suspendues dans le vide
+
+Les cratères, brûlures et traces de gel ne sont dessinés que sur une surface de l’arène réellement présente et praticable. Près d’un bord, la marque est réduite ou retirée. Si un support bouge, se ferme ou disparaît, ses traces se retirent. Le rendu des avertissements et les zones de dégâts ne changent pas.
+
+## Dash : prise en charge de la manette
+
+La touche RB/R1 déclenche le dash sur manette, avec l’icône du bouton quand Roblox en fournit une. Le clavier conserve son raccourci et l’écran tactile son bouton. Le nom du dash, sa recharge et sa réserve restent visibles ensemble. Le menu Roblox et la saisie de texte bloquent les déclenchements involontaires. Les règles de déplacement ne changent pas.
+
+## Vibrations : le dash se confirme au bon moment
+
+Un dash réellement exécuté donne un bref retour sur les appareils compatibles. Le dash de réserve a une vibration distincte. Un impact proche prend le dessus sur une collecte, et les retours périmés ne se rejouent pas après un changement de manche. Désactiver les vibrations coupe immédiatement le moteur. La poussée, les délais et les gains ne changent pas.
+
+## Hall : la prochaine manche se lit sur le panneau
+
+Le panneau sépare le résultat précédent de la prochaine arène. Il indique si le vote est ouvert, s’il a été enregistré ou quel danger a été retenu. Dès la première visite, il rappelle que l’entrée dans la manche est automatique. Plus compact sur mobile, il reste lié au vrai sol du hall et ne reprend jamais le vote d’une autre manche.
+
+## Noms en jeu : mêmes repères pour tous les avatars
+
+Les humains et les bots utilisent la même portée de noms et de barres de vie. Sur mobile et pendant la panne, les noms lointains se font moins envahissants ; le retour de la lumière restaure leur portée. Les réactions des bots restent masquées derrière les murs, et les noms s’adaptent dès le chargement de l’avatar sans attendre son panneau de réaction.
+
+## Alertes de manche : le bon conseil au bon moment
+
+Les bandeaux de lave, de gravité, de panne et de sprint final s’affichent uniquement pour les joueurs encore en course, après un changement confirmé. Sur mobile, une alerte urgente peut les supprimer ; un bandeau retardé ne revient que si son conseil est toujours valable. Le mouvement réduit garde du texte fixe, sans flash. Les dangers et leurs délais ne changent pas.
+
+## Arrivée : le vote et la manche passent avant le logo
+
+L’ouverture attend le décor et l’avatar, pas les données de progression. Si le vote, le départ, une manche ou les résultats sont déjà prêts, le logo disparaît aussitôt. Pas de barre de progression fictive, pas d’animation avec Mouvement réduit, et un plafond de 1,65 s d’affichage même si le décor tarde. Les règles d’accès à la manche et les sauvegardes ne changent pas.
+
+## Arène rétrécissante : voir quel bord se rapproche
+
+L’alerte colore le côté de l’écran correspondant au vrai bord du plateau, et les deux côtés concernés dans un angle. Elle ne s’affiche pas sur un palier collidable au-dessus du bord. Si une consigne urgente est déjà à l’écran, elle lui cède la place. La limite, le rythme et la géométrie de l’arène restent les mêmes.
+
+## Résultats : un seul décompte, même quand les avatars chargent
+
+La célébration utilise la liste des survivants confirmée par le serveur, bots compris. Le panneau affiche le total réel, pas le nombre d’avatars visibles : un seul avatar chargé ne suffit plus à afficher « Dernier survivant ». Les badges restent derrière les murs. Sur mobile, le cercle ne relie pas plus de trois avatars et ne rejoue pas son animation quand un avatar se charge.
+
+## Audio du personnage : appuis et réceptions plus lisibles
+
+Les pas et les réceptions du personnage local suivent désormais le volume des effets, sans écraser la variation de volume calculée par Roblox. Le bois et la céramique ont des traitements acoustiques distincts. En l’air, la résonance du dernier appui n’est plus réinitialisée ; elle change au contact suivant. La musique reste indépendante.
+
+## Collectes : éclats lisibles, sans faire briller toute l’arène
+
+Les éclats et les caches gardent leur silhouette de base et une étiquette traduite qui ne traverse plus les murs. Les facettes, lueurs et particules ne concernent que les objets proches : trois au plus sur mobile, aucun effet animé supplémentaire en qualité basse ou en mouvement réduit. Le contact, les gains et les emplacements ne changent pas.
+
+## Sauts : l’appui juste avant l’atterrissage n’est plus perdu
+
+Si Roblox détecte le sol une fraction de seconde avant de confirmer l’atterrissage, le jeu garde l’appui et ne l’exécute qu’au contact confirmé. Le gel efface les demandes en attente : pas de saut déclenché à la sortie du gel. Les fenêtres d’assistance, la hauteur du saut et la gravité restent inchangées.
+
+## Boucliers : savoir si l’on est vraiment dans l’abri
+
+Le panneau d’un bouclier ou d’une liaison passe au vert avec « Dans l’abri » uniquement si ton avatar est dans son volume actif. Le message disparaît au-delà du bord ou au-dessus du plafond. Les dernières secondes pour commencer une liaison s’affichent au dixième. Le bouclier atténue les explosions, sans protéger de la lave ; l’absorption et les durées n’ont pas changé.
+
+## Dalles de mobilité : bonus et transfert lisibles sur le terrain
+
+À Storm Harbor, les autres dalles indiquent le temps restant pour réussir le transfert. À Harbor et Classic, un bonus personnel est affiché « en réserve » pendant l’overdrive, quand il ne peut pas être dépensé. Les particules sont coupées en qualité basse ou en mouvement réduit. Aucun changement de poussée, de durée ni de récompense.
+
+## Storm Harbor : grues animées seulement quand elles peuvent être vues
+
+Le chariot, le câble et la charge attendent que tout leur assemblage soit chargé pour bouger ensemble. Sur mobile, deux grues au plus s’animent devant la caméra. Hors du port, la boucle d’animation s’arrête ; les versions 3D fixes restent disponibles selon la qualité graphique. Le décor ne modifie ni les collisions ni le parcours.
+
+## Classic Grid : le balisage du circuit s’efface si le trajet devient dangereux
+
+Seul le prochain segment est balisé. Les chevrons se retirent si un balayage, un impact annoncé, la lave, un obstacle ou le bord actuel du plateau coupe le passage. La borne suivante reste repérable et le circuit ne modifie ni son ordre ni son délai. Les directions ouest utilisent les abréviations françaises NO et SO.
+
+## Tower Run : propulsion et effet alignés sur la vraie passerelle
+
+Sur les passerelles orientées nord–sud, le boost utilise désormais la longueur restante dans le vrai sens de course. L’effet part du point d’activation confirmé et s’arrête avant le bord. Il ne se rejoue pas en retard et ne s’affiche pas sur un tablier condamné. Les plafonds de vitesse et les conditions du combo ne changent pas.
+
+## Crossroads : savoir quand une arche Flux est utilisable
+
+Les arches affichent le temps d’ouverture ou d’attente d’après l’horloge serveur. Elles tiennent compte de la recharge personnelle après un boost. L’indication « Suite » ne s’affiche que pour la bonne paire et si le temps de marche estimé laisse une marge. Les effets de réussite proches ne se rejouent pas après un retard de chargement. Les fenêtres, la poussée et le score n’ont pas changé.
+
+## Orbital : les rampes restent lisibles, sans animer toute l’arène
+
+Les traits lumineux se limitent aux rampes proches : deux ou trois rampes maximum sur mobile, aucune en qualité basse ou en mouvement réduit. Les panneaux fixes restent disponibles sur les rampes praticables. Les célébrations de combo sont traduites et ne rejouent pas d’ancien événement lors du chargement d’une rampe. Aucun changement de trajet, de collision ou de score.
+
+## Effondrement : repères détaillés seulement près de l’action
+
+Les plateformes qui vont céder restent orange à distance. Le contour et la croix ne se chargent que près du joueur ou de la caméra. Le son tient compte de la distance au bord du tablier, pas seulement à son centre : il peut avertir un joueur au bout d’une longue passerelle, sans sonner pour une passerelle éloignée. Les délais et les collisions ne changent pas.
+
+## Tornade : un chevron vers une sortie vérifiée
+
+Si le vent te prend près du bord, le chevron peut indiquer une direction vers une zone moins exposée. Il ne s’affiche que si le trajet reste praticable à pied, sans vide, mur ni autre danger annoncé. En l’air ou sans trajet vérifiable, l’alerte reste visible sans flèche. La force et le mouvement de la tornade ne changent pas.
+
+## Lobby : un boost se confirme sur la bonne dalle
+
+Le son et le retour visuel suivent la dalle qui a réellement propulsé le joueur. Une confirmation trop tardive ou reçue après un KO ne se rejoue pas. Les quatre dalles gardent leurs flèches mais n’émettent plus de particules en continu. La poussée et le compteur d’entraînement ne changent pas.
+
+## Lobby : un contre-la-montre jouable et plus clair
+
+Le départ est signalé au vrai premier checkpoint. Une seule balise indique la prochaine étape, le chrono est traduit et l’arrivée est enregistrée une seule fois, même si le joueur reste sur place. Le meilleur temps est local à la session. Le parcours s’interrompt si le vote s’ouvre, si le joueur quitte le hall ou si son avatar est remplacé.
+
+## Transitions : les effets au sol laissent la priorité aux dangers
+
+Les contours du départ et de la ruée finale restent à l’intérieur du plateau. Sur mobile et en mouvement réduit, ils deviennent un seul contour fixe qui s’estompe, sans halo sous les pieds. Ils s’effacent devant une alerte urgente sur mobile, sont absents sous Blackout et ne se rejouent pas pour une arrivée tardive en spectateur. Les vrais repères de danger restent intacts.
+
+## Spectateur : le nom et les PV suivent la caméra réelle
+
+La fiche n’affiche plus le nom ni les PV d’un survivant si la caméra montre une cinématique ou une autre vue. Quand la caméra rend la main, elle reprend le suivi sans attendre le prochain tick de manche. Si des survivants sont encore en jeu mais que leurs avatars ne sont pas chargés, le jeu le signale sans inventer une cible. Aucun changement de contrôle en partie.
+
+## Manche : le compteur réagit aux vraies sorties
+
+Le rappel indique le passage de l’ancien au nouveau nombre de concurrents, à partir de l’état du serveur. Deux sorties rapprochées peuvent apparaître dans un même rappel ; un départ n’est plus présenté comme une élimination. L’interface ne dépend plus des avatars chargés localement. Sur mobile, le rappel cède la place aux alertes et ne s’affiche pas sur un écran trop bas.
+
+## Dernier survivant : un repère de finale fiable et discret
+
+Le repère vise le dernier concurrent désigné par le serveur, y compris en finale solo, et disparaît si son avatar est éliminé ou si la manche se termine. Il ne traverse plus les murs. Sur mobile, une alerte urgente peut le masquer ; en mouvement réduit, il reste fixe. Il indique qui est encore debout, pas qui a gagné. Aucune lumière attachée ni animation permanente.
+
+## Esquives de justesse : un retour fiable qui ne flotte plus
+
+La série d’esquives suit le moment des réussites côté serveur, pas celui où les notifications arrivent. Une confirmation trop tardive ou répétée ne rejoue ni carte, ni son, ni vibration. L’anneau vert ne s’affiche que sur un vrai sol sous l’avatar ; près du bord, il rétrécit ou disparaît plutôt que de flotter dans le vide. Le score, l’élan et les dégâts ne changent pas.
+
+## Gel : voir quoi faire et combien de temps le saut reste bloqué
+
+Avant l’impulsion, le bandeau indique de rester au sol ou d’atterrir si le joueur est en l’air. Une fois gelé, il affiche le temps restant d’après l’horloge serveur. Si l’estimation expire avant la fin confirmée, « Saut bloqué » reste affiché sans chiffre. La teinte locale s’éteint hors gel et ne s’active pas en mouvement réduit. Le ralentissement, la durée et les règles de saut ne changent pas.
+
+## Impacts : contours plus légers à afficher
+
+Les contours creux des bombes et des météores se montent seulement à portée de caméra. À distance, le repère d’impact d’origine reste visible. Leur surface graphique est plafonnée par niveau de qualité, sans réduire la taille réelle d’un contour proche ni changer le périmètre des dégâts.
+
+## Bots : ne pas redescendre dans une zone inondée
+
+Pendant la montée de lave, les bots écartent les destinations déjà inondées lorsqu’une vraie alternative sèche existe. Parmi les trajets aussi peu exposés aux impacts, ils préfèrent un palier qui restera au-dessus de la lave. Un objectif inondé pendant l’approche peut être abandonné sans modifier la vitesse, les sauts ou la physique.
+
+## Lave : repères vers les refuges proches
+
+Les panneaux de hauteur suivent le joueur et choisissent des paliers proches au-dessus du niveau final de lave, plutôt que les premiers paliers chargés par la carte. Si un impact condamne un repère, un autre palier peut être indiqué. Deux panneaux maximum en qualité basse, sans modifier la montée de lave ni promettre un chemin sûr.
+
+## Arènes : leur ambiance reste distincte en pleine manche
+
+L’éclairage des lointains conserve une palette propre à chaque arène : bleu nuit à Classic, acier vert à Towers, violet minéral à Crossroads, turquoise à Orbital et brume saline à Harbor. Une tornade reste lisible dans le ciel en deuxième danger ; Blackout prend la priorité sur les nuages même en Fusion. Aucun éclairage, effet plein écran ou asset supplémentaire.
+
+## Confort caméra : mouvement réduit et mode spectateur
+
+Le mouvement réduit conserve un champ de vision fixe et retire le roulis, le rebond et les secousses ajoutés par le jeu, sans supprimer les repères de saut ni les traces au sol. Le mode spectateur et les caméras scriptées ne reçoivent plus le zoom de l’avatar. Les réglages de caméra et les effets normaux restent disponibles quand le mouvement réduit est désactivé.
+
+## Collectes : le gain affiché est celui réellement crédité
+
+Un éclat, un cache ou un signal compte toujours comme une collecte en entraînement, mais le jeu n’annonce pas de pièces non créditées. Les notifications brèves sont localisées et ne remontent plus dans la manche suivante après avoir attendu derrière une alerte.
+
+## Coopération : trois passerelles reliées d’un geste
+
+Le HUD confirme quand un joueur ou un bot a réellement raccordé les trois parcours aériens. Le guide indique de passer à pied seulement si le tablier correspondant est bien chargé et solide. Les quatre consoles sont localisées et ne proposent plus une activation refusée en ruée finale. [Règles et vérifications](docs/PASSERELLES_COOP_CHAOS_SURVIVAL_2026-12-22.md).
+
+## Tower Run : un compte à rebours au bon portillon
+
+Le panneau d’une passerelle annonce le temps avant la montée du portillon, puis le temps à attendre pendant qu’il bloque le passage. Il n’apparaît que près de la passerelle concernée, à la bonne hauteur. Les alertes de survie restent prioritaires. [Règles et vérifications](docs/PORTILLONS_TOWER_RUN_2026-12-22.md).
+
+## Parcours : repères du défi Sauts liés
+
+Sur les cinq arènes, un repère doré indique un départ proche, puis un saut que le serveur peut réellement compter pour le défi. Il favorise un itinéraire qui offre deux vrais sauts, pas une rampe qui se monte à pied. Le repère disparaît si le chemin est bloqué ou dangereux, ou dès que le défi est rempli. [Vérifications des parcours](docs/REPERES_SAUTS_LIES_CHAOS_SURVIVAL_2026-12-22.md).
+
+## Bilan fiable et nouveau rang
+
+Le score, l’issue de la manche et les exploits restent visibles en mode entraînement si le profil est en lecture seule, sans afficher de gains non confirmés. Un changement de rang réellement attribué peut apparaître dans le bilan et le rappel du lobby. [Règles et vérifications](docs/BILAN_PROFIL_CHAOS_SURVIVAL_2026-12-22.md).
+
+## Bots alliés : aider sans foncer dans un danger
+
+Les bots écartent un relais ou un générateur si leur trajet traverse un impact annoncé. Si l’alerte arrive pendant l’approche, ils libèrent la console. Pour une liaison, ils estiment leur temps de marche avant de partir et n’abandonnent pas leur route pour un bouclier qui expirera trop tôt ou protégera moins longtemps. Les charges, distances d’activation et règles de combat restent les mêmes.
+
+## Mix en manche : priorité au signal utile
+
+Un saut au signal, un impact vraiment proche ou un balayage peut déclencher une alerte courte et distincte. La musique et le fond continu baissent pendant cette alerte, pas le bruit de l’impact lui-même. Une même alerte n’est pas rejouée, même après un changement de priorité ou une sortie du mode muet. Aucun changement de danger ni nouveau fichier audio requis.
+
+## Dangers combinés : une seule consigne de saut
+
+En pleine Fusion, une explosion vraiment proche peut encore prendre la priorité, mais un impact dont on est déjà sorti ne masque plus inutilement le saut ou la montée face à la lave. L’onde reste visible avec son compte à rebours. Seul le bandeau personnel dit quand sauter ; si le personnage est déjà en l’air, il annonce simplement l’onde. Ni les impacts ni la fenêtre de saut serveur ne changent.
+
+## Commandes tactiles : le dash réagit dès le contact
+
+Le dash tactile traite l’appui sans attendre le relâchement. Le bouton conserve son nom et affiche séparément l’état de préparation, d’envoi ou de recharge. Un appui ne part pas deux fois ; l’exécution, la réception au sol et le délai restent validés par le serveur.
+
+## Reprise fiable : un écran en retard ne réouvre pas l’ancienne manche
+
+Le vote, les alertes, la caméra spectateur et les résultats utilisent l’ordre des états envoyés par le serveur. Une copie tardive ou dupliquée ne remplace plus un écran plus récent, même quand les deux états portent le même numéro de manche. Le bilan personnalisé n’apparaît que pour la manche affichée. Les règles, les récompenses et la durée des manches ne changent pas.
+
+## Après un KO : regarder ou reprendre la main dans le lobby
+
+Une fois réapparu dans le lobby après un KO confirmé, le joueur peut quitter la caméra spectateur, bouger et utiliser les pads existants, ou revenir regarder les survivants. L’action ne téléporte pas, ne rouvre pas la manche et n’accorde aucune récompense de survie. Si la manche se termine pendant la réapparition, la caméra revient au nouvel avatar dès qu’il est disponible.
+
+## Effondrements : moins de projections décoratives sur mobile
+
+Seules les six arches destructibles déclenchent un observateur de fracture. Sur mobile, une arche hors champ ou éloignée ne projette plus d’effets superflus ; à proximité, les éclats sont conservés avec un nombre réduit. L’arche se brise toujours, et ni les collisions ni les alertes ne changent.
+
+## Rejouer : cinq arènes par rotation et des votes moins répétitifs
+
+Une rotation complète fait jouer les cinq arènes avant de recommencer. Les deux dernières restent écartées au début de la rotation suivante. Le vote garde la priorité à trois styles de danger différents et renouvelle autant de cartes que possible par rapport au dernier vote suivi d’une vraie manche. Une manche annulée ne consomme ni arène ni renouvellement. Le choix final appartient toujours aux joueurs.
+
+## Boucliers : savoir quand relier et voir ce que la liaison a évité
+
+Quand un premier générateur est actif, le second affiche le temps restant pour commencer à relier les deux. Hors délai, il ne propose plus que sa zone de protection locale. Le bilan distingue les PV réellement préservés par une liaison quand elle est seule à avoir protégé le joueur. Pas de bonus, de fenêtre de dégâts ni de protection contre la lave ajoutés.
+
+## Storm Harbor : contourner un chemin bloqué
+
+Quand le bord le plus proche de la voie de fret est impraticable, le chevron cherche une autre sortie atteignable avant le balayage. Il ne valide ni un passage au-dessus du vide, ni un trajet traversant une autre alerte. Faute de sortie vérifiée, le HUD prévient toujours du danger sans afficher de flèche. Sur mobile, les chevrons de secours restent fixes et leur teinte crème les sépare des marqueurs de danger.
+
+## Impacts lisibles et confort visuel
+
+Sur mobile, en qualité basse, en mouvement réduit ou pendant Blackout, un dégât s’indique par deux repères fixes sur les bords, sans zoom ni voile rouge. Sur PC, le voile et le recul de caméra restent brefs et atténués, sans ajout de bloom. Les explosions trop proches de la caméra utilisent des contours au sol ; les lumières décoratives ne s’empilent plus. Les dégâts et la zone dangereuse restent inchangés.
+
+## Solo : une finale courte, sans faux suspense
+
+Après la chute du dernier humain en solo, les bots continuent au plus trois secondes avec les vrais dangers. S’il ne reste qu’un bot, la fenêtre se réduit à 1,25 seconde au maximum. Le compte à rebours spectateur n’imite plus une alerte de danger, et « Dernier bot debout » ne proclame pas un gagnant avant le résultat serveur. Le multijoueur garde sa durée et les récompenses ne changent pas.
+
+## Départ : lire le danger et repérer le premier geste
+
+Sur mobile, le haut de l’écran rappelle la tactique courte du vote. Les premières manches donnent ensuite un repère adapté à l’arène réellement chargée, par exemple une rampe extérieure sur Orbital. La flèche de parcours attend la validation du point d’arrivée. Sur PC, le compte à rebours et le signal de départ sont réservés aux joueurs admis ; une mise à jour en double ne coupe ni ne rejoue le départ. Aucun changement de difficulté ni de calendrier de manche.
+
+## Vote : choisir une manière de jouer
+
+Chaque carte annonce son type de défi et une tactique courte, y compris sur les petits écrans. Les premiers du vote à égalité ne sont pas présentés comme des vainqueurs. Le son de sélection confirme uniquement le dernier choix réellement accepté par le serveur. Le vote, les modes solo et le choix final du danger restent gérés par le serveur.
+
+## Résultats : comprendre la défaite et préparer le prochain essai
+
+Après une élimination, la carte compare le vrai temps de survie à la durée prévue de la manche avec une jauge statique, même si les récompenses ne sont pas encore confirmées. Le temps passé à regarder les bots ne compte pas. Une victoire anticipée conserve son affichage de victoire, sans fausse barre incomplète. Après une chute, le conseil propre à l’arène se retrouve en spectateur, dans les résultats et au lobby.
+
+## Alertes et transitions de manche
+
+Les bombes, météores, ondes de choc et gels portent le numéro de leur manche dès le premier envoi du serveur. Le bandeau, les contours et les effets locaux attendent la manche correspondante ; une alerte en retard ne réapparaît pas au résultat ou au replay. Une alerte reçue juste avant les données de manche reprend au temps serveur réel, sans redémarrer son compte à rebours.
+
+## Priorité des alertes en manche
+
+Sur PC comme sur mobile, le bandeau privilégie une action possible maintenant. Une onde de choc en préparation ne masque plus la sortie de la zone de vent ou la montée face à la lave. Le bandeau « Monte » laisse visible le repère du palier vérifié, mais un danger incompatible le masque toujours. La flèche de saut n’apparaît que dans la vraie fenêtre ; un joueur gelé ne reçoit pas l’ordre de sauter. Les dangers chronométrés affichent une jauge discrète calée sur l’horloge serveur, masquée en mouvement réduit. Aucun changement de dégâts, de délai ou de trajectoire.
+
+## Dash : réception et recharge
+
+Un appui pendant la descente peut être retenu pendant 150 ms. Le bouton affiche « Armé » ; le dash ne part qu’à la réception et uniquement si le serveur confirme l’action. Aucun dash aérien ni recharge contournée. La jauge se remplit sur la durée réelle, y compris les 0,85 s après une charge de relais. Le violet identifie cette réserve ; en mouvement réduit, les facettes restent fixes et s’effacent sans expansion.
+
+## Esquives : retour de réussite en manche
+
+Une bombe ou un météore évité de justesse indique la marge réelle au bord de l’impact. Le saut réussi sur une onde de choc affiche « Esquive parfaite » et joue une note plus claire, distincte du souffle d’une explosion évitée. La vibration reste brève et respecte les réglages. Sur mobile, une alerte urgente conserve la priorité ; en qualité basse ou en mouvement réduit, aucun anneau de réussite ne recouvre le terrain.
+
+Le numéro de manche accompagne la confirmation du serveur : une notification en retard n’apparaît pas au résultat ou à la manche suivante. Les dégâts, les fenêtres de saut et les récompenses ne changent pas.
+
 ## P4 — Relief antidérapant sur les paliers hors gabarit
 
 Les paliers compacts de Classic Grid, Tower Run, Crossroads et Orbital peuvent recevoir un relief antidérapant en 3D lorsque le modèle complet du palier couvre mal leur surface. La finition reprend une seule pièce du modèle approuvé du jeu, s’ajuste aux dimensions du panneau d’origine et reprend sa teinte et son matériau. Les grands paliers centraux et les réceptions rectangulaires de Crossroads sont concernés.
@@ -610,7 +968,7 @@ The new **source-only** polish cuts world 3D sign distance, renders Sky Spine si
 
 Every 320×320 arena now has a **third genuinely collidable 200+ stud sky bridge** crossing PERPENDICULAR to the previous twin sky promenades. Ten permanently safe 12-stud landing decks create an H-shaped elevated parkour network with two playable junctions. Each world has an **original monumental sky fortress** (radar, cargo hoist, routing fins, orbital core or storm crane), engineered trim and navigation.
 
-**Real environmental interaction:** from either of two elevated command machines, a human or physically present bot can hold a Roblox prompt for 0.7 s to **turn nine previously open 2.4-stud sky gaps into an ACTUAL solid continuous rescue crossing** for ALL eight participants, for the rest of that round. Before activation, the ten permanent decks remain jumpable. No temporary walkway can vanish under a running player; no extra pay-to-win or teleport. [Complete design, safety and release criteria](docs/SKY_SPINE_COOPERATIVE_INTERCHANGE_2026-11-02.md). **Code is not public until next exact-SHA Cloud/Android release certification and actual publish.**
+**Real environmental interaction:** from any of four elevated consoles, a human or physically present bot can hold a Roblox prompt for 0.7 s to **fill 23 true gaps across three connected walkways** for all eight participants, for the rest of the round. Before activation, the original permanent decks remain jumpable. No temporary walkway can vanish under a running player; no extra pay-to-win or teleport. [Complete design, safety and release criteria](docs/SKY_SPINE_COOPERATIVE_INTERCHANGE_2026-11-02.md). **Code is not public until next exact-SHA Cloud/Android release certification and actual publish.**
 
 ## Public experience status
 
@@ -629,6 +987,10 @@ The existing public place is running **v125**, published on 20 December 2026 at 
 **Lava readability:** [Local climb cues, final-height refuge markings and manual checks](docs/LISIBILITE_LAVE_CHAOS_SURVIVAL_2026-12-21.md).
 
 **Landing preview:** [Local gravity, transition uncertainty and Studio checks](docs/PREVISUALISATION_ATTERRISSAGE_CHAOS_SURVIVAL_2026-12-21.md).
+
+**Double Chaos readability (source candidate):** Bomb and Meteor world labels show their own server-timed countdown; the screen-space layout gives slots to visible, separated markers and favors overlapping impacts that actually threaten the player. Floor contours and personal instructions are unchanged. [Validation checklist](docs/LISIBILITE_IMPACTS_CHAOS_SURVIVAL_2026-12-22.md).
+
+**Landing feel (source candidate):** the local camera and material imprint now share one measured landing. A hard drop kicks up a few surface-specific chips; low-gravity hang time alone cannot make a landing look heavy. Generic body-following blue dust has been removed. Low keeps a single mark and reduced motion fades it in place. [Studio verification checklist](docs/RESSENTI_CONTACT_ARENE_2026-12-22.md).
 
 **Speed Surge:** [Real-velocity feedback, veteran tempo and grounded braking](docs/RESSENTI_ACCELERATION_CHAOS_SURVIVAL_2026-12-21.md).
 **Boucliers et bilan :** [Lisibilité de la coopération](docs/COOPERATION_BOUCLIERS_CHAOS_SURVIVAL_2026-12-21.md) · [Évaluation du jeu](docs/EVALUATION_JEU_CHAOS_SURVIVAL_2026-12-21.md).
@@ -706,6 +1068,7 @@ The original Reactor Spire, Service Crane and Perimeter Gate OBJ/MTL sources liv
 - 5 rotating arena layouts with no immediate repeat: Classic Grid, Tower Run, Crossroads, Orbital Ring and Storm Harbor
 - After the October 30 feedback pass (pending release): the parkour waypoint will guide players from Orbital's low central hub back toward a real outer access ramp, place signs at the physical takeoff of long ramps, and defer to the actually visible cargo hint rather than hiding merely because a cargo shard is nearby. A server-confirmed route-tier landing will have a quiet existing reward chime and a brief tint in the existing mobile challenge bar, without extra client loops, currency or network events.
 - Arena-specific high-ground mastery challenges on experienced rounds: Radar Ridge, Tower Summit, Crossroads Overpass, Reactor Lookout (tier 4) or Storm Gantry Lookout. The server verifies two consecutive stable landings on a real route platform; the existing round challenge awards capped Coins/XP without new client claims, loops or remote events.
+- [Arena Circuit and Jump Chain](docs/DEFIS_CIRCUIT_CHAOS_SURVIVAL_2026-12-22.md): pick two genuinely different actions or link two verified route jumps on a stable arena, once the onboarding rounds are over. The same progress rule drives the mobile HUD and actual reward settlement.
 - Mobile-first final result receipt shows the exact server-confirmed challenge bonus or the remaining arena mastery points toward the next rank. Pending receipts, spectators and unavailable rewards never display invented currency. The same result card remains available, preserving elimination tips and next-round countdown.
 - Pending October 30 mobile hazard readability: Storm Harbor Cargo Sweep joins the existing meteor/bomb/JumpShock ACTION cue (no second warning overlay or loop). The server replicates each wave's authentic warning/pulse timestamps and durations; the client checks only the genuine four crane lanes and its own low-floor position before displaying a short FR/EN jump-or-exit instruction plus two locally rendered, non-collidable escape chevrons. Lethal impacts/shock always keep the foreground priority, raised parkour routes are correctly exempt, ReduceMotion fixes the visual pulse and adaptive Android quality limits geometry. This source branch is not yet published.
 - Storm Harbor advanced cargo sweep: four alternating, server-owned crane-service lanes; 2.6-second orange warning, short red pulse and capped nonlethal push **toward the centre**, avoided by jumping or climbing above floor level. All rookie and incompatible-hazard rounds stay exempt. AI survivors now use the existing human-like delayed floor-sweep evasion behavior rather than ignoring the warning; nearby human runners receive one quiet local warning sound per real wave through the existing RoundState heartbeat. No extra client animation loop, network event or imported asset.
