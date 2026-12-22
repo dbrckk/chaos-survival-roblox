@@ -1,3 +1,7 @@
+## Tower Run : un compte à rebours au bon portillon
+
+Le panneau d’une passerelle annonce le temps avant la montée du portillon, puis le temps à attendre pendant qu’il bloque le passage. Il n’apparaît que près de la passerelle concernée, à la bonne hauteur. Les alertes de survie restent prioritaires. [Règles et vérifications](docs/PORTILLONS_TOWER_RUN_2026-12-22.md).
+
 ## Parcours : repères du défi Sauts liés
 
 Sur les cinq arènes, un repère doré indique un départ proche, puis un saut que le serveur peut réellement compter pour le défi. Il favorise un itinéraire qui offre deux vrais sauts, pas une rampe qui se monte à pied. Le repère disparaît si le chemin est bloqué ou dangereux, ou dès que le défi est rempli. [Vérifications des parcours](docs/REPERES_SAUTS_LIES_CHAOS_SURVIVAL_2026-12-22.md).

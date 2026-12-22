@@ -1,48 +1,109 @@
--- Event-driven, localized readability for the REAL timed Tower shutters.
--- No camera loop, billboard duplication, remote or extra gameplay authority.
+-- One bounded, local countdown owner for the real Tower Run shutters.
+-- No camera loop, new world parts, remote or gameplay authority.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
+local UserInputService = game:GetService("UserInputService")
 
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
+local Cue = require(ReplicatedStorage.Shared.TowerShutterCueRules)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
-local phase = "waiting"
+local phase, roundNumber = "waiting", nil
 local tracked = {}
+local scheduled = false
 
-local function participantCanSee()
-    return phase == "round"
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
+local PALETTE = {
+    warning = Color3.fromRGB(255, 222, 155),
+    raised = Color3.fromRGB(255, 181, 139),
+}
+
+local function actualBridge(gate)
+    local folder = gate.Parent
+    local mechanics = folder and folder.Parent
+    local arena = mechanics and mechanics.Parent
+    local map = workspace:FindFirstChild("GeneratedMap")
+    if not arena or not map or arena ~= map:FindFirstChild("Arena")
+        or arena:GetAttribute("VariantId") ~= "Towers" then return nil end
+    local bridgeName = gate:GetAttribute("BridgeName")
+    local platforms = arena:FindFirstChild("Platforms")
+    local bridge = platforms and type(bridgeName) == "string" and platforms:FindFirstChild(bridgeName)
+    if not bridge or not bridge:IsA("BasePart") or not bridge.CanCollide
+        or bridge:GetAttribute("ChaosSkybridge") ~= true then return nil end
+    return bridge
 end
 
-local function update(gate, bundle)
-    if not bundle or not bundle.sign.Parent then return end
-    if not gate.Parent or not participantCanSee() then
-        bundle.sign.Enabled = false
-        return
+local function rootInRound()
+    if phase ~= "round" or not roundNumber
+        or player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then return nil end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    return humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") and root or nil
+end
+
+local refresh
+refresh = function()
+    local root = rootInRound()
+    local reduce = player:GetAttribute("ReduceMotion") == true
+    local hideForNotice = UserInputService.TouchEnabled
+        and MobileHudNotices.current() == "imminent-hazard"
+    local tickNeeded = false
+    for gate, bundle in pairs(tracked) do
+        local status = gate:GetAttribute("ShutterPhase")
+        local active = root and gate.Parent and Cue.activePhase(status)
+            and gate:GetAttribute("ShutterRound") == roundNumber
+        tickNeeded = tickNeeded or active == true
+        local bridge = active and not hideForNotice and actualBridge(gate)
+        local visible = false
+        if bridge then
+            local rel = bridge.CFrame:PointToObjectSpace(root.Position)
+            local size = bridge.Size
+            local alongX = size.X > size.Z
+            visible = Cue.inApproach(alongX and rel.X or rel.Z, alongX and rel.Z or rel.X,
+                rel.Y - size.Y * 0.5, math.max(size.X, size.Z), math.min(size.X, size.Z))
+        end
+        local sign = bundle.sign
+        if sign.Enabled ~= visible then sign.Enabled = visible end
+        if visible then
+            local start, finish = Cue.readClock(gate:GetAttribute("ShutterClock"), status)
+            local key, seconds, rail = Cue.caption(
+                status, gate.CanCollide, start, finish, workspace:GetServerTimeNow())
+            local text = seconds and CoreLocalization.text(player.LocaleId, key, seconds)
+                or CoreLocalization.text(player.LocaleId, key)
+            if bundle.label.Text ~= text then bundle.label.Text = text end
+            local tint = status == "Raised" and PALETTE.raised or PALETTE.warning
+            if bundle.label.TextColor3 ~= tint then
+                bundle.label.TextColor3 = tint
+                bundle.rail.BackgroundColor3 = tint
+                bundle.outline.Color = tint
+            end
+            local railVisible = rail ~= nil and not reduce
+            if bundle.track.Visible ~= railVisible then bundle.track.Visible = railVisible end
+            if railVisible and bundle.railStep ~= rail then
+                bundle.railStep = rail
+                bundle.rail.Size = UDim2.fromScale(rail / 8, 1)
+            end
+            if sign.Adornee ~= bridge then
+                sign.Adornee = bridge
+                sign.StudsOffsetWorldSpace = Vector3.new(0, bridge.Size.Y * 0.5 + 3.6, 0)
+            end
+        end
     end
-    local status = gate:GetAttribute("ShutterPhase")
-    if status ~= "Warning" and status ~= "Raising"
-        and status ~= "Raised" then
-        bundle.sign.Enabled = false
-        return
+    -- Sample proximity only while a genuine gate is active. No frame
+    -- callbacks; one scheduled update at most, even at phase boundaries.
+    if tickNeeded and not scheduled then
+        scheduled = true
+        task.delay(0.20, function()
+            scheduled = false
+            refresh()
+        end)
     end
-    local locale = player.LocaleId
-    if status == "Raised" then
-        bundle.label.Text = CoreLocalization.text(
-            locale, "TOWER_SHUTTER_JUMP"
-        )
-        bundle.label.TextColor3 = Color3.fromRGB(255, 231, 184)
-    else
-        bundle.label.Text = CoreLocalization.text(
-            locale, "TOWER_SHUTTER_WARNING"
-        )
-        bundle.label.TextColor3 = Color3.fromRGB(255, 236, 188)
-    end
-    bundle.sign.Enabled = true
 end
 
 local function remove(gate)
@@ -58,10 +119,8 @@ local function attach(gate)
         or gate:GetAttribute("BridgeShutter") ~= true then return end
     local sign = Instance.new("BillboardGui")
     sign.Name = "TowerTimedGateGuide"
-    sign.Adornee = gate
-    sign.Size = UDim2.fromOffset(194, 46)
-    sign.StudsOffsetWorldSpace = Vector3.new(0, 3.3, 0)
-    sign.MaxDistance = 55
+    sign.Size = UDim2.fromOffset(164, 38)
+    sign.MaxDistance = 43
     sign.AlwaysOnTop = false
     sign.LightInfluence = 0.15
     sign.ResetOnSpawn = false
@@ -90,25 +149,40 @@ local function attach(gate)
     outline.Transparency = 0.2
     outline.Parent = label
 
-    local bundle = {sign = sign, label = label}
+    local track = Instance.new("Frame")
+    track.Name = "TimeUntilGateChanges"
+    track.Size = UDim2.new(0.82, 0, 0, 2)
+    track.Position = UDim2.new(0.09, 0, 1, -3)
+    track.BackgroundColor3 = Color3.fromRGB(72, 58, 46)
+    track.BorderSizePixel = 0
+    track.Visible = false
+    track.Parent = label
+
+    local rail = Instance.new("Frame")
+    rail.Name = "Remaining"
+    rail.Size = UDim2.fromScale(1, 1)
+    rail.BackgroundColor3 = PALETTE.warning
+    rail.BorderSizePixel = 0
+    rail.Parent = track
+
+    local bundle = {sign = sign, label = label, outline = outline, track = track, rail = rail}
     tracked[gate] = bundle
-    bundle.connection = gate:GetAttributeChangedSignal("ShutterPhase")
-        :Connect(function() update(gate, bundle) end)
-    update(gate, bundle)
+    bundle.connection = gate:GetAttributeChangedSignal("ShutterPhase"):Connect(refresh)
+    refresh()
 end
 
-roundState.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    phase = tostring(state.phase or "waiting")
-    for gate, bundle in pairs(tracked) do update(gate, bundle) end
-end)
+roundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local number = tonumber(state.roundNumber)
+    if number and roundNumber and number < roundNumber then return end
+    phase, roundNumber = state.phase, number
+    refresh()
+end))
 
-player:GetAttributeChangedSignal("RoundParticipant"):Connect(function()
-    for gate, bundle in pairs(tracked) do update(gate, bundle) end
-end)
-player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
-    for gate, bundle in pairs(tracked) do update(gate, bundle) end
-end)
+player:GetAttributeChangedSignal("RoundParticipant"):Connect(refresh)
+player:GetAttributeChangedSignal("RoundEliminated"):Connect(refresh)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(refresh)
+player.CharacterAdded:Connect(refresh)
+if UserInputService.TouchEnabled then MobileHudNotices.Changed:Connect(refresh) end
 
 CollectionService:GetInstanceAddedSignal("TowerSkybridgeShutter")
     :Connect(attach)
