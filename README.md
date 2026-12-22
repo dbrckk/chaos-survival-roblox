@@ -1,3 +1,7 @@
+## Impacts : contours plus légers à afficher
+
+Les contours creux des bombes et des météores se montent seulement à portée de caméra. À distance, le repère d’impact d’origine reste visible. Leur surface graphique est plafonnée par niveau de qualité, sans réduire la taille réelle d’un contour proche ni changer le périmètre des dégâts.
+
 ## Bots : ne pas redescendre dans une zone inondée
 
 Pendant la montée de lave, les bots écartent les destinations déjà inondées lorsqu’une vraie alternative sèche existe. Parmi les trajets aussi peu exposés aux impacts, ils préfèrent un palier qui restera au-dessus de la lave. Un objectif inondé pendant l’approche peut être abandonné sans modifier la vitesse, les sauts ou la physique.

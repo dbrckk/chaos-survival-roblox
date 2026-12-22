@@ -179,6 +179,36 @@ local function updateCountdownLabel(state, alpha, reduced)
     end
 end
 
+local function renderImpactContour(part, state, alpha, reduced, pulse, viewer, now)
+    local tier = currentTier.Name
+    local distance = viewer and (viewer - part.Position).Magnitude or nil
+    local ring = state.ring
+    if ring and not ring.part.Parent then
+        GroundOutline.destroy(ring)
+        state.ring, ring = nil, nil
+    end
+    if not ring and GroundOutline.inRange(tier, distance, false) then
+        ring = GroundOutline.create(localDecor, state.kind)
+        state.ring = ring
+        state.outsideSince = nil
+    end
+    local visible = ring ~= nil and GroundOutline.syncVisibility(ring, tier, distance)
+    if visible then
+        state.outsideSince = nil
+        GroundOutline.update(ring, part.Position, state.endSize, alpha, reduced, pulse, tier)
+    elseif ring then
+        -- Keep a brief off-range lease for a camera pan. Warnings which
+        -- begin outside the range never allocate a GUI tree at all.
+        state.outsideSince = state.outsideSince or now
+        if now - state.outsideSince >= 0.35 then
+            GroundOutline.destroy(ring)
+            state.ring, state.outsideSince = nil, nil
+        end
+    end
+    local transparency = GroundOutline.fillTransparency(state.kind, alpha, pulse, reduced, visible)
+    if part.Transparency ~= transparency then part.Transparency = transparency end
+end
+
 local function ensureRenderLoop()
     if loopStarted then
         return
@@ -300,27 +330,7 @@ local function ensureRenderLoop()
                     )
                     local newSize = Vector3.new(diameter, part.Size.Y, diameter)
                     if part.Size ~= newSize then part.Size = newSize end
-                    -- Keep the exact, fixed danger boundary visible
-                    -- from the start; the old changing fill is secondary.
-                    local contourVisible = false
-                    if state.ring then
-                        local viewerDistance = contourViewer
-                            and (contourViewer - part.Position).Magnitude or nil
-                        contourVisible = GroundOutline.syncVisibility(
-                            state.ring, currentTier.Name, viewerDistance
-                        )
-                        if contourVisible then
-                            GroundOutline.update(
-                                state.ring, part.Position, state.endSize,
-                                alpha, reduced, pulse, currentTier.Name
-                            )
-                        end
-                    end
-                    local transparency = GroundOutline.fillTransparency(
-                        state.kind, alpha, pulse, reduced, contourVisible)
-                    if part.Transparency ~= transparency then
-                        part.Transparency = transparency
-                    end
+                    renderImpactContour(part, state, alpha, reduced, pulse, contourViewer, now)
                 end
 
                 if state.kind == "Bomb" then
@@ -430,11 +440,6 @@ local function register(part, snapshot)
     local kind = snapshot.Kind
     local global = kind == "Freeze" or kind == "JumpShock"
 
-    local ring = nil
-    if kind == "Meteor" or kind == "Bomb" then
-        ring = GroundOutline.create(localDecor, kind)
-    end
-
     local signature = nil
     local signatureDeck = nil
     if kind == "JumpShock" then
@@ -531,7 +536,6 @@ local function register(part, snapshot)
         duration = snapshot.Duration,
         startSize = snapshot.StartSize,
         endSize = snapshot.EndSize,
-        ring = ring,
         signature = signature,
         bombCharge = kind == "Bomb" and {parts = {}} or nil,
         deck = signatureDeck,
@@ -550,21 +554,12 @@ local function register(part, snapshot)
     if global then
         part.LocalTransparencyModifier = HazardWarningSignatureRules.globalWashModifier(kind, reduced)
     end
-    if ring then
+    if kind == "Meteor" or kind == "Bomb" then
         part.Size = Vector3.new(diameter, part.Size.Y, diameter)
         local pulse = reduced and 0.5
             or (math.sin(snapshot.Progress * math.pi * 6) + 1) * 0.5
-        local viewer = bombViewerPosition()
-        local contourVisible = GroundOutline.syncVisibility(
-            ring, currentTier.Name,
-            viewer and (viewer - part.Position).Magnitude or nil
-        )
-        part.Transparency = GroundOutline.fillTransparency(
-            kind, snapshot.Progress, pulse, reduced, contourVisible)
-        GroundOutline.update(
-            ring, part.Position, snapshot.EndSize, snapshot.Progress,
-            reduced, pulse, currentTier.Name
-        )
+        renderImpactContour(part, tracked[part], snapshot.Progress,
+            reduced, pulse, bombViewerPosition(), os.clock())
     elseif kind == "JumpShock" then
         -- Shock's cylinder uses Y/Z for its warning diameter. Match the
         -- replicated elapsed fraction on the first frame as well.
