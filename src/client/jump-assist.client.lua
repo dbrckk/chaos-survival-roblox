@@ -11,6 +11,7 @@ local character = nil
 local humanoid = nil
 local floorConnection = nil
 local stateConnection = nil
+local freezeConnection = nil
 local childAddedConnection = nil
 local childRemovedConnection = nil
 local bindVersion = 0
@@ -18,16 +19,23 @@ local lastGroundedAt = -math.huge
 local bufferedUntil = -math.huge
 local coyoteConsumed = true
 
+local function clearJumpIntent()
+    lastGroundedAt = -math.huge
+    bufferedUntil = -math.huge
+    coyoteConsumed = true
+end
+
+local function detachHumanoid()
+    if floorConnection then floorConnection:Disconnect(); floorConnection = nil end
+    if stateConnection then stateConnection:Disconnect(); stateConnection = nil end
+    if freezeConnection then freezeConnection:Disconnect(); freezeConnection = nil end
+    humanoid = nil
+    clearJumpIntent()
+end
+
 local function disconnect()
     bindVersion += 1
-    if floorConnection then
-        floorConnection:Disconnect()
-        floorConnection = nil
-    end
-    if stateConnection then
-        stateConnection:Disconnect()
-        stateConnection = nil
-    end
+    detachHumanoid()
     if childAddedConnection then
         childAddedConnection:Disconnect()
         childAddedConnection = nil
@@ -37,11 +45,7 @@ local function disconnect()
         childRemovedConnection = nil
     end
     character = nil
-    humanoid = nil
-    -- A pending jump from a dead rig must never replay on respawn.
-    lastGroundedAt = -math.huge
-    bufferedUntil = -math.huge
-    coyoteConsumed = true
+
 end
 
 local function isCurrent(version, boundCharacter, boundHumanoid)
@@ -54,7 +58,7 @@ local function isCurrent(version, boundCharacter, boundHumanoid)
 end
 
 local function jumpEnabled(h)
-    return h ~= nil and MovementAssistRules.jumpEnabled(
+    return h ~= nil and h:GetAttribute("ChaosFrozen") ~= true and MovementAssistRules.jumpEnabled(
         h.Health,
         h.UseJumpPower,
         h.JumpPower,
@@ -73,32 +77,27 @@ local function requestAssistedJump()
     local grounded = active.FloorMaterial ~= Enum.Material.Air
     local state = active:GetState()
 
-    if grounded then
+    local enabled = jumpEnabled(active)
+    local action = MovementAssistRules.requestAction(grounded, state, enabled)
+    if action == "native" then
         bufferedUntil = -math.huge
         coyoteConsumed = false
         return
+    elseif action == "landing" then
+        bufferedUntil = MovementAssistRules.bufferUntil(now)
+        return
+    elseif action ~= "air" then
+        bufferedUntil = -math.huge
+        return
     end
 
-    if not coyoteConsumed
-        and MovementAssistRules.canCoyoteJump(
-            false,
-            now - lastGroundedAt,
-            state,
-            jumpEnabled(active),
-            coyoteConsumed
-        )
-    then
+    if MovementAssistRules.canCoyoteJump(false, now - lastGroundedAt, state, enabled, coyoteConsumed) then
         coyoteConsumed = true
         bufferedUntil = -math.huge
         active.Jump = true
         return
     end
-
-    if MovementAssistRules.stateAllowsJump(state)
-        and jumpEnabled(active)
-    then
-        bufferedUntil = MovementAssistRules.bufferUntil(now)
-    end
+    bufferedUntil = MovementAssistRules.bufferUntil(now)
 end
 
 local function bindCharacter(nextCharacter)
@@ -123,23 +122,13 @@ local function bindCharacter(nextCharacter)
         end
         if humanoid == nextHumanoid then return end
 
-        if floorConnection then
-            floorConnection:Disconnect()
-            floorConnection = nil
-        end
-        if stateConnection then
-            stateConnection:Disconnect()
-            stateConnection = nil
-        end
+        detachHumanoid()
         humanoid = nextHumanoid
-        if nextHumanoid.FloorMaterial ~= Enum.Material.Air then
+        if nextHumanoid.FloorMaterial ~= Enum.Material.Air
+            and MovementAssistRules.groundedState(nextHumanoid:GetState()) and jumpEnabled(nextHumanoid) then
             lastGroundedAt = os.clock()
             coyoteConsumed = false
-        else
-            lastGroundedAt = -math.huge
-            coyoteConsumed = true
         end
-        bufferedUntil = -math.huge
 
         local dispatchQueued = false
         local function dispatchBufferedLanding()
@@ -185,8 +174,10 @@ local function bindCharacter(nextCharacter)
                 return
             end
             if nextHumanoid.FloorMaterial ~= Enum.Material.Air then
-                lastGroundedAt = os.clock()
-                coyoteConsumed = false
+                if MovementAssistRules.groundedState(nextHumanoid:GetState()) and jumpEnabled(nextHumanoid) then
+                    lastGroundedAt = os.clock()
+                    coyoteConsumed = false
+                end
                 dispatchBufferedLanding()
             end
         end)
@@ -199,20 +190,23 @@ local function bindCharacter(nextCharacter)
                 -- Normal jump already happened: no coyote double-tap.
                 coyoteConsumed = true
                 bufferedUntil = -math.huge
-            elseif state == Enum.HumanoidStateType.Dead
-                or state == Enum.HumanoidStateType.Seated
-                or state == Enum.HumanoidStateType.Swimming then
-                bufferedUntil = -math.huge
-            elseif state == Enum.HumanoidStateType.Landed
-                or state == Enum.HumanoidStateType.Running
-                or state == Enum.HumanoidStateType.RunningNoPhysics then
-                if nextHumanoid.FloorMaterial ~= Enum.Material.Air then
-                    -- FloorMaterial may have reached Solid one frame
-                    -- BEFORE StateChanged or vice versa. Only a real
-                    -- grounded state with a pending buffer can dispatch.
-                    lastGroundedAt = os.clock()
-                    dispatchBufferedLanding()
-                end
+            elseif not MovementAssistRules.stateAllowsJump(state) then
+                clearJumpIntent()
+            elseif MovementAssistRules.groundedState(state)
+                and nextHumanoid.FloorMaterial ~= Enum.Material.Air
+                and jumpEnabled(nextHumanoid) then
+                lastGroundedAt = os.clock()
+                coyoteConsumed = false
+                dispatchBufferedLanding()
+            end
+        end)
+
+        freezeConnection = nextHumanoid:GetAttributeChangedSignal("ChaosFrozen"):Connect(function()
+            -- A request held before the server's lock is never replayed
+            -- when the lock clears, even if the stat updates straddle it.
+            if isCurrent(version, nextCharacter, nextHumanoid)
+                and nextHumanoid:GetAttribute("ChaosFrozen") == true then
+                clearJumpIntent()
             end
         end)
     end
@@ -224,18 +218,7 @@ local function bindCharacter(nextCharacter)
     end)
     childRemovedConnection = nextCharacter.ChildRemoved:Connect(function(child)
         if child == humanoid then
-            if floorConnection then
-                floorConnection:Disconnect()
-                floorConnection = nil
-            end
-            if stateConnection then
-                stateConnection:Disconnect()
-                stateConnection = nil
-            end
-            humanoid = nil
-            lastGroundedAt = -math.huge
-            bufferedUntil = -math.huge
-            coyoteConsumed = true
+            detachHumanoid()
             -- Handle a second Humanoid already replicated before the
             -- removal event; never reattach to the old rig.
             task.defer(attachIfReady)

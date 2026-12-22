@@ -1,3 +1,7 @@
+## Sauts : l’appui juste avant l’atterrissage n’est plus perdu
+
+Si Roblox détecte le sol une fraction de seconde avant de confirmer l’atterrissage, le jeu garde l’appui et ne l’exécute qu’au contact confirmé. Le gel efface les demandes en attente : pas de saut déclenché à la sortie du gel. Les fenêtres d’assistance, la hauteur du saut et la gravité restent inchangées.
+
 ## Boucliers : savoir si l’on est vraiment dans l’abri
 
 Le panneau d’un bouclier ou d’une liaison passe au vert avec « Dans l’abri » uniquement si ton avatar est dans son volume actif. Le message disparaît au-delà du bord ou au-dessus du plafond. Les dernières secondes pour commencer une liaison s’affichent au dixième. Le bouclier atténue les explosions, sans protéger de la lave ; l’absorption et les durées n’ont pas changé.
