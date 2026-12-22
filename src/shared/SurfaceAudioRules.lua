@@ -23,6 +23,14 @@ local PROFILES = {
         Wet = -29,
         Decay = 0.24,
     },
+    -- The Harbor's weathered gantries should not sound like its timber.
+    [Enum.Material.CorrodedMetal] = {
+        Low = 0.6,
+        Mid = 2.0,
+        High = -1.1,
+        Wet = -32,
+        Decay = 0.22,
+    },
     [Enum.Material.Slate] = {
         Low = 1.8,
         Mid = 0.4,

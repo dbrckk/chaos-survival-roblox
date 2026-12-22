@@ -1,3 +1,7 @@
+## Audio : appuis et atterrissages plus distincts
+
+Les pas et les réceptions n’ont plus le même traitement sonore, et le métal corrodé de Storm Harbor se distingue du bois des quais. Une alerte immédiate baisse brièvement les appuis, sans couvrir les autres sons d’action. Le volume et le mode muet restent appliqués après un chargement tardif ou un remplacement d’avatar. Aucun nouveau son à télécharger.
+
 ## Saut : la marge de rattrapage démarre au bord
 
 La marge de 100 ms pour sauter après avoir quitté un rebord démarre réellement en quittant le sol, même après une longue course sur le même matériau. La fenêtre ne repart pas si les signaux du sol et de chute arrivent à des moments différents. Aucun double saut et aucun rattrapage pendant le gel. La hauteur du saut et la durée de l’aide ne changent pas.
