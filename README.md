@@ -1,3 +1,7 @@
+## Impacts : les explosions proches gardent la priorité
+
+Sur mobile, une frappe lointaine conserve son onde au sol mais ne prend plus la place des fragments d’une frappe proche. Les explosions lointaines hors champ n’ajoutent plus de volume lumineux ; sous forte charge, il ne reste que le contour. Les avertissements, les rayons et les dégâts ne changent pas.
+
 ## Caméra mobile : une passerelle en danger reste bien visible
 
 Un obstacle peut s’estomper devant la caméra pour dégager la vue. Une passerelle cesse immédiatement de s’estomper si elle va céder ou si son portillon s’active. L’aide reprend uniquement quand le passage est rouvert et bloque encore la caméra. Aucun changement de collision ni de zoom.

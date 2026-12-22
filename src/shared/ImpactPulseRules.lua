@@ -116,6 +116,17 @@ function ImpactPulseRules.richDetailVisible(touchDevice, distance, inViewport)
         and distance >= 0 and distance <= 28
 end
 
+-- Keep a compact ground echo independent of the optional sculpture.
+-- Peripheral bursts must not claim the chips/smoke budget before a
+-- near explosion, even when they happen to be visible on screen.
+function ImpactPulseRules.layers(comfortRing, touch, foreground, peripheral, pressure)
+    pressure = tonumber(pressure) or 0
+    if comfortRing or pressure >= 2 or (touch and not foreground) then
+        return false, false, false -- shell, sculpture, rich emitters
+    end
+    return true, (not touch or not peripheral), pressure < 1
+end
+
 -- A camera inside the blast needs to see the landing, not a glowing
 -- volume. Keep the thin terrain pulse, with no sparks, light or flash.
 function ImpactPulseRules.ringOnly(reducedMotion, cameraDistance, radius, kind, touch, blackout)

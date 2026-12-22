@@ -153,7 +153,7 @@ local function renderBurst(payload)
     local touch = UserInputService.TouchEnabled
     local cameraDistance = camera and (camera.CFrame.Position - position).Magnitude
         or viewerDistance
-    local ringOnly = ImpactPulseRules.ringOnly(
+    local comfortRing = ImpactPulseRules.ringOnly(
         reduced, cameraDistance, radius, kind, touch, blackoutActive)
     local peripheralCap = ImpactPulseRules.peripheralBurstCap(
         profile.Name, reduced, UserInputService.TouchEnabled, viewerDistance
@@ -173,7 +173,7 @@ local function renderBurst(payload)
     -- a 10% viewport margin so partly visible blast clouds keep detail.
     -- Missing cameras do not suppress critical nearby feedback.
     local inViewport = nil
-    if not ringOnly and camera and touch then
+    if not comfortRing and camera and touch then
         local point = camera:WorldToViewportPoint(position)
         local viewport = camera.ViewportSize
         local margin = math.max(40, math.min(viewport.X, viewport.Y) * 0.10)
@@ -184,6 +184,10 @@ local function renderBurst(payload)
     local foregroundDetail = ImpactPulseRules.richDetailVisible(
         touch, viewerDistance, inViewport
     )
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local allowShell, allowSculpture, allowRich = ImpactPulseRules.layers(
+        comfortRing, touch, foregroundDetail, peripheralCap ~= nil, pressure)
+    local ringOnly = not allowShell
     -- Preserve rich impact sculpture for nearby play. Distant bursts still
     -- retain their authoritative warnings and a compact visual pulse, but
     -- skip high-overdraw smoke, bloom light and additional shrapnel. This
@@ -194,7 +198,8 @@ local function renderBurst(payload)
     -- never spends this optional geometry budget.
     local bundleCap = touch and ImpactPulseRules.decorativeBundleCap(
         profile.Name, reduced, activeDisasterCount) or nil
-    local decorate = not ringOnly and foregroundDetail
+    if touch and pressure >= 1 then bundleCap = math.min(1, bundleCap) end
+    local decorate = allowSculpture
         and (not touch or (bundleCap > 0
             and activeDecorativeBundles < bundleCap))
     if touch and decorate then
@@ -208,7 +213,7 @@ local function renderBurst(payload)
             end
         end)
     end
-    local richDetail = decorate and not peripheralCap
+    local richDetail = decorate and allowRich
         and ImpactPulseRules.richDetailAllowed(
             profile.Name, reduced, viewerDistance,
             touch and activeDecorativeBundles or activeBursts, touch
