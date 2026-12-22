@@ -1,3 +1,7 @@
+## Manche : le compteur réagit aux vraies sorties
+
+Le rappel indique le passage de l’ancien au nouveau nombre de concurrents, à partir de l’état du serveur. Deux sorties rapprochées peuvent apparaître dans un même rappel ; un départ n’est plus présenté comme une élimination. L’interface ne dépend plus des avatars chargés localement. Sur mobile, le rappel cède la place aux alertes et ne s’affiche pas sur un écran trop bas.
+
 ## Dernier survivant : un repère de finale fiable et discret
 
 Le repère vise le dernier concurrent désigné par le serveur, y compris en finale solo, et disparaît si son avatar est éliminé ou si la manche se termine. Il ne traverse plus les murs. Sur mobile, une alerte urgente peut le masquer ; en mouvement réduit, il reste fixe. Il indique qui est encore debout, pas qui a gagné. Aucune lumière attachée ni animation permanente.
