@@ -1,6 +1,6 @@
 ## Première partie : essayer un geste utile sans attendre
 
-En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. Le repère disparaît au premier boost et ne suit pas la caméra lorsqu’on regarde la partie. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).
+En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. La consigne suit le repère dès que le joueur atterrit ou reprend sa caméra. Dans les cinq dernières secondes, elle annonce la prochaine manche plutôt que d’envoyer le joueur chercher une dalle. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).
 
 ## Rendu : éclairage natif Realistic et effets adaptés au jeu
 

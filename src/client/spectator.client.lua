@@ -187,6 +187,7 @@ local lastRoundNumber = nil
 local practiceMode = false
 local practiceGuide = LobbyArrivalGuide.new(workspace)
 local refreshPracticeGuide
+local refreshPracticePresentation
 local selectedArrivalMode = false
 local practiceLayout = false
 -- Track exactly which native camera/subject we took over. Once another
@@ -387,7 +388,7 @@ local function reconcileCamera(camera)
         elseif restoreCamera then
             restoreCamera()
         end
-        if refreshPracticeGuide then refreshPracticeGuide(camera) end
+        if refreshPracticePresentation then refreshPracticePresentation(camera) end
     end)
 end
 
@@ -418,7 +419,11 @@ local function bindCamera()
         spectateIndex(false)
     end
     applyResponsive()
-    reconcileCamera(camera)
+    if camera then
+        reconcileCamera(camera)
+    elseif refreshPracticePresentation then
+        refreshPracticePresentation(nil)
+    end
 end
 
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
@@ -597,11 +602,15 @@ local function confirmedLobbyAvatar()
     return inside, lobby, floor, root
 end
 
+local function practiceSeconds()
+    local state = latestState
+    return state and (state.botShowdown == true and tonumber(state.botShowdownSeconds)
+        or tonumber(state.seconds))
+end
+
 refreshPracticeGuide = function(camera)
     local hum = localHumanoid()
-    local state = latestState
-    local seconds = state and (state.botShowdown == true and tonumber(state.botShowdownSeconds)
-        or tonumber(state.seconds))
+    local seconds = practiceSeconds()
     if not practiceMode or not roundActive or not seconds or seconds <= 5
         or player:GetAttribute("RoundParticipant") ~= false
         or player:GetAttribute("RoundEliminated") ~= false
@@ -705,6 +714,22 @@ end
 local function showLines(title, summary)
     label.Text = title
     details.Text = summary
+end
+
+-- Keep the instruction and its world marker in sync even when a landing
+-- or the native camera handoff occurs between server countdown packets.
+refreshPracticePresentation = function(camera)
+    if not practiceMode or not roundActive or not card.Visible then
+        practiceGuide:clear()
+        return
+    end
+    local marked = refreshPracticeGuide(camera)
+    local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
+    local seconds = practiceSeconds()
+    local key = player:GetAttribute("RoundEliminated") == true and "SPECTATOR_LOBBY_STATUS"
+        or ((uses > 0 or (seconds and seconds <= 5)) and "SPECTATOR_PRACTICED")
+        or (marked and "SPECTATOR_TRAINING_MARKED" or "SPECTATOR_TRAINING")
+    showLines(CoreLocalization.text(localeId, key), roundSummary())
 end
 
 local function updateNextControl(visible)
@@ -817,12 +842,7 @@ local function refresh()
             updateNextControl(false)
             clearTargetHealth()
             restoreCamera()
-            local uses = tonumber(player:GetAttribute("LobbyPracticeUses")) or 0
-            local marked = refreshPracticeGuide(workspace.CurrentCamera)
-            showLines(CoreLocalization.text(localeId,
-                eliminatedInLobby and "SPECTATOR_LOBBY_STATUS"
-                    or (uses > 0 and "SPECTATOR_PRACTICED"
-                        or (marked and "SPECTATOR_TRAINING_MARKED" or "SPECTATOR_TRAINING"))), roundSummary())
+            refreshPracticePresentation(workspace.CurrentCamera)
         else
             practiceGuide:clear()
             spectateIndex(false)
@@ -883,7 +903,16 @@ end)
 -- Only observe the current rig and refresh as soon as its Humanoid arrives.
 local observedLocalCharacter = nil
 local localCharacterConnections = {}
+local practiceFloorConnection
+local practiceDeathConnection
+
+local function stopPracticeRigSignals()
+    if practiceFloorConnection then practiceFloorConnection:Disconnect() end
+    if practiceDeathConnection then practiceDeathConnection:Disconnect() end
+    practiceFloorConnection, practiceDeathConnection = nil, nil
+end
 local function releaseLocalCharacter()
+    stopPracticeRigSignals()
     practiceGuide:clear()
     observedLocalCharacter = nil
     for _, connection in ipairs(localCharacterConnections) do
@@ -897,15 +926,41 @@ local function watchLocalCharacter(character)
     releaseLocalCharacter()
     if not character then return end
     observedLocalCharacter = character
+    local function bindPracticeHumanoid()
+        stopPracticeRigSignals()
+        local hum = localHumanoid()
+        if not hum then return end
+        local grounded = hum.FloorMaterial ~= Enum.Material.Air
+        local function updatePractice()
+            if practiceMode and observedLocalCharacter == character
+                and player.Character == character and localHumanoid() == hum then
+                refreshPracticePresentation(workspace.CurrentCamera)
+            end
+        end
+        practiceFloorConnection = hum:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+            local nextGrounded = hum.FloorMaterial ~= Enum.Material.Air
+            if grounded ~= nextGrounded then
+                grounded = nextGrounded
+                updatePractice()
+            end
+        end)
+        practiceDeathConnection = hum.Died:Connect(function()
+            if practiceMode and observedLocalCharacter == character and player.Character == character then
+                refreshPracticePresentation(workspace.CurrentCamera)
+            end
+        end)
+    end
     local function onHumanoidChanged(child)
         if observedLocalCharacter == character and player.Character == character
             and (child:IsA("Humanoid") or child.Name == "HumanoidRootPart") then
+            if child:IsA("Humanoid") then bindPracticeHumanoid() end
             refresh()
         end
     end
     -- Reconcile both arrival and removal; old rigs own neither listener.
     table.insert(localCharacterConnections, character.ChildAdded:Connect(onHumanoidChanged))
     table.insert(localCharacterConnections, character.ChildRemoved:Connect(onHumanoidChanged))
+    bindPracticeHumanoid()
     if localHumanoid() then refresh() end
 end
 
