@@ -1,3 +1,7 @@
+## Dash : prise en charge de la manette
+
+La touche RB/R1 déclenche le dash sur manette, avec l’icône du bouton quand Roblox en fournit une. Le clavier conserve son raccourci et l’écran tactile son bouton. Le nom du dash, sa recharge et sa réserve restent visibles ensemble. Le menu Roblox et la saisie de texte bloquent les déclenchements involontaires. Les règles de déplacement ne changent pas.
+
 ## Vibrations : le dash se confirme au bon moment
 
 Un dash réellement exécuté donne un bref retour sur les appareils compatibles. Le dash de réserve a une vibration distincte. Un impact proche prend le dessus sur une collecte, et les retours périmés ne se rejouent pas après un changement de manche. Désactiver les vibrations coupe immédiatement le moteur. La poussée, les délais et les gains ne changent pas.
