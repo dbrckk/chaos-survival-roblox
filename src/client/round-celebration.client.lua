@@ -1,6 +1,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
@@ -9,6 +10,7 @@ local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresen
 local CinematicPulseRingKit = require(script.Parent.CinematicPulseRingKit)
 
 local player = Players.LocalPlayer
+local touchDevice = UserInputService.TouchEnabled
 local feedbackEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundFeedback")
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 
@@ -39,7 +41,7 @@ local function clearVisuals()
 end
 
 local function profile()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
 end
 
 local function rootPart()
@@ -150,22 +152,15 @@ local function celebrate(feedback)
     local tier = profile()
     local reduced = player:GetAttribute("ReduceMotion") == true
     local survived = feedback.survived == true
-    local momentumBest = math.max(0, math.floor(tonumber(feedback.momentumBest) or 0))
     local resultKind = ResultPresentation.kind(feedback)
     local intensity = ResultPresentation.intensity(feedback)
     local masterRound = resultKind == "master"
     local clutch = resultKind == "clutch"
     local soleSurvivor = survived and feedback.soleSurvivor == true
 
-    local firstChaos = false
-    if type(feedback.medals) == "table" then
-        for _, medal in ipairs(feedback.medals) do
-            if medal == "FIRST CHAOS" then
-                firstChaos = true
-                break
-            end
-        end
-    end
+    -- Touch keeps one concise victory beat. A late mastery receipt
+    -- still updates the result card, but doesn't fire a second burst.
+    if touchDevice and (upgrading or not survived) then return end
 
     if survived then
         local color = masterRound
@@ -178,7 +173,7 @@ local function celebrate(feedback)
         makeRing(
             root,
             color,
-            ringRadius,
+            touchDevice and math.min(ringRadius, 13) or ringRadius,
             reduced and 0.30 or (masterRound and 0.62 or (clutch and 0.54 or (soleSurvivor and 0.57 or 0.48))),
             -2.3
         )
@@ -192,18 +187,18 @@ local function celebrate(feedback)
             makeBurst(
                 root,
                 color,
-                count,
+                touchDevice and math.min(count, 7) or count,
                 (masterRound and 8.5 or (clutch and 7.2 or (soleSurvivor and 7.8 or 6.3))) * intensity
             )
         end
 
-        if clutch and tier.Name == "High" and not reduced then
+        if clutch and tier.Name == "High" and not reduced and not touchDevice then
             scheduleAccent(root, round, tier.Name, 0.08, function(currentRoot)
                 makeRing(currentRoot, UITheme.Colors.Blue, 23, 0.60, -2.12)
             end)
         end
 
-        if masterRound and tier.Name == "High" and not reduced then
+        if masterRound and tier.Name == "High" and not reduced and not touchDevice then
             scheduleAccent(root, round, tier.Name, 0.10, function(currentRoot)
                 makeRing(currentRoot, UITheme.Colors.Cyan, 29, 0.72, -2.15)
             end)
@@ -228,7 +223,7 @@ local function celebrate(feedback)
         end
     end
 
-    if firstChaos and not reduced then
+    if firstChaosReceipt and not reduced and not touchDevice then
         scheduleAccent(root, round, tier.Name, 0.08, function(currentRoot)
             makeRing(
                 currentRoot,

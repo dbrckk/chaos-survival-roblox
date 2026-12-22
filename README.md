@@ -1,3 +1,7 @@
+## Résultats : un podium plus net après le dernier danger
+
+Un marquage lumineux ouvert épouse le vrai sol sans recouvrir l’arène. Le titre d’un champion unique reste doré ; le nombre de survivants est celui confirmé par le serveur, même si leurs avatars ne sont pas encore chargés. Sur ordinateur, les liens suivent les avatars sans reconstruire le podium. Sur mobile, le podium reste statique et sans éclairages de célébration persistants ; les étiquettes proches et une seule impulsion de victoire suffisent. Aucun changement de classement ou de récompense.
+
 ## Dangers de terrain : rebords et refuges plus lisibles
 
 Au sol, les liserés du rétrécissement préfigurent le bord dont le joueur se rapproche, sans avancer le message d’urgence. Ils ne s’affichent que pour le terrain et la manche courants. Sous forte charge mobile, le texte du rebord et le repère du refuge de lave le plus proche restent disponibles, mais les liserés et contours secondaires se coupent. Aucun changement de collision ou de dégâts.

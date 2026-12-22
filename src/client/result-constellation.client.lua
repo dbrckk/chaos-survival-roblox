@@ -19,22 +19,24 @@ local folder = Instance.new("Folder")
 folder.Name = "ResultConstellationLocal"
 folder.Parent = workspace
 
-local trackedAttachments = {}
+local links = {}
 local touchDevice = UserInputService.TouchEnabled
 local rendered
 local animatedRound
 local lastState = nil
-local buildToken = 0
+
+
+local function removeLink(key)
+    local link = links[key]
+    if not link then return end
+    link.beam:Destroy()
+    link.attachment:Destroy()
+    links[key] = nil
+end
 
 local function clear()
     rendered = nil
-    buildToken += 1
-    for _, attachment in ipairs(trackedAttachments) do
-        if attachment and attachment.Parent then
-            attachment:Destroy()
-        end
-    end
-    table.clear(trackedAttachments)
+    for key in pairs(links) do removeLink(key) end
     folder:ClearAllChildren()
 end
 
@@ -152,7 +154,8 @@ local function addHazardGlyph(parent, id, color, position)
     holder.Name = "HazardGlyph_" .. tostring(id)
     holder.AnchorPoint = Vector2.new(0.5, 0.5)
     holder.Position = position
-    holder.Size = UDim2.fromOffset(42, 42)
+    local size = touchDevice and 29 or 40
+    holder.Size = UDim2.fromOffset(size, size)
     holder.BackgroundColor3 = UITheme.Colors.PanelSoft
     holder.BackgroundTransparency = 0.20
     holder.BorderSizePixel = 0
@@ -179,7 +182,7 @@ local function addHazardGlyph(parent, id, color, position)
     return holder
 end
 
-local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
+local function addGroupLabel(centerAnchor, state, survivorCount, accentColor, champion)
     local gui = Instance.new("BillboardGui")
     gui.Name = "ResultConstellationLabel"
     gui.Adornee = centerAnchor
@@ -199,12 +202,19 @@ local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
     UITheme.addCorner(panel, UITheme.Corners.Large)
     UITheme.addStroke(panel, accentColor, 1.4, 0.24)
 
+    local hairline = Instance.new("Frame")
+    hairline.Size = UDim2.fromScale(0.25, 0.025)
+    hairline.Position = UDim2.fromScale(0.375, 0.075)
+    hairline.BorderSizePixel = 0
+    hairline.BackgroundColor3 = accentColor
+    hairline.Parent = panel
+
     local title = Instance.new("TextLabel")
-    title.Position = UDim2.fromScale(0.17, 0.10)
+    title.Position = UDim2.fromScale(0.17, 0.17)
     title.Size = UDim2.fromScale(0.66, 0.38)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBlack
-    title.Text = (state.soleSurvivorUserId ~= nil or state.soleSurvivorAISlot ~= nil)
+    title.Text = champion
         and CoreLocalization.text(localeId, "RESULT_SOLE_SURVIVOR")
         or CoreLocalization.text(localeId, "RESULT_SURVIVOR_COUNT", survivorCount)
     title.TextColor3 = accentColor
@@ -225,7 +235,7 @@ local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
 
     local subtitle = Instance.new("TextLabel")
     subtitle.Position = UDim2.fromScale(0.17, 0.58)
-    subtitle.Size = UDim2.fromScale(0.66, 0.22)
+    subtitle.Size = UDim2.fromScale(0.66, 0.30)
     subtitle.BackgroundTransparency = 1
     subtitle.Font = Enum.Font.GothamBold
     subtitle.Text = tostring(disasterName) .. "  •  " .. tostring(arenaName)
@@ -256,144 +266,89 @@ local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
     end
 end
 
-local function addSurvivorPedestal(item, accentColor, secondaryColor, tier, reducedMotion)
-    local root = item.root
-    if not root or not root.Parent then
-        return
-    end
-
-    local radius = item.localPlayer and 6.4 or 5.2
-    local ring = makePart(
-        "ResultSurvivorPedestal_" .. item.key,
-        Vector3.new(0.055, radius, radius),
-        CFrame.new(root.Position + Vector3.new(0, -2.65, 0))
-            * CFrame.Angles(0, 0, math.rad(90)),
-        item.localPlayer and secondaryColor or accentColor,
-        Enum.Material.Neon,
-        reducedMotion and 0.64 or 0.42
-    )
-
-    if not reducedMotion then
-        local target = ring.Size
-        ring.Size = Vector3.new(target.X, target.Y * 0.48, target.Z * 0.48)
-        TweenService:Create(
-            ring,
-            TweenInfo.new(0.36, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-            {Size = target, Transparency = 0.72}
-        ):Play()
-    end
-
-    if tier.Name == "High" and not touchDevice then
-        local light = Instance.new("PointLight")
-        light.Name = "ResultPedestalGlow"
-        light.Color = ring.Color
-        light.Brightness = 0.48
-        light.Range = 7
-        light.Shadows = false
-        light.Parent = ring
+-- Ground inlay, not a full transparent sheet. Keep it within the
+-- actual post-disaster floor and align the artwork to the floor itself.
+local function addInlay(floor, radius, tier, accent, secondary, animate)
+    local count = touchDevice and 4 or (tier.Name == "High" and 8 or 4)
+    for index = 1, count do
+        local angle = (index - 1) * 2 * math.pi / count
+        local distance = radius * (index % 2 == 0 and 0.92 or 1)
+        local width = index % 2 == 0 and 0.19 or 0.32
+        local frame = floor * CFrame.new(
+            math.cos(angle) * distance, 0, math.sin(angle) * distance)
+            * CFrame.Angles(0, -(angle + math.pi * 0.5), 0)
+        local length = 2 * radius * math.sin(math.pi / count) * 0.57
+        local ink = index % 2 == 0 and secondary or accent
+        local line = makePart("ResultInlay_" .. index,
+            Vector3.new(length, 0.065, width),
+            frame, ink, Enum.Material.Neon, animate and 1 or 0.39)
+        if animate then
+            TweenService:Create(line, TweenInfo.new(0.30 + index * 0.018),
+                {Transparency = 0.39}):Play()
+        end
     end
 end
 
-local function addResultArchitecture(
-    center,
-    radius,
-    accentColor,
-    secondaryColor,
-    tier,
-    reducedMotion,
-    survivorCount
-)
-    local profile = ResultPresentation.architectureProfile(tier.Name, survivorCount)
-    if profile.Pylons <= 0 then
-        return
-    end
-
-    local structureRadius = radius * profile.RadiusScale
+local function addArchitecture(floor, radius, accent, secondary, tier, count, animate)
+    if touchDevice or radius < 5 then return end
+    local profile = ResultPresentation.architectureProfile(tier.Name, count)
     for index = 1, profile.Pylons do
-        local angle = ((index - 1) / profile.Pylons) * math.pi * 2
-        local outward = Vector3.new(math.cos(angle), 0, math.sin(angle))
-        local basePosition = center + outward * structureRadius
-        local bodyCenter = basePosition + Vector3.new(0, profile.Height * 0.5, 0)
-        local target = center + Vector3.new(0, profile.Height * 0.44, 0)
-        local bodyCFrame = CFrame.lookAt(bodyCenter, target)
-        local pylonAccent = index % 2 == 0 and secondaryColor or accentColor
-
-        local body = makePart(
-            "ResultVictoryPylonBody" .. tostring(index),
-            Vector3.new(0.82, profile.Height, 1.18),
-            bodyCFrame,
-            VisualTheme.World.Metal,
-            Enum.Material.Metal,
-            reducedMotion and 0.16 or 1
-        )
-
-        local glass = makePart(
-            "ResultVictoryPylonGlass" .. tostring(index),
-            Vector3.new(0.54, profile.Height * 0.72, 0.16),
-            bodyCFrame * CFrame.new(0, 0.02, -0.64),
-            VisualTheme.World.MetalLight:Lerp(pylonAccent, 0.18),
-            Enum.Material.Glass,
-            reducedMotion and 0.48 or 1
-        )
-
-        local blade = makePart(
-            "ResultVictoryPylonAccent" .. tostring(index),
-            Vector3.new(0.13, profile.Height * 0.54, 0.11),
-            bodyCFrame * CFrame.new(0, 0.02, -0.75),
-            pylonAccent,
-            Enum.Material.Neon,
-            reducedMotion and 0.42 or 1
-        )
-
-        local cap = makePart(
-            "ResultVictoryPylonCap" .. tostring(index),
-            Vector3.new(1.12, 0.36, 1.36),
-            bodyCFrame * CFrame.new(0, profile.Height * 0.5 + 0.18, 0),
-            pylonAccent:Lerp(Color3.new(1, 1, 1), 0.10),
-            Enum.Material.Glass,
-            reducedMotion and 0.46 or 1
-        )
-
-        if not reducedMotion then
-            local entryOffset = CFrame.new(0, -0.85, 0)
-            local bodyTarget = body.CFrame
-            local glassTarget = glass.CFrame
-            local bladeTarget = blade.CFrame
-            local capTarget = cap.CFrame
-
-            body.CFrame = bodyTarget * entryOffset
-            glass.CFrame = glassTarget * entryOffset
-            blade.CFrame = bladeTarget * entryOffset
-            cap.CFrame = capTarget * entryOffset
-
-            local delayTime = math.min(0.22, (index - 1) * 0.035)
-            task.delay(delayTime, function()
-                if not body.Parent then
-                    return
-                end
-
-                TweenService:Create(
-                    body,
-                    TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                    {CFrame = bodyTarget, Transparency = 0.10}
-                ):Play()
-                TweenService:Create(
-                    glass,
-                    TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                    {CFrame = glassTarget, Transparency = 0.34}
-                ):Play()
-                TweenService:Create(
-                    blade,
-                    TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                    {CFrame = bladeTarget, Transparency = 0.18}
-                ):Play()
-                TweenService:Create(
-                    cap,
-                    TweenInfo.new(0.40, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                    {CFrame = capTarget, Transparency = 0.38}
-                ):Play()
-            end)
+        local angle = (index - 1) * 2 * math.pi / profile.Pylons + math.pi / 4
+        local distance = radius * profile.RadiusScale
+        local height = profile.Height * 0.65
+        local frame = floor * CFrame.new(math.cos(angle) * distance, height * 0.5,
+            math.sin(angle) * distance) * CFrame.Angles(0, -angle + math.pi * 0.5, 0)
+        local trim = index % 2 == 0 and secondary or accent
+        makePart("ResultVictoryPylonBody" .. index, Vector3.new(0.76, height, 0.96),
+            frame, VisualTheme.World.Metal, Enum.Material.Metal, 0.18)
+        local strip = makePart("ResultVictoryPylonAccent" .. index,
+            Vector3.new(0.16, height * 0.76, 0.08), frame * CFrame.new(0, 0, -0.51),
+            trim, Enum.Material.Neon, animate and 1 or 0.24)
+        if animate then
+            TweenService:Create(strip, TweenInfo.new(0.34 + index * 0.03),
+                {Transparency = 0.24}):Play()
         end
+    end
+end
+
+local function reconcileLinks(state, stage)
+    -- A streamed character is optional; the frozen winner count and the
+    -- main set piece don't depend on which avatars this client can see.
+    if touchDevice or stage.tier.Name == "Low" or stage.reduced then return end
+    local wanted = {}
+    local budget = ResultPresentation.constellationBudget(stage.tier.Name)
+    for _, item in ipairs(collectSurvivors(state, budget)) do
+        wanted[item.key] = true
+        local link = links[item.key]
+        if link and (link.root ~= item.root or link.attachment.Parent ~= item.root) then
+            removeLink(item.key)
+            link = nil
+        end
+        if not link then
+            local attachment = Instance.new("Attachment")
+            attachment.Name = "ResultConstellationTargetLocal"
+            attachment.Parent = item.root
+
+            local beam = Instance.new("Beam")
+            beam.Name = "ResultConstellationLink"
+            beam.Attachment0 = stage.hub
+            beam.Attachment1 = attachment
+            beam.FaceCamera = true
+            beam.LightEmission = 0.75
+            beam.Segments = 1
+            beam.Width0 = 0.044
+            beam.Width1 = item.localPlayer and 0.075 or 0.05
+            beam.Color = ColorSequence.new(stage.accent, stage.secondary)
+            beam.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.82),
+                NumberSequenceKeypoint.new(1, item.localPlayer and 0.52 or 0.68),
+            })
+            beam.Parent = stage.hub
+            links[item.key] = {root = item.root, attachment = attachment, beam = beam}
+        end
+    end
+    for key in pairs(links) do
+        if not wanted[key] then removeLink(key) end
     end
 end
 
@@ -401,168 +356,51 @@ local function rebuild(state)
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
     local base = arena and arena:FindFirstChild("Base")
-    if not base or not base:IsA("BasePart") then
+    local count = tonumber(state.survivorsAlive)
+    local number = tonumber(state.roundNumber)
+    local variant = arena and arena:GetAttribute("VariantId")
+    if not base or not base:IsA("BasePart") or not base.CanCollide
+        or (variant and state.arenaId and variant ~= state.arenaId)
+        or not number or number < 1 or number >= math.huge or number ~= math.floor(number)
+        or not count or count < 1 or count > 8 or count ~= math.floor(count) then
         if rendered then clear() end
         return
     end
 
     local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
     local reduced = player:GetAttribute("ReduceMotion") == true
-    local budget = ResultPresentation.constellationBudget(tier.Name)
-    local survivors = collectSurvivors(state, touchDevice and math.min(3, budget) or budget)
-    if #survivors == 0 then
-        if rendered then clear() end
-        return
-    end
-
-    local number = tonumber(state.roundNumber) or 0
-    local count = tonumber(state.survivorsAlive)
-    if not count or count < 1 or count > 8 or count ~= math.floor(count) then
-        -- Never substitute the count of locally streamed/rendered avatars.
-        if rendered then clear() end
-        return
-    end
-    local champion = state.soleSurvivorUserId ~= nil or state.soleSurvivorAISlot ~= nil
+    local champion = count == 1
+        and (state.soleSurvivorUserId ~= nil or state.soleSurvivorAISlot ~= nil)
+    local radius = math.min(ResultPresentation.constellationRadius(tier.Name),
+        math.min(base.Size.X, base.Size.Z) * 0.38, touchDevice and 10 or math.huge)
+    local floor = base.CFrame * CFrame.new(0, base.Size.Y * 0.5 + 0.15, 0)
     if rendered and rendered.base == base and rendered.round == number
         and rendered.count == count and rendered.champion == champion
         and rendered.tier == tier and rendered.reduced == reduced
-        and #rendered.survivors == #survivors then
-        local unchanged = true
-        for index, survivor in ipairs(survivors) do
-            local prior = rendered.survivors[index]
-            if prior.key ~= survivor.key or prior.root ~= survivor.root then
-                unchanged = false
-                break
-            end
-        end
-        if unchanged then return end
+        and rendered.floor == floor and rendered.radius == radius then
+        reconcileLinks(state, rendered)
+        return
     end
+
     clear()
-    rendered = {base = base, round = number, count = count, champion = champion,
-        tier = tier, reduced = reduced, survivors = survivors}
-    -- Late-streamed avatars may update links, but never replay the intro.
-    local reducedMotion = reduced or touchDevice or animatedRound == number
+    local animate = not reduced and not touchDevice and animatedRound ~= number
     animatedRound = number
+    local theme = VisualTheme.arena(tostring(variant or state.arenaId or "Classic"))
+    local accent = champion and UITheme.Colors.Gold or theme.Accent
+    local secondary = champion and UITheme.Colors.Cyan or theme.Secondary
+    if radius >= 2 then addInlay(floor, radius, tier, accent, secondary, animate) end
+    addArchitecture(floor, radius, accent, secondary, tier, count, animate)
 
-    local token = buildToken
-    local variant = tostring(arena:GetAttribute("VariantId") or state.arenaId or "Classic")
-    local theme = VisualTheme.arena(variant)
-    local accentColor = champion and UITheme.Colors.Gold or theme.Accent
-    local secondaryColor = champion and UITheme.Colors.Cyan or theme.Secondary
-
-    local center = base.Position
-        + Vector3.new(0, base.Size.Y * 0.5 + 0.15, 0)
-    local radius = ResultPresentation.constellationRadius(tier.Name)
-
-    local halo = makePart(
-        "ResultConstellationHalo",
-        Vector3.new(0.065, radius * 2, radius * 2),
-        CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90)),
-        accentColor,
-        Enum.Material.Neon,
-        reducedMotion and 0.70 or 0.46
-    )
-
-    if not reducedMotion then
-        local target = halo.Size
-        halo.Size = Vector3.new(target.X, 2.4, 2.4)
-        TweenService:Create(
-            halo,
-            TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = target, Transparency = 0.78}
-        ):Play()
-    end
-
-    local core = makePart(
-        "ResultConstellationCore",
-        Vector3.new(0.16, 2.8, 2.8),
-        CFrame.new(center + Vector3.new(0, 0.05, 0))
-            * CFrame.Angles(0, 0, math.rad(90)),
-        secondaryColor,
-        Enum.Material.Neon,
-        0.34
-    )
-
-    if tier.Name ~= "Low" then
-        local coreLight = Instance.new("PointLight")
-        coreLight.Name = "ResultConstellationGlow"
-        coreLight.Color = accentColor
-        coreLight.Brightness = tier.Name == "High" and 1.05 or 0.62
-        coreLight.Range = tier.Name == "High" and 19 or 14
-        coreLight.Shadows = false
-        coreLight.Parent = core
-    end
-
-    addResultArchitecture(
-        center,
-        radius,
-        accentColor,
-        secondaryColor,
-        tier,
-        reducedMotion,
-        count
-    )
-
-    local centerAnchor = Instance.new("Part")
-    centerAnchor.Name = "ResultConstellationAnchor"
-    centerAnchor.Size = Vector3.new(0.2, 0.2, 0.2)
-    centerAnchor.Position = center + Vector3.new(0, 2.8, 0)
-    centerAnchor.Anchored = true
-    centerAnchor.CanCollide = false
-    centerAnchor.CanTouch = false
-    centerAnchor.CanQuery = false
-    centerAnchor.CastShadow = false
-    centerAnchor.Transparency = 1
-    centerAnchor.Parent = folder
-
-    local hubAttachment = Instance.new("Attachment")
-    hubAttachment.Name = "ResultConstellationHub"
-    hubAttachment.Parent = centerAnchor
-
-    addGroupLabel(centerAnchor, state, count, accentColor)
-
-    for index, item in ipairs(survivors) do
-        if token ~= buildToken then
-            return
-        end
-
-        local root = item.root
-        if root and root.Parent then
-            local attachment = Instance.new("Attachment")
-            attachment.Name = "ResultConstellationTargetLocal"
-            attachment.Parent = root
-            table.insert(trackedAttachments, attachment)
-
-            local beam = Instance.new("Beam")
-            beam.Name = "ResultConstellationLink" .. tostring(index)
-            beam.Attachment0 = hubAttachment
-            beam.Attachment1 = attachment
-            beam.FaceCamera = true
-            beam.LightEmission = 0.85
-            beam.LightInfluence = 0
-            beam.Segments = 1
-            beam.Width0 = tier.Name == "Low" and 0.035 or 0.055
-            beam.Width1 = item.localPlayer and 0.085 or (tier.Name == "High" and 0.065 or 0.050)
-            beam.Color = ColorSequence.new(
-                accentColor,
-                item.localPlayer and secondaryColor or theme.Secondary
-            )
-            beam.Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.76),
-                NumberSequenceKeypoint.new(0.5, tier.Name == "Low" and 0.82 or 0.64),
-                NumberSequenceKeypoint.new(1, item.localPlayer and 0.40 or 0.56),
-            })
-            beam.Parent = centerAnchor
-
-            addSurvivorPedestal(
-                item,
-                accentColor,
-                secondaryColor,
-                tier,
-                reducedMotion
-            )
-        end
-    end
+    local anchor = makePart("ResultConstellationAnchor", Vector3.new(0.2, 0.2, 0.2),
+        floor * CFrame.new(0, 2.8, 0), accent, Enum.Material.SmoothPlastic, 1)
+    local hub = Instance.new("Attachment")
+    hub.Name = "ResultConstellationHub"
+    hub.Parent = anchor
+    addGroupLabel(anchor, state, count, accent, champion)
+    rendered = {base = base, round = number, count = count, champion = champion,
+        tier = tier, reduced = reduced, radius = radius, floor = floor, hub = hub,
+        accent = accent, secondary = secondary}
+    reconcileLinks(state, rendered)
 end
 
 stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
