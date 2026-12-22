@@ -34,7 +34,7 @@ function Kit.create(pad)
 
     local emitter = Instance.new("ParticleEmitter")
     emitter.Name = "PracticeMotes"
-    emitter.Rate = 4
+    emitter.Rate = 0
     emitter.Lifetime = NumberRange.new(0.25, 0.45)
     emitter.Speed = NumberRange.new(1.2, 2.8)
     emitter.SpreadAngle = Vector2.new(35, 35)

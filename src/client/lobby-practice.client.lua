@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
@@ -10,11 +11,15 @@ local PracticeVisualKit = require(script.Parent.LobbyPracticeVisualKit)
 local PracticePadRegistry = require(script.Parent.LobbyPracticePadRegistry)
 local PracticeGlyphKit = require(script.Parent.LobbyPracticeGlyphKit)
 local Config = require(ReplicatedStorage.Shared.Config)
+local PracticeReceipt = require(ReplicatedStorage.Shared.LobbyPracticeReceipt)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
 local practiceSignText = CoreLocalization.text(localeId, "PRACTICE_BOOST")
 local tracked = {}
+local touch = UserInputService.TouchEnabled
+local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "LobbyPracticeFeedback"
@@ -61,7 +66,7 @@ local function playTween(target, info, values)
 end
 
 local function tier()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+    return VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
 end
 
 local function showFeedback(color)
@@ -134,8 +139,7 @@ end
 
 local function refreshBundle(pad, bundle)
     local quality = tier()
-    local reduced = player:GetAttribute("ReduceMotion") == true
-    bundle.emitter.Rate = PracticeVisualKit.rate(quality, reduced)
+    bundle.emitter.Rate = 0 -- contact only; the fixed chevron already marks each idle pad
     bundle.highlight.FillTransparency = quality.Name == "Low" and 1 or 0.90
     bundle.highlight.OutlineTransparency = quality.Name == "Low" and 0.45 or 0.18
 
@@ -186,40 +190,6 @@ local function attach(pad)
     PracticeVisualKit.localizePadLabel(pad, practiceSignText)
 end
 
-local function triggerNearestPractice()
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not root or not root:IsA("BasePart") then
-        return
-    end
-
-    local nearestPad = nil
-    local nearestBundle = nil
-    local nearestDistance = math.huge
-
-    for pad, bundle in pairs(tracked) do
-        if pad and pad.Parent and bundle and bundle.emitter then
-            local distance = (root.Position - pad.Position).Magnitude
-            if distance < nearestDistance then
-                nearestDistance = distance
-                nearestPad = pad
-                nearestBundle = bundle
-            end
-        end
-    end
-
-    if not nearestPad or not nearestBundle or nearestDistance > 12 then
-        return
-    end
-
-    showFeedback(nearestPad.Color:Lerp(Color3.new(1, 1, 1), 0.22))
-    if player:GetAttribute("ReduceMotion") ~= true then
-        nearestBundle.emitter:Emit(
-            VfxQuality.particleCount(tier().Name, 16, 4)
-        )
-    end
-end
-
 -- A pad can arrive via StreamingEnabled before its attributes. Observe
 -- the marker independently of arrival order and release the subscription
 -- when the pad streams out or the lobby is regenerated.
@@ -249,17 +219,40 @@ end)
 -- Refreshing no longer recreates particle attachments or effects.
 -- Existing tracked pads stay stable across graphics/accessibility changes.
 
-local lastPracticeUses = math.max(
-    0,
-    math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-)
-player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
-    local nextUses = math.max(
-        0,
-        math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-    )
-    if nextUses > lastPracticeUses then
-        triggerNearestPractice()
+local accept = PracticeReceipt.observer()
+local earliest = workspace:GetServerTimeNow()
+local function hideFeedback()
+    token += 1
+    cancelTweens()
+    label.Visible = false
+end
+
+player.CharacterRemoving:Connect(function()
+    earliest = math.huge
+    hideFeedback()
+end)
+player.CharacterAdded:Connect(function()
+    earliest = workspace:GetServerTimeNow()
+    hideFeedback()
+end)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    if state.phase == "ready" or state.phase == "result"
+        or (label.Visible and not PracticeReceipt.liveLobby(player, workspace)) then
+        hideFeedback()
     end
-    lastPracticeUses = nextUses
+end))
+
+player:GetAttributeChangedSignal("LobbyPracticeReceipt"):Connect(function()
+    local slot = accept(player:GetAttribute("LobbyPracticeReceipt"),
+        workspace:GetServerTimeNow(), earliest)
+    local lobby = slot and PracticeReceipt.liveLobby(player, workspace)
+    if not lobby then return end
+    local activities = lobby:FindFirstChild("Activities")
+    local pad = activities and activities:FindFirstChild("PracticeBoostPad" .. slot)
+    local bundle = pad and tracked[pad]
+    local color = bundle and pad.Color:Lerp(Color3.new(1, 1, 1), 0.22) or UITheme.Colors.Cyan
+    showFeedback(color)
+    if bundle and player:GetAttribute("ReduceMotion") ~= true then
+        bundle.emitter:Emit(VfxQuality.particleCount(tier().Name, touch and 8 or 16, 3))
+    end
 end)

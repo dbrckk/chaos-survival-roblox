@@ -1,3 +1,7 @@
+## Lobby : un boost se confirme sur la bonne dalle
+
+Le son et le retour visuel suivent la dalle qui a réellement propulsé le joueur. Une confirmation trop tardive ou reçue après un KO ne se rejoue pas. Les quatre dalles gardent leurs flèches mais n’émettent plus de particules en continu. La poussée et le compteur d’entraînement ne changent pas.
+
 ## Lobby : un contre-la-montre jouable et plus clair
 
 Le départ est signalé au vrai premier checkpoint. Une seule balise indique la prochaine étape, le chrono est traduit et l’arrivée est enregistrée une seule fois, même si le joueur reste sur place. Le meilleur temps est local à la session. Le parcours s’interrompt si le vote s’ouvre, si le joueur quitte le hall ou si son avatar est remplacé.

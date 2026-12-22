@@ -1094,20 +1094,20 @@ mechanicFeedbackEvent.OnClientEvent:Connect(function(payload)
     end
 end)
 
-local lastLobbyPracticeUses = math.max(
-    0,
-    math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-)
-player:GetAttributeChangedSignal("LobbyPracticeUses"):Connect(function()
-    local nextUses = math.max(
-        0,
-        math.floor(tonumber(player:GetAttribute("LobbyPracticeUses")) or 0)
-    )
-    if nextUses > lastLobbyPracticeUses then
-        play("MobilityPad", 0.02)
-    end
-    lastLobbyPracticeUses = nextUses
-end)
+-- Use the same physical-pad confirmation as the visual controller,
+-- not the progress counter (which is also consumed by onboarding).
+do
+    local receipt = require(ReplicatedStorage.Shared.LobbyPracticeReceipt)
+    local accept = receipt.observer()
+    local earliest = workspace:GetServerTimeNow()
+    player.CharacterRemoving:Connect(function() earliest = math.huge end)
+    player.CharacterAdded:Connect(function() earliest = workspace:GetServerTimeNow() end)
+    player:GetAttributeChangedSignal("LobbyPracticeReceipt"):Connect(function()
+        local slot = accept(player:GetAttribute("LobbyPracticeReceipt"),
+            workspace:GetServerTimeNow(), earliest)
+        if slot and receipt.liveLobby(player, workspace) then play("MobilityPad", 0.02) end
+    end)
+end
 
 player:GetAttributeChangedSignal("Level"):Connect(function()
     local level = player:GetAttribute("Level") or 1
