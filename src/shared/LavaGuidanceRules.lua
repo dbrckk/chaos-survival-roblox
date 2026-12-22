@@ -35,16 +35,36 @@ function Rules.climbMode(lava, root, previous)
     return nil
 end
 
-function Rules.aboveFinalSurface(lava, deck)
+function Rules.ceilingY(lava)
     local final = lava:GetAttribute("FinalSurfaceY")
-    if not finite(final) then return false end
+    if not finite(final) then return nil end
+    return math.max(final, Rules.surfaceY(lava))
+end
+
+-- Selection policy for existing refuge labels, independent of geometry.
+-- A four-stud incumbent bias prevents markers switching on every step.
+function Rules.chooseRefuges(candidates, limit)
+    table.sort(candidates, function(a, b)
+        local scoreA = a.distance - (a.retained and 4 or 0)
+        local scoreB = b.distance - (b.retained and 4 or 0)
+        if scoreA ~= scoreB then return scoreA < scoreB end
+        return a.id < b.id
+    end)
+    local selected = {}
+    for i = 1, math.min(limit, #candidates) do selected[candidates[i].platform] = true end
+    return selected
+end
+
+function Rules.aboveFinalSurface(lava, deck)
+    local ceiling = Rules.ceilingY(lava)
+    if not ceiling then return false end
     -- All authored tier-four markers are rectangular decks. Evaluate
     -- the lowest top corner so even a tilted deck never lies to players.
     local cf, size = deck.CFrame, deck.Size
     local bottomTopY = deck.Position.Y + cf.UpVector.Y * size.Y * 0.5
         - math.abs(cf.RightVector.Y) * size.X * 0.5
         - math.abs(cf.LookVector.Y) * size.Z * 0.5
-    return bottomTopY >= math.max(final, Rules.surfaceY(lava)) + 0.35
+    return bottomTopY >= ceiling + 0.35
 end
 
 return Rules

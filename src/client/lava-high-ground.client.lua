@@ -1,6 +1,6 @@
 -- Contextual lava high-ground guidance, built only from the server's
 -- actual tier-four collision decks. No fake walkways, new physics or remotes.
--- Four billboards maximum (one in Orbital); no RenderStepped/polling.
+-- Four billboards maximum; two on Low. No RenderStepped/polling.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
@@ -13,6 +13,8 @@ local LavaGuidanceRules = require(ReplicatedStorage.Shared.LavaGuidanceRules)
 local PlatformFinishKit = require(script.Parent.PlatformFinishKit)
 local VisualTheme = require(ReplicatedStorage.Shared.VisualTheme)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -27,7 +29,9 @@ local activePlatforms = nil
 local disconnectMap = nil
 local disconnectPlatforms = nil
 local signs = {}
-local collapseConnections = {}
+local candidates = {}
+local createSign
+local lastCeiling = nil
 local currentState = nil
 local lastRoundNumber = nil
 local warnings = {}
@@ -46,20 +50,22 @@ local function lavaIsActive(state)
     return table.find(state.disasterIds, "RisingLava") ~= nil
 end
 
+local function removeSign(platform)
+    local sign = signs[platform]
+    if not sign then return end
+    signs[platform] = nil
+    for _, connection in ipairs(sign.connections) do connection:Disconnect() end
+    sign.billboard:Destroy()
+    sign.outline:Destroy()
+end
+
 local function clear()
-    for _, connection in ipairs(collapseConnections) do
-        connection:Disconnect()
-    end
-    table.clear(collapseConnections)
-    for _, sign in ipairs(signs) do
-        sign.billboard:Destroy()
-    end
-    table.clear(signs)
-    worldFolder:ClearAllChildren()
+    for platform in pairs(signs) do removeSign(platform) end
 end
 
 local function visualQuality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier")).Name
+    return VfxQuality.deviceTier(
+        player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled).Name
 end
 
 local function isCurrentArena(state)
@@ -75,27 +81,40 @@ local function refresh()
         and player:GetAttribute("RoundParticipant") == true
         and player:GetAttribute("RoundEliminated") ~= true
         and LavaGuidanceRules.matchesRound(currentLava, lastRoundNumber)
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not active or not root or not root:IsA("BasePart") then clear() return end
+    local arena = activeMap:FindFirstChild("Arena")
     local quality = visualQuality()
-    if active and warningsDirty then
-        local arena = activeMap:FindFirstChild("Arena")
-        warnings = JumpRouteHazards.read(arena)
+    if warningsDirty then
+        warnings = JumpRouteHazards.read(arena, lastRoundNumber)
         warningsDirty = false
     end
-    for _, sign in ipairs(signs) do
-        local platform = sign.platform
-        local visible = false
-        if active and platform.Parent == activePlatforms
-            and JumpRouteCueRules.safeLandingTarget(platform)
+    local eligible = {}
+    for _, platform in ipairs(candidates) do
+        if platform.Parent == activePlatforms and JumpRouteCueRules.safeLandingTarget(platform)
             and LavaGuidanceRules.aboveFinalSurface(currentLava, platform) then
             local top = platform.Position + platform.CFrame.UpVector * (platform.Size.Y * 0.5)
             local markerRoot = top + Vector3.yAxis * 2.5
-            -- Mark a high point, never a promise about the route there.
-            -- Other active threats can invalidate even its marked center.
-            visible = JumpRouteCueRules.safeGuidedPath(markerRoot, markerRoot, warnings)
+            local distance = (root.Position - markerRoot).Magnitude
+            if distance <= 76 and JumpRouteCueRules.safeGuidedPath(markerRoot, markerRoot, warnings) then
+                table.insert(eligible, {
+                    platform = platform, distance = distance, id = platform.Name,
+                    retained = signs[platform] ~= nil,
+                })
+            end
         end
-        local outlineVisible = visible and quality ~= "Low"
-        if sign.billboard.Enabled ~= visible then sign.billboard.Enabled = visible end
-        if sign.outline.Enabled ~= outlineVisible then sign.outline.Enabled = outlineVisible end
+    end
+    local selected = LavaGuidanceRules.chooseRefuges(eligible, quality == "Low" and 2 or 4)
+    for platform in pairs(signs) do
+        if not selected[platform] then removeSign(platform) end
+    end
+    local accent = VisualTheme.arena(tostring(arena:GetAttribute("VariantId") or "Classic")).Accent
+    for platform in pairs(selected) do
+        if not signs[platform] then createSign(platform, accent) end
+        local sign = signs[platform]
+        if not sign.billboard.Enabled then sign.billboard.Enabled = true end
+        if sign.outline.Enabled ~= (quality ~= "Low") then sign.outline.Enabled = quality ~= "Low" end
     end
 end
 
@@ -120,24 +139,38 @@ local function bindLava(lava)
     currentLava = lava and lava:IsA("BasePart")
         and lava.Name == "RoundLava" and lava.Parent == workspace
         and lava or nil
+    lastCeiling = currentLava and LavaGuidanceRules.ceilingY(currentLava) or nil
     if currentLava then
+        local source = currentLava
+        local function ceilingChanged()
+            if currentLava ~= source then return end
+            local ceiling = LavaGuidanceRules.ceilingY(source)
+            if ceiling ~= lastCeiling then
+                lastCeiling = ceiling
+                scheduleRefresh()
+            end
+        end
         -- The server can move, resize or rotate the hazard volume.
         -- Re-evaluate actual standing-root clearance on any geometry
         -- update, without adding a polling loop or trusting deck tier.
         for _, property in ipairs({"Position", "Size", "CFrame"}) do
             lavaGeometryConnections[#lavaGeometryConnections + 1] =
-                currentLava:GetPropertyChangedSignal(property):Connect(scheduleRefresh)
+                currentLava:GetPropertyChangedSignal(property):Connect(ceilingChanged)
         end
         for _, name in ipairs({"Round", "FinalSurfaceY"}) do
             lavaGeometryConnections[#lavaGeometryConnections + 1] =
-                currentLava:GetAttributeChangedSignal(name):Connect(scheduleRefresh)
+                currentLava:GetAttributeChangedSignal(name):Connect(function()
+                    if currentLava ~= source then return end
+                    lastCeiling = LavaGuidanceRules.ceilingY(source)
+                    scheduleRefresh()
+                end)
         end
     end
     warningsDirty = true
     refresh()
 end
 
-local function createSign(platform, accent)
+createSign = function(platform, accent)
     local gui = Instance.new("BillboardGui")
     gui.Name = "HighGroundRouteSign"
     gui.Adornee = platform
@@ -213,40 +246,30 @@ local function createSign(platform, accent)
     outline.Enabled = false
     outline.Parent = worldFolder
 
-    signs[#signs + 1] = {
-        platform = platform,
-        billboard = gui,
-        outline = outline,
-    }
+    local connections = {}
+    signs[platform] = {billboard = gui, outline = outline, connections = connections}
     -- Disable unsafe markers immediately, not after a rebuild.
     for _, name in ipairs({"CollapsePhase", "BridgeShutterPhase"}) do
-        collapseConnections[#collapseConnections + 1] =
+        connections[#connections + 1] =
             platform:GetAttributeChangedSignal(name):Connect(refresh)
     end
     -- A streamed/reconfigured deck must not retain a "safe" sign after
     -- collision is disabled or it becomes visually absent.
     for _, property in ipairs({"CanCollide", "Transparency", "CFrame", "Size"}) do
-        collapseConnections[#collapseConnections + 1] =
+        connections[#connections + 1] =
             platform:GetPropertyChangedSignal(property):Connect(scheduleRefresh)
     end
 end
 
 local function rebuild()
-    clear()
     local arena = activeMap and activeMap:FindFirstChild("Arena")
     local platforms = arena and arena:FindFirstChild("Platforms")
-    if not platforms or platforms ~= activePlatforms then return end
-
-    local accent = VisualTheme.arena(
-        tostring(arena:GetAttribute("VariantId") or "Classic")
-    ).Accent
-    local count = 0
+    table.clear(candidates)
+    if not platforms or platforms ~= activePlatforms then clear() return end
     for _, platform in ipairs(PlatformFinishKit.orderedPlatforms(platforms)) do
         if tonumber(platform:GetAttribute("RouteTier")) == 4
             and platform.Name:match("^Platform%d+$") then
-            createSign(platform, accent)
-            count += 1
-            if count >= 4 then break end
+            table.insert(candidates, platform)
         end
     end
     refresh()
@@ -308,7 +331,7 @@ local function bindMap(map)
     bindPlatforms()
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local number = tonumber(state.roundNumber)
     local valid = number and number == number and number >= 1
@@ -320,7 +343,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     end
     currentState = state
     refresh()
-end)
+end))
 
 workspace.ChildAdded:Connect(function(child)
     if child.Name == "RoundLava" and child:IsA("BasePart") then

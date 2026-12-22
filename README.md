@@ -1,3 +1,7 @@
+## Lave : repères vers les refuges proches
+
+Les panneaux de hauteur suivent le joueur et choisissent des paliers proches au-dessus du niveau final de lave, plutôt que les premiers paliers chargés par la carte. Si un impact condamne un repère, un autre palier peut être indiqué. Deux panneaux maximum en qualité basse, sans modifier la montée de lave ni promettre un chemin sûr.
+
 ## Arènes : leur ambiance reste distincte en pleine manche
 
 L’éclairage des lointains conserve une palette propre à chaque arène : bleu nuit à Classic, acier vert à Towers, violet minéral à Crossroads, turquoise à Orbital et brume saline à Harbor. Une tornade reste lisible dans le ciel en deuxième danger ; Blackout prend la priorité sur les nuages même en Fusion. Aucun éclairage, effet plein écran ou asset supplémentaire.
