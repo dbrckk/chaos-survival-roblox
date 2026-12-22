@@ -1,3 +1,7 @@
+## Arène rétrécissante : voir quel bord se rapproche
+
+L’alerte colore le côté de l’écran correspondant au vrai bord du plateau, et les deux côtés concernés dans un angle. Elle ne s’affiche pas sur un palier collidable au-dessus du bord. Si une consigne urgente est déjà à l’écran, elle lui cède la place. La limite, le rythme et la géométrie de l’arène restent les mêmes.
+
 ## Résultats : un seul décompte, même quand les avatars chargent
 
 La célébration utilise la liste des survivants confirmée par le serveur, bots compris. Le panneau affiche le total réel, pas le nombre d’avatars visibles : un seul avatar chargé ne suffit plus à afficher « Dernier survivant ». Les badges restent derrière les murs. Sur mobile, le cercle ne relie pas plus de trois avatars et ne rejoue pas son animation quand un avatar se charge.
