@@ -3,8 +3,10 @@
 - **Circuit d'arène** remplace « Variété ». Deux actions différentes
   parmi trois : ramasser un éclat, activer un pad, ou enchaîner deux sauts
   validés sur le parcours. Ramasser deux éclats ne compte plus deux fois
-  via l'élan. Le compteur mobile propose une action restante, par exemple
-  « UN PAD 1/2 » après le premier éclat.
+  via l'élan. Le HUD présente les trois possibilités, coche les actions
+  validées et indique le meilleur enchaînement en cours (par ex. « SAUTS
+  1/2 »). Le bandeau cède la place aux alertes mobiles, aux phases
+  d'Overdrive et de sprint final, et disparaît quand deux actions sont validées.
 - **Sauts liés** demande deux vrais sauts consécutifs sur les parcours
   des arènes. Marcher entre deux dalles, sautiller sur place ou rouler
   sur un élément de décor ne compte pas. Une erreur peut casser la chaîne

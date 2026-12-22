@@ -148,6 +148,59 @@ UITheme.addCorner(parkourChip, UITheme.Corners.Pill)
 UITheme.addStroke(parkourChip, UITheme.Colors.Cyan, 1.2, 0.25)
 UITheme.addTextConstraint(parkourChip, 12, 18)
 
+-- Use the same slot as the parkour chip; never add a second floating
+-- objective. Three short labels show the real alternatives at once.
+local circuitStrip = Instance.new("Frame")
+circuitStrip.Name = "ArenaCircuitActions"
+circuitStrip.AnchorPoint = parkourChip.AnchorPoint
+circuitStrip.Position = parkourChip.Position
+circuitStrip.Size = UDim2.new(1, -8, 0, touchDevice and 23 or 26)
+circuitStrip.BackgroundTransparency = 1
+circuitStrip.Visible = false
+circuitStrip.Parent = root
+
+local circuitLabels = {}
+local circuitKeys = {"CIRCUIT_ACTION_SHARD", "CIRCUIT_ACTION_BOOST", "CIRCUIT_ACTION_JUMPS"}
+for index, key in ipairs(circuitKeys) do
+    local chip = Instance.new("TextLabel")
+    chip.Name = key
+    chip.Position = UDim2.new((index - 1) / 3, 2, 0, 0)
+    chip.Size = UDim2.new(1 / 3, -4, 1, 0)
+    chip.BackgroundColor3 = UITheme.Colors.PanelRaised
+    chip.BackgroundTransparency = 0.06
+    chip.BorderSizePixel = 0
+    chip.Font = Enum.Font.GothamBold
+    chip.TextScaled = true
+    chip.TextColor3 = UITheme.Colors.Text
+    chip.Parent = circuitStrip
+    UITheme.addCorner(chip, UITheme.Corners.Pill)
+    UITheme.addTextConstraint(chip, 10, touchDevice and 14 or 17)
+    circuitLabels[index] = chip
+end
+
+local function refreshCircuitStrip(visible)
+    circuitStrip.Visible = visible
+    if not visible then return end
+    local best = tonumber(player:GetAttribute("RoundParkourBest")) or 0
+    local shardDone, padDone, jumpDone = RoundCircuit.actionStates(
+        player:GetAttribute("RoundChaosShards"), player:GetAttribute("RoundMechanicUses"), best)
+    local completed = {shardDone, padDone, jumpDone}
+    for i, chip in ipairs(circuitLabels) do
+        local done = completed[i]
+        local caption = CoreLocalization.text(localeId, circuitKeys[i])
+        if done then
+            caption = "✓ " .. caption
+        elseif i == 3 and best > 0 then
+            caption = CoreLocalization.text(localeId, "CIRCUIT_ACTION_JUMP_PROGRESS",
+                math.clamp(math.floor(best), 0, RoundCircuit.ParkourTarget), RoundCircuit.ParkourTarget)
+        end
+        chip.Text = caption
+        chip.TextColor3 = done and UITheme.Colors.Green or UITheme.Colors.Text
+        chip.BackgroundColor3 = done and UITheme.Colors.Green:Lerp(UITheme.Colors.Panel, 0.86)
+            or UITheme.Colors.PanelRaised
+    end
+end
+
 local bgCorner = Instance.new("UICorner")
 bgCorner.CornerRadius = UDim.new(1, 0)
 bgCorner.Parent = barBg
@@ -370,6 +423,7 @@ local function refresh()
 
     if not state or state.phase ~= "round" or not isParticipant or isEliminated then
         parkourChip.Visible = false
+        refreshCircuitStrip(false)
         setColumnMode("standard")
         if root.Visible and (isEliminated or not isParticipant or player:GetAttribute("ReduceMotion") == true) then
             visibleToken += 1
@@ -425,6 +479,7 @@ local function refresh()
     )
     parkourChip.Visible = parkour >= 2
         and not urgent
+        and state.challengeMetric ~= "circuit"
         and state.finalRush ~= true
         and state.challengeMetric ~= "highGround"
         and state.challengeMetric ~= "parkour"
@@ -455,6 +510,9 @@ local function refresh()
     local challengeId = state.challengeId
     local challengeTarget = math.max(1, math.floor(tonumber(state.challengeTarget) or 1))
     local progress = math.min(challengeTarget, challengeProgress(state))
+    refreshCircuitStrip(challengeId ~= nil and state.challengeMetric == "circuit"
+        and not rookieRound and not urgent and not state.finalRush and not state.overdrive
+        and progress < challengeTarget)
     if state.finalRush then
         challenge.Text = CoreLocalization.text(localeId, "SURVIVE")
         challenge.TextColor3 = UITheme.Colors.Orange
@@ -472,28 +530,22 @@ local function refresh()
             state.challengeId,
             tostring(state.challengeShort or CoreLocalization.text(localeId, "ROUND_CHALLENGE"))
         )
-        if not completed and state.challengeMetric == "circuit" then
-            local hint = RoundCircuit.hintKey(player:GetAttribute("RoundChaosShards"),
-                player:GetAttribute("RoundMechanicUses"), player:GetAttribute("RoundParkourBest"))
-            if hint then challengeShort = CoreLocalization.text(localeId, hint) end
-        end
         challenge.Text = completed
             and (CoreLocalization.text(localeId, "DONE") .. "  " .. challengeShort)
             or string.format("%s  %d/%d", challengeShort, progress, challengeTarget)
         challenge.TextColor3 = completed and UITheme.Colors.Green or UITheme.Colors.Text
 
+        challenge.BackgroundColor3 = completed
+            and UITheme.Colors.Green:Lerp(UITheme.Colors.PanelSoft, 0.68)
+            or UITheme.Colors.PanelSoft
         if completed and completedChallengeId ~= challengeId then
             completedChallengeId = challengeId
-            challenge.BackgroundColor3 = UITheme.Colors.Green:Lerp(UITheme.Colors.PanelSoft, 0.68)
-            if not urgent and player:GetAttribute("ReduceMotion") ~= true then
+            if challenge.Visible and not urgent and not state.overdrive
+                and player:GetAttribute("ReduceMotion") ~= true
+                and (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) < 1 then
                 scale.Scale = 1.05
                 transition(scale, 0.20, {Scale = 1}, Enum.EasingStyle.Back)
-            else
-                scale.Scale = 1
             end
-        elseif not completed then
-            completedChallengeId = nil
-            challenge.BackgroundColor3 = UITheme.Colors.PanelSoft
         end
     else
         challenge.Text = CoreLocalization.text(localeId, "ROUND_CHALLENGE")
@@ -696,6 +748,9 @@ player:GetAttributeChangedSignal("RoundPeakTier"):Connect(function()
     local state = currentState
     if not state or state.phase ~= "round"
         or state.challengeMetric ~= "highGround"
+        or state.finalRush or state.overdrive
+        or FirstTimeExperience.isGuidedPhase(FirstTimeExperience.effectiveGames(
+            player:GetAttribute("Games"), player:GetAttribute("SessionRoundsPlayed")), state.phase)
         or player:GetAttribute("RoundParticipant") ~= true
         or player:GetAttribute("RoundEliminated") == true
         or peak <= previous or peak <= 0
@@ -707,7 +762,8 @@ player:GetAttributeChangedSignal("RoundPeakTier"):Connect(function()
     challenge.BackgroundColor3 = UITheme.Colors.Green:Lerp(
         UITheme.Colors.PanelSoft, 0.62
     )
-    if player:GetAttribute("ReduceMotion") ~= true then
+    if player:GetAttribute("ReduceMotion") ~= true
+        and (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) < 1 then
         scale.Scale = 1.035
         transition(scale, 0.18, {Scale = 1}, Enum.EasingStyle.Back)
     end
@@ -716,19 +772,35 @@ player:GetAttributeChangedSignal("RoundFlowCoins"):Connect(refresh)
 
 player:GetAttributeChangedSignal("RoundChaosShards"):Connect(function()
     local previous = shard.Text
+    local previousCompletion = completedChallengeId
     refresh()
 
     if root.Visible and not isHiding and shard.Visible and shard.Text ~= previous then
-        if player:GetAttribute("ReduceMotion") == true then
+        if player:GetAttribute("ReduceMotion") == true
+            or (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then
             shard.TextTransparency = 0
             scale.Scale = 1
         else
             shard.TextTransparency = 0.1
             transition(shard, 0.16, {TextTransparency = 0})
-            scale.Scale = 1.04
-            transition(scale, 0.18, {Scale = 1}, Enum.EasingStyle.Back)
+            -- A shard can complete the objective at the same instant.
+            -- In that case the longer completion cue owns the scale.
+            if completedChallengeId == previousCompletion then
+                scale.Scale = 1.04
+                transition(scale, 0.18, {Scale = 1}, Enum.EasingStyle.Back)
+            end
         end
     end
+end)
+
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) < 1 then return end
+    for _, target in ipairs({scale, shard}) do
+        local previous = activeTweens[target]
+        if previous then previous:Cancel(); activeTweens[target] = nil end
+    end
+    scale.Scale = 1
+    shard.TextTransparency = 0
 end)
 
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
