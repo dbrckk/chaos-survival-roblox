@@ -1,3 +1,7 @@
+## Interface mobile : la survie passe devant les bonus
+
+Quand une alerte locale, une surcharge ou le sprint final prend la priorité, la barre du bas affiche un seul état lisible sur toute sa largeur. Les défis et les éclats reprennent leur place après l’urgence, sans perdre leur progression. La barre garde sa disposition lors d’un redimensionnement et ne se met pas à rebondir pour un bonus masqué.
+
 ## Éclairage : les projecteurs laissent les dangers lisibles
 
 En panne de courant, seul le projecteur principal garde une lumière faible et neutre. Pendant la lave, les éclairages du décor refroidissent pour mieux séparer les passages de la zone orange. Sur mobile sous charge, les faisceaux secondaires se coupent sans faire disparaître les luminaires. Les ombres des spots se limitent au projecteur principal sur ordinateur en qualité haute.

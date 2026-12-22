@@ -171,12 +171,39 @@ gradient.Color = ColorSequence.new({
 gradient.Parent = fill
 
 
+-- One layout state; camera/viewport changes must not restore a hidden
+-- bonus column or put the visible objective back into its old narrow slot.
+local columnMode = "standard"
+
+local function applyColumns(tinyHeight)
+    local urgent = columnMode == "urgent"
+    local compact = columnMode == "compact"
+    shard.Visible = not (urgent or compact)
+    challenge.Visible = not urgent
+    status.BackgroundTransparency = urgent and 0.04 or 0.18
+    statusTextConstraint.MaxTextSize = urgent and (tinyHeight and 21 or 24) or 18
+    status.TextXAlignment = urgent and Enum.TextXAlignment.Center or Enum.TextXAlignment.Right
+    if urgent then
+        status.Size = UDim2.fromScale(0.95, 0.48)
+    elseif compact then
+        challenge.Position = UDim2.fromScale(0.025, 0.12)
+        challenge.Size = UDim2.fromScale(0.46, 0.43)
+        status.Size = UDim2.fromScale(0.46, 0.43)
+    else
+        shard.Size = UDim2.fromScale(tinyHeight and 0.24 or 0.27, 0.43)
+        challenge.Position = UDim2.fromScale(tinyHeight and 0.275 or 0.31, 0.12)
+        challenge.Size = UDim2.fromScale(tinyHeight and 0.35 or 0.32, 0.43)
+        status.Size = UDim2.fromScale(tinyHeight and 0.32 or 0.34, 0.43)
+    end
+end
+
 local function applyResponsiveLayout()
     if not touchDevice then
         root.AnchorPoint = Vector2.new(0.5, 1)
         root.Position = UDim2.new(0.5, 0, 1, -18)
         root.Size = UDim2.new(0.82, 0, 0, 54)
         sizeConstraint.MinSize = Vector2.new(250, 48)
+        applyColumns(false)
         return
     end
 
@@ -201,21 +228,9 @@ local function applyResponsiveLayout()
         profile.roundFocusHeight
     )
 
-    if profile.tinyHeight then
-        shard.Size = UDim2.fromScale(0.24, 0.43)
-        challenge.Position = UDim2.fromScale(0.275, 0.12)
-        challenge.Size = UDim2.fromScale(0.35, 0.43)
-        status.Size = UDim2.fromScale(0.32, 0.43)
-        barBg.Position = UDim2.fromScale(0.025, 0.70)
-        barBg.Size = UDim2.fromScale(0.95, 0.12)
-    else
-        shard.Size = UDim2.fromScale(0.27, 0.43)
-        challenge.Position = UDim2.fromScale(0.31, 0.12)
-        challenge.Size = UDim2.fromScale(0.32, 0.43)
-        status.Size = UDim2.fromScale(0.36, 0.43)
-        barBg.Position = UDim2.fromScale(0.025, 0.68)
-        barBg.Size = UDim2.fromScale(0.95, 0.14)
-    end
+    applyColumns(profile.tinyHeight)
+    barBg.Position = UDim2.fromScale(0.025, profile.tinyHeight and 0.70 or 0.68)
+    barBg.Size = UDim2.fromScale(0.95, profile.tinyHeight and 0.12 or 0.14)
 end
 applyResponsiveLayout()
 
@@ -245,8 +260,6 @@ local currentState = nil
 local visibleToken = 0
 local completedChallengeId = nil
 local lastNotifiedPeakTier = 0
-local rookieCompactMode = false
-local mobileStatusCollapsed = false
 local isHiding = false
 local lastIntensityScale = nil
 -- One cancellable Tween per visual target. Prevents fade/re-entry races and
@@ -283,20 +296,17 @@ local function shardCount()
     return math.max(0, math.floor(tonumber(player:GetAttribute("RoundChaosShards")) or 0))
 end
 
-local function setRookieCompactMode(enabled)
-    if rookieCompactMode == enabled then
-        return
-    end
-    rookieCompactMode = enabled
-
-    if enabled then
-        shard.Visible = false
-        challenge.Position = UDim2.fromScale(0.025, 0.12)
-        challenge.Size = UDim2.fromScale(0.46, 0.43)
-        status.Size = UDim2.fromScale(0.46, 0.43)
-    else
-        shard.Visible = true
-        applyResponsiveLayout()
+local function setColumnMode(mode)
+    if columnMode == mode then return end
+    columnMode = mode
+    applyResponsiveLayout()
+    if mode == "urgent" then
+        local previous = activeTweens[scale]
+        if previous then
+            previous:Cancel()
+            activeTweens[scale] = nil
+        end
+        scale.Scale = 1
     end
 end
 
@@ -359,28 +369,34 @@ local function refresh()
 
     if not state or state.phase ~= "round" or not isParticipant or isEliminated then
         parkourChip.Visible = false
-        setRookieCompactMode(false)
-        if root.Visible and not isHiding then
+        setColumnMode("standard")
+        if root.Visible and (isEliminated or not isParticipant or player:GetAttribute("ReduceMotion") == true) then
+            visibleToken += 1
+            isHiding = false
+            root.Visible = false
+            for _, target in ipairs({root, scale}) do
+                local previous = activeTweens[target]
+                if previous then
+                    previous:Cancel()
+                    activeTweens[target] = nil
+                end
+            end
+            root.BackgroundTransparency = 0.12
+            scale.Scale = 1
+        elseif root.Visible and not isHiding then
             visibleToken += 1
             local token = visibleToken
             isHiding = true
             transition(root, 0.18, {BackgroundTransparency = 1})
             transition(scale, 0.18, {Scale = 0.9})
-            if player:GetAttribute("ReduceMotion") == true then
-                root.Visible = false
-                root.BackgroundTransparency = 0.12
-                scale.Scale = 1
-                isHiding = false
-            else
-                task.delay(0.20, function()
-                    if token == visibleToken and isHiding then
-                        root.Visible = false
-                        root.BackgroundTransparency = 0.12
-                        scale.Scale = 1
-                        isHiding = false
-                    end
-                end)
-            end
+            task.delay(0.20, function()
+                if token == visibleToken and isHiding then
+                    root.Visible = false
+                    root.BackgroundTransparency = 0.12
+                    scale.Scale = 1
+                    isHiding = false
+                end
+            end)
         end
         return
     end
@@ -399,14 +415,15 @@ local function refresh()
     end
 
     local localAlert = imminentHazardOwnsNotice()
+    local urgent = touchDevice and (localAlert or state.finalRush == true or state.overdrive == true)
     -- A bounded skill badge, never a permanent fourth objective.
-    -- Hide it in final rush so the urgent survival counter stays dominant.
+    -- Yield to urgent mobile status and to final rush on every device.
     local parkour = math.clamp(
         math.floor(tonumber(player:GetAttribute("RoundParkourChain")) or 0),
         0, 7
     )
     parkourChip.Visible = parkour >= 2
-        and not localAlert
+        and not urgent
         and state.finalRush ~= true
         and state.challengeMetric ~= "highGround"
         and state.challengeMetric ~= "parkour"
@@ -431,8 +448,9 @@ local function refresh()
     local rookieRound = FirstTimeExperience.isGuidedPhase(played, state.phase)
     -- On Android a shards challenge already includes the shard count
     -- (e.g. "ÉCLATS 0/2"). Avoid displaying the same value twice.
-    setRookieCompactMode((rookieRound and count <= 0)
-        or (touchDevice and (state.challengeMetric == "shards" or state.challengeMetric == "circuit")))
+    local compact = (rookieRound and count <= 0)
+        or (touchDevice and (state.challengeMetric == "shards" or state.challengeMetric == "circuit"))
+    setColumnMode(if urgent then "urgent" elseif compact then "compact" else "standard")
     local challengeId = state.challengeId
     local challengeTarget = math.max(1, math.floor(tonumber(state.challengeTarget) or 1))
     local progress = math.min(challengeTarget, challengeProgress(state))
@@ -466,7 +484,7 @@ local function refresh()
         if completed and completedChallengeId ~= challengeId then
             completedChallengeId = challengeId
             challenge.BackgroundColor3 = UITheme.Colors.Green:Lerp(UITheme.Colors.PanelSoft, 0.68)
-            if player:GetAttribute("ReduceMotion") ~= true then
+            if not urgent and player:GetAttribute("ReduceMotion") ~= true then
                 scale.Scale = 1.05
                 transition(scale, 0.20, {Scale = 1}, Enum.EasingStyle.Back)
             else
@@ -567,41 +585,18 @@ local function refresh()
         )
         color = UITheme.Colors.Text
     end
+    -- The top HUD names the disaster; use the phone's stable lower
+    -- status for the actual survival goal rather than repeating the name.
+    local name = touchDevice and primaryId and CoreLocalization.hazardName(localeId, primaryId)
+    if type(name) == "string" and text == name and not urgent and state.doubleChaos ~= true then
+        text = CoreLocalization.text(
+            localeId, "SURVIVE_SECONDS",
+            math.max(0, math.floor(tonumber(state.seconds) or 0)))
+        color = UITheme.Colors.Text
+    end
     status.Text = text
     status.TextColor3 = color
-
-    -- Android screenshots show the exact same hazard name in the top
-    -- warning banner AND the third pill of the lower focus meter.
-    -- Preserve exceptional tactical cues (FLANKS, SWEEP, OVERDRIVE,
-    -- FINAL RUSH, fusions), but remove only the identical stable name.
-    -- Widen the actual objective instead of leaving a blank pill;
-    -- no additional screen surface or changes to survival information.
-    if touchDevice then
-        local name = primaryId
-            and CoreLocalization.hazardName(localeId, primaryId)
-        local redundant = type(name) == "string" and text == name
-            and state.finalRush ~= true and state.doubleChaos ~= true
-        -- On real Android shots players saw only "ÉCLATS 0/2" (a
-        -- BONUS), with no readable persistent core goal. Replace only
-        -- the redundant third-pip hazard NAME with the true survival
-        -- objective. Keep special wave/fusion/final-rush instructions.
-        if redundant then
-            status.Text = CoreLocalization.text(
-                localeId, "SURVIVE_SECONDS",
-                math.max(0, math.floor(tonumber(state.seconds) or 0)))
-            status.TextColor3 = UITheme.Colors.Text
-        end
-        if redundant ~= mobileStatusCollapsed then
-            mobileStatusCollapsed = redundant
-            status.Visible = true
-            applyResponsiveLayout()
-            if rookieCompactMode then
-                challenge.Position = UDim2.fromScale(0.025, 0.12)
-                challenge.Size = UDim2.fromScale(0.46, 0.43)
-                status.Size = UDim2.fromScale(0.46, 0.43)
-            end
-        end
-    end
+    status.BackgroundColor3 = urgent and color:Lerp(UITheme.Colors.Panel, 0.86) or UITheme.Colors.PanelSoft
 
     local secondaryId = state.disasterIds and state.disasterIds[2]
     local disasterAccent = UITheme.disasterAccent(primaryId, UITheme.Colors.Cyan)
@@ -676,6 +671,7 @@ player:GetAttributeChangedSignal("RoundMechanicUses"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundMomentumBest"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundParkourChain"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundParkourBest"):Connect(refresh)
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundPeakTier"):Connect(function()
     -- Each increase is confirmed by the server after two grounded
     -- observations of a real deck. Give the player a restrained cue
@@ -694,7 +690,7 @@ player:GetAttributeChangedSignal("RoundPeakTier"):Connect(function()
         or player:GetAttribute("RoundEliminated") == true
         or peak <= previous or peak <= 0
         or peak >= (tonumber(state.challengeTarget) or 3)
-        or not root.Visible or isHiding then
+        or not root.Visible or isHiding or not challenge.Visible then
         return
     end
 
@@ -712,7 +708,7 @@ player:GetAttributeChangedSignal("RoundChaosShards"):Connect(function()
     local previous = shard.Text
     refresh()
 
-    if root.Visible and not isHiding and shard.Text ~= previous then
+    if root.Visible and not isHiding and shard.Visible and shard.Text ~= previous then
         if player:GetAttribute("ReduceMotion") == true then
             shard.TextTransparency = 0
             scale.Scale = 1
