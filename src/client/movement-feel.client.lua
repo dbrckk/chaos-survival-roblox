@@ -98,9 +98,6 @@ local function qualityScale()
     if UserInputService.TouchEnabled then
         scale *= 0.78
     end
-    if player:GetAttribute("ReduceMotion") == true then
-        scale *= 0.18
-    end
     return scale
 end
 
@@ -452,6 +449,18 @@ RunService:BindToRenderStep(
             end
             peakFallSpeed = math.max(peakFallSpeed, math.max(0, -verticalSpeed))
             lastAirSampleAt = nowSample
+        end
+
+        if player:GetAttribute("ReduceMotion") == true then
+            -- Keep measuring real landings for ground-contact feedback,
+            -- without applying a camera transform or reviving old kicks.
+            lean, bob, accelerationKick, speedFovOffset = 0, 0, 0, 0
+            landingKick, impactKick, mechanicKick = 0, 0, 0
+            presentationKick, presentationKickTarget = 0, 0
+            local velocity = root.AssemblyLinearVelocity
+            lastHorizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+            CameraFeelBus.reset()
+            return
         end
 
         local scale = qualityScale()

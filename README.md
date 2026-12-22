@@ -1,3 +1,7 @@
+## Confort caméra : mouvement réduit et mode spectateur
+
+Le mouvement réduit conserve un champ de vision fixe et retire le roulis, le rebond et les secousses ajoutés par le jeu, sans supprimer les repères de saut ni les traces au sol. Le mode spectateur et les caméras scriptées ne reçoivent plus le zoom de l’avatar. Les réglages de caméra et les effets normaux restent disponibles quand le mouvement réduit est désactivé.
+
 ## Collectes : le gain affiché est celui réellement crédité
 
 Un éclat, un cache ou un signal compte toujours comme une collecte en entraînement, mais le jeu n’annonce pas de pièces non créditées. Les notifications brèves sont localisées et ne remontent plus dans la manche suivante après avoir attendu derrière une alerte.

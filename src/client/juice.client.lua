@@ -23,6 +23,7 @@ local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresentation)
 local CameraFeelBus = require(script.Parent.CameraFeelBus)
+local fovOwner = require(script.Parent.CameraFovOwner).new()
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -31,12 +32,11 @@ local stateEvent = remotes:WaitForChild("RoundState")
 local feedbackEvent = remotes:WaitForChild("RoundFeedback")
 local performancePulseEvent = remotes:WaitForChild("PerformancePulse")
 
-local camera = workspace.CurrentCamera
 local terrain = workspace.Terrain
 
 local baseFovValue = Instance.new("NumberValue")
 baseFovValue.Name = "ChaosBaseFovDriver"
-baseFovValue.Value = camera and camera.FieldOfView or 70
+baseFovValue.Value = 70
 local baseFovTween = nil
 local lastCameraFovTarget = nil
 local damageFovKick = 0
@@ -1013,20 +1013,18 @@ end
 
 RunService.RenderStepped:Connect(function(dt)
     if type(dt) ~= "number" or dt ~= dt or dt < 0 then return end
-    camera = workspace.CurrentCamera or camera
+    local camera = workspace.CurrentCamera
+    local character = player.Character
+    local subject = camera and camera.CameraSubject
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local ownsView = subject ~= nil and humanoid ~= nil and humanoid.Health > 0
+        and player:GetAttribute("RoundEliminated") ~= true
+        and camera.CameraType ~= Enum.CameraType.Scriptable
+        and subject:IsDescendantOf(character)
     damageFovKick *= math.exp(-math.max(0, dt) * 11.5)
-
-    if camera then
-        camera.FieldOfView = math.clamp(
-            baseFovValue.Value
-                + (player:GetAttribute("ReduceMotion") == true
-                    and 0 or CameraFeelBus.getMovementFovOffset())
-                + (player:GetAttribute("ReduceMotion") == true
-                    and 0 or damageFovKick),
-            60,
-            90
-        )
-    end
+    if not ownsView then damageFovKick = 0 end
+    fovOwner.update(camera, ownsView, player:GetAttribute("ReduceMotion") == true,
+        baseFovValue.Value, CameraFeelBus.getMovementFovOffset(), damageFovKick)
 
     -- A multi-second frame after switching Android apps is not an FPS
     -- sample; discard the interrupted window rather than punishing the
