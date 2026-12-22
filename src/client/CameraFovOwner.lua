@@ -6,12 +6,12 @@ local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
 end
 
-function CameraFovOwner.new()
+function CameraFovOwner.new(writeFov)
     local owned, neutral, written
 
     local function release()
         if owned and written and math.abs(owned.FieldOfView - written) < 0.01 then
-            owned.FieldOfView = neutral
+            writeFov(owned, neutral)
         end
         owned, neutral, written = nil, nil, nil
     end
@@ -35,7 +35,7 @@ function CameraFovOwner.new()
             fov = math.clamp(neutral + math.clamp(offset, -10, 20),
                 math.min(60, neutral), math.max(90, neutral))
         end
-        if math.abs(camera.FieldOfView - fov) >= 0.005 then camera.FieldOfView = fov end
+        if math.abs(camera.FieldOfView - fov) >= 0.005 then writeFov(camera, fov) end
         written = camera.FieldOfView
     end
 

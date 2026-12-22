@@ -23,7 +23,9 @@ local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresentation)
 local CameraFeelBus = require(script.Parent.CameraFeelBus)
-local fovOwner = require(script.Parent.CameraFovOwner).new()
+local fovOwner = require(script.Parent.CameraFovOwner).new(function(camera, value)
+    camera.FieldOfView = value
+end)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
