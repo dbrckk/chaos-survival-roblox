@@ -8,6 +8,7 @@ local ArenaCrisisSurfaceRules = require(ReplicatedStorage.Shared.ArenaCrisisSurf
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local VisualTheme = require(ReplicatedStorage.Shared.VisualTheme)
 local MapVisualReadiness = require(ReplicatedStorage.Shared.MapVisualReadiness)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local ArenaFocalFixtureKit = require(script.Parent.ArenaFocalFixtureKit)
 
 local player = Players.LocalPlayer
@@ -18,6 +19,9 @@ folder.Name = "ArenaFocalLightingLocal"
 folder.Parent = workspace
 
 local lights = {}
+local lightTargets = {}
+local lightTweens = {}
+local liveVariant, stateVariant
 local anchorStates = {}
 local basePoseConnections = {}
 local liveBase = nil
@@ -28,6 +32,14 @@ local finalRush = false
 local activeDisasters = {}
 local disconnectMapWatch = nil
 
+local function cancelLightTween(light)
+    local tween = lightTweens[light]
+    if tween then
+        tween:Cancel()
+        lightTweens[light] = nil
+    end
+end
+
 local function clear()
     poseSerial += 1
     poseQueued = false
@@ -35,9 +47,11 @@ local function clear()
         connection:Disconnect()
     end
     table.clear(basePoseConnections)
-    liveBase = nil
+    liveBase, liveVariant = nil, nil
     table.clear(anchorStates)
+    table.clear(lightTargets)
     for _, light in ipairs(lights) do
+        cancelLightTween(light)
         if light and light.Parent then
             light:Destroy()
         end
@@ -61,39 +75,63 @@ local function colorFor(theme, role)
     return theme.Accent:Lerp(neutral, 0.44)
 end
 
-local function targetBrightness(light)
-    local base = tonumber(light:GetAttribute("BaseBrightness")) or 0
-    return base * ArenaFocalLightingRules.phaseScale(
-        phase, finalRush, activeDisasters
-    )
-end
-
 local function refresh(duration)
-    local response = ArenaCrisisSurfaceRules.profile(
-        activeDisasters, phase,
-        VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled).Name,
-        player:GetAttribute("ReduceMotion") == true, finalRush
-    )
+    local touch = UserInputService.TouchEnabled
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled).Name
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local darkness = phase == "round" and table.find(activeDisasters, "Darkness") ~= nil
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    local allowed, shadow = ArenaFocalLightingRules.layerBudget(
+        tier, touch, pressure, phase, finalRush, darkness)
+    if stateVariant and liveVariant ~= stateVariant then allowed = 0 end
+    local response = ArenaCrisisSurfaceRules.profile(activeDisasters, phase, tier, reduced, finalRush)
+    local scale = ArenaFocalLightingRules.phaseScale(phase, finalRush, activeDisasters)
+    if darkness then scale = math.min(scale, 0.13) end
+
     for index, light in ipairs(lights) do
-        if light and light.Parent then
-            local baseColor = light:GetAttribute("BaseColor")
-            if typeof(baseColor) ~= "Color3" then
-                baseColor = light.Color
-                light:SetAttribute("BaseColor", baseColor)
-            end
-            local color, brightness = ArenaCrisisSurfaceRules.light(
-                baseColor, targetBrightness(light), index, response
-            )
-            TweenService:Create(
-                light,
-                TweenInfo.new(
-                    duration or 0.24,
-                    Enum.EasingStyle.Quad,
-                    Enum.EasingDirection.Out
-                ),
-                {Brightness = brightness, Color = color}
-            ):Play()
+        if not light.Parent then continue end
+        local enabled = index <= allowed
+        local castsShadow = enabled and index == 1 and shadow
+        if light.Shadows ~= castsShadow then light.Shadows = castsShadow end
+        if not enabled then
+            cancelLightTween(light)
+            lightTargets[light] = nil
+            light.Enabled = false
+            light.Brightness = 0
+            continue
         end
+
+        local baseColor = light:GetAttribute("BaseColor")
+        local baseBrightness = (tonumber(light:GetAttribute("BaseBrightness")) or 0) * scale
+        local color, brightness = ArenaCrisisSurfaceRules.light(baseColor, baseBrightness, index, response)
+        if darkness then
+            -- Do not let a fused disaster tint the remaining authored
+            -- beam orange/violet and wash out the actual blackout.
+            color = baseColor
+        elseif response.LavaActive then
+            -- Separate traversable architectural steel from the warm
+            -- hazard volume, echoing the cooler physical floor inlays.
+            color = baseColor:Lerp(Color3.fromRGB(180, 218, 234), 0.20)
+        end
+
+        local wasEnabled = light.Enabled
+        local previous = lightTargets[light]
+        local instant = reduced or darkness or pressure >= 1 or duration == 0
+        if not instant and wasEnabled and previous
+            and previous.color == color and previous.brightness == brightness then continue end
+        lightTargets[light] = {color = color, brightness = brightness}
+        cancelLightTween(light)
+        if instant or not wasEnabled then
+            light.Brightness, light.Color = brightness, color
+        else
+            local tween = TweenService:Create(
+                light, TweenInfo.new(duration or 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                {Brightness = brightness, Color = color}
+            )
+            lightTweens[light] = tween
+            tween:Play()
+        end
+        light.Enabled = true
     end
 end
 
@@ -191,7 +229,8 @@ local function rebuild()
         light:SetAttribute("BaseColor", light.Color)
         light.Angle = math.clamp(tonumber(definition.Angle) or 50, 1, 180)
         light.Range = math.clamp(tonumber(definition.Range) or 48, 8, 80)
-        light.Shadows = tier.Name == "High"
+        light.Shadows = false
+        light.Enabled = false
         light.Brightness = 0
         local hierarchyScale = math.clamp(tonumber(definition.Intensity) or 1, 0.20, 1.25)
         light:SetAttribute(
@@ -204,7 +243,7 @@ local function rebuild()
         table.insert(lights, light)
     end
 
-    liveBase = base
+    liveBase, liveVariant = base, variant
     basePoseConnections[#basePoseConnections + 1] =
         base:GetPropertyChangedSignal("Size"):Connect(queueAnchorSync)
     basePoseConnections[#basePoseConnections + 1] =
@@ -258,29 +297,32 @@ end)
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(scheduleRebuild)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
-    refresh(0.18)
+    refresh(0)
+end)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    -- The hardware and its anchors stay exactly where they are.
+    refresh(0)
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
-    -- A malformed packet cannot terminate this client's light controller.
-    if type(state) ~= "table" then return end
-    local nextPhase = tostring(state.phase or "waiting")
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local nextPhase = state.phase
+    local nextVariant = type(state.arenaId) == "string" and state.arenaId or nil
     local nextFinalRush = nextPhase == "round" and state.finalRush == true
     local nextDisasters = type(state.disasterIds) == "table"
         and state.disasterIds or {}
 
-    if not ArenaFocalLightingRules.visualStateChanged(
+    if nextVariant == stateVariant and not ArenaFocalLightingRules.visualStateChanged(
         phase, finalRush, activeDisasters,
         nextPhase, nextFinalRush, nextDisasters
     ) then
         return
     end
 
-    phase = nextPhase
+    phase, stateVariant = nextPhase, nextVariant
     finalRush = nextFinalRush
     activeDisasters = table.clone(nextDisasters)
     refresh(finalRush and 0.08 or 0.26)
-end)
+end))
 
 bindMap(workspace:FindFirstChild("GeneratedMap"))
 scheduleRebuild()

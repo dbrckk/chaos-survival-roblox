@@ -1,3 +1,7 @@
+## Éclairage : les projecteurs laissent les dangers lisibles
+
+En panne de courant, seul le projecteur principal garde une lumière faible et neutre. Pendant la lave, les éclairages du décor refroidissent pour mieux séparer les passages de la zone orange. Sur mobile sous charge, les faisceaux secondaires se coupent sans faire disparaître les luminaires. Les ombres des spots se limitent au projecteur principal sur ordinateur en qualité haute.
+
 ## Bots : sortir du vent au lieu de poursuivre un ancien trajet
 
 Un bot au sol réagit au vent réel de la tornade. Il peut s’en éloigner sur un trajet dégagé, même s’il venait de choisir un autre objectif. Il ne traverse ni mur, ni bord de l’arène pour fuir ; les dangers immédiats gardent la priorité. Sa vitesse, ses sauts et la force du vent ne changent pas.
