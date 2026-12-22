@@ -1,12 +1,14 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local UserInputService = game:GetService("UserInputService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local PlatformVisualRules = require(ReplicatedStorage.Shared.DisappearingPlatformVisualRules)
 local PlatformFinishKit = require(script.Parent.PlatformFinishKit)
+local AudioMixRules = require(ReplicatedStorage.Shared.AudioMixRules)
 
 local player = Players.LocalPlayer
 local folder = Instance.new("Folder")
@@ -119,214 +121,129 @@ local function layout(part, state, now, low, reduced)
     end
 end
 
-local loopStarted = false
-local ensureRenderLoop
-
--- Idle decks keep one cheap phase listener. Watch collision/opacity
--- only during Warning, including when those properties replicate late.
+-- Only currently tagged warnings own listeners. No map-sized array of
+-- attribute connections and no worker at all between collapse waves.
+local TAG = "ChaosDisappearingWarning"
 local bound = {}
-local physicalConnections = {}
-local activePlatforms = nil
-local platformsAddedConnection = nil
-local platformsRemovedConnection = nil
+local running = false
 
-local function refreshPart(part)
-    if not PlatformVisualRules.shouldDisplay(part, activePlatforms) then
+local function platformsFolder()
+    local generated = workspace:FindFirstChild("GeneratedMap")
+    local arena = generated and generated:FindFirstChild("Arena")
+    return arena and arena:FindFirstChild("Platforms")
+end
+
+local function deckDistance(part, position)
+    local relative = part.CFrame:PointToObjectSpace(position)
+    local size = part.Size
+    return PlatformVisualRules.surfaceDistanceSquared(
+        relative.X, relative.Y, relative.Z, size.X, size.Y, size.Z)
+end
+
+local function activeRoot()
+    if player:GetAttribute("RoundParticipant") ~= true
+        or player:GetAttribute("RoundEliminated") == true then return nil end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    return humanoid and humanoid.Health > 0 and root and root:IsA("BasePart")
+        and root:IsDescendantOf(workspace) and root or nil
+end
+
+local function maybePlay(part, record, now, rootDistance)
+    local start = part:GetAttribute("CollapseWarningStartedAt")
+    local finish = part:GetAttribute("CollapseWarningEndsAt")
+    if record.heard and record.heard == start then return end
+    local bridge = part:GetAttribute("ChaosSkybridge") == true
+    if not PlatformVisualRules.audibleWindow(now, start, finish, rootDistance, bridge) then return end
+    -- Record the opportunity even if muted, to avoid playing it later.
+    record.heard = start
+    local mix = SoundService:FindFirstChild("ChaosSFX")
+    if not mix or not mix:IsA("SoundGroup") or player:GetAttribute("AudioMuted") == true
+        or AudioMixRules.percent(player:GetAttribute("EffectsVolume")) == 0
+        or now - lastCollapseWarningCueAt < 1 then return end
+
+    lastCollapseWarningCueAt = now
+    local cue = Instance.new("Sound")
+    cue.Name = bridge and "SkybridgeOutageWarning" or "PlatformCollapseWarning"
+    cue.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+    cue.Volume = bridge and 0.23 or 0.18
+    cue.PlaybackSpeed = bridge and 0.78 or 0.70
+    cue.SoundGroup = mix
+    -- The range check uses the whole deck footprint; a local, non-spatial
+    -- notice also reaches the end of the actual long bridge.
+    cue.Parent = SoundService
+    cue:Play()
+    Debris:AddItem(cue, 2)
+end
+
+local function reconcile(part, record, platforms, now, tier, reduced, camera, root)
+    if not PlatformVisualRules.shouldDisplay(part, platforms) then
         clearState(part)
         return
     end
-    local firstVisibleWarning = tracked[part] == nil
-    local state = ensureState(part)
+    local rootDistance = root and deckDistance(part, root.Position) or math.huge
+    local cameraDistance = camera and deckDistance(part, camera.CFrame.Position) or math.huge
+    local reach = PlatformVisualRules.drawDistance(tier.Name, tracked[part] ~= nil)
+    if math.min(rootDistance, cameraDistance) <= reach * reach then
+        layout(part, ensureState(part), now, tier.Name == "Low", reduced)
+    else
+        clearState(part) -- server-authored orange deck stays visible far away
+    end
+    maybePlay(part, record, now, rootDistance)
+end
+
+local function reconcileAll()
     local now = workspace:GetServerTimeNow()
-    layout(part, state, now, profile().Name == "Low",
-        player:GetAttribute("ReduceMotion") == true)
-    if firstVisibleWarning and player:GetAttribute("AudioMuted") ~= true
-        and PlatformVisualRules.remaining(now,
-            part:GetAttribute("CollapseWarningStartedAt"),
-            part:GetAttribute("CollapseWarningEndsAt")) > 0.1 then
-        local camera = workspace.CurrentCamera
-        local rig = player.Character
-        local root = rig and rig:FindFirstChild("HumanoidRootPart")
-        local skybridge = part:GetAttribute("ChaosSkybridge") == true
-        -- Ordinary collapse warnings are deliberately personal and nearby;
-        -- distant empty platforms must not spam audio across the arena.
-        -- Bridge warnings can travel farther because elevated routes are
-        -- long and the loss of a 49-stud span is more dangerous.
-        local audibleDistance = skybridge and 90 or 26
-        local nearby = root and root:IsA("BasePart")
-            and (root.Position - part.Position).Magnitude <= audibleDistance
-        if camera and nearby
-            and (camera.CFrame.Position - part.Position).Magnitude <= 90
-            and os.clock() - lastCollapseWarningCueAt >= 1.0
-        then
-            lastCollapseWarningCueAt = os.clock()
-            local cue = Instance.new("Sound")
-            cue.Name = skybridge and "SkybridgeOutageWarning"
-                or "PlatformCollapseWarning"
-            cue.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-            cue.Volume = skybridge and 0.23 or 0.18
-            cue.PlaybackSpeed = skybridge and 0.78 or 0.70
-            cue.RollOffMaxDistance = skybridge and 90 or 34
-            cue.RollOffMinDistance = 8
-            cue.SoundGroup = SoundService:FindFirstChild("ChaosSFX")
-            cue.Parent = part
-            cue:Play()
-            Debris:AddItem(cue, 2)
+    local tier = profile()
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local platforms, camera, root = platformsFolder(), workspace.CurrentCamera, activeRoot()
+    for part, record in pairs(bound) do
+        reconcile(part, record, platforms, now, tier, reduced, camera, root)
+    end
+end
+
+local function ensureLoop()
+    if running or next(bound) == nil then return end
+    running = true
+    task.spawn(function()
+        while next(bound) do
+            task.wait(profile().Name == "Low" and 0.12 or 0.075)
+            if next(bound) then reconcileAll() end
         end
-    end
-    if ensureRenderLoop then
-        ensureRenderLoop()
-    end
+        running = false
+    end)
 end
 
-local function disconnectPhysical(part)
-    local connections = physicalConnections[part]
-    if connections then
-        for _, connection in ipairs(connections) do connection:Disconnect() end
-        physicalConnections[part] = nil
-    end
-end
-
-local function releasePart(part)
-    local connection = bound[part]
-    if connection then
-        connection:Disconnect()
-        bound[part] = nil
-    end
-    disconnectPhysical(part)
+local function unbind(part)
+    local record = bound[part]
+    if not record then return end
+    bound[part] = nil
+    for _, connection in ipairs(record.connections) do connection:Disconnect() end
     clearState(part)
 end
 
-local function bindPart(part)
-    if not PlatformVisualRules.ownsPart(part, activePlatforms)
-        or bound[part] then return end
-
-    local function phaseChanged()
-        if part:GetAttribute("CollapsePhase") == "Warning" then
-            if not physicalConnections[part] then
-                local function refresh() refreshPart(part) end
-                physicalConnections[part] = {
-                    part:GetPropertyChangedSignal("CanCollide"):Connect(refresh),
-                    part:GetPropertyChangedSignal("Transparency"):Connect(refresh),
-                }
-            end
-        else
-            disconnectPhysical(part)
-        end
-        refreshPart(part)
+local function bind(part)
+    if bound[part] or not part:IsA("BasePart") then return end
+    local record = {connections = {}}
+    bound[part] = record
+    local function onChange()
+        if bound[part] ~= record then return end
+        reconcile(part, record, platformsFolder(), workspace:GetServerTimeNow(), profile(),
+            player:GetAttribute("ReduceMotion") == true, workspace.CurrentCamera, activeRoot())
     end
-    bound[part] = part:GetAttributeChangedSignal("CollapsePhase"):Connect(phaseChanged)
-    phaseChanged()
+    -- Tag and physical fields can arrive in separate replication steps.
+    table.insert(record.connections, part:GetAttributeChangedSignal("CollapsePhase"):Connect(onChange))
+    table.insert(record.connections, part:GetPropertyChangedSignal("CanCollide"):Connect(onChange))
+    table.insert(record.connections, part:GetPropertyChangedSignal("Transparency"):Connect(onChange))
+    table.insert(record.connections, part.AncestryChanged:Connect(onChange))
+    onChange()
+    ensureLoop()
 end
 
-local function bindPlatformsFolder(platforms)
-    if platforms == activePlatforms then return end
-    if platformsAddedConnection then
-        platformsAddedConnection:Disconnect()
-        platformsAddedConnection = nil
-    end
-    if platformsRemovedConnection then
-        platformsRemovedConnection:Disconnect()
-        platformsRemovedConnection = nil
-    end
-    for part in pairs(bound) do
-        releasePart(part)
-    end
-    -- Also handle already detached tracked parts from previous rounds.
-    for part in pairs(tracked) do
-        clearState(part)
-    end
-
-    activePlatforms = platforms
-    if not platforms then return end
-
-    for _, child in ipairs(platforms:GetChildren()) do
-        bindPart(child)
-    end
-    platformsAddedConnection = platforms.ChildAdded:Connect(bindPart)
-    platformsRemovedConnection = platforms.ChildRemoved:Connect(releasePart)
-end
-
--- React to streaming without WaitForChild timeouts or stale task.defer
--- callbacks. A former map may never rebind after a newer map takes over.
-local observedMap = nil
-local mapAddedConnection = nil
-local mapRemovedConnection = nil
-
-local function findPlatforms(generated)
-    local arena = generated and generated:FindFirstChild("Arena")
-    return arena and arena:FindFirstChild("Platforms") or nil
-end
-
-local function bindGeneratedMap(generated)
-    if observedMap == generated then return end
-    if mapAddedConnection then
-        mapAddedConnection:Disconnect()
-        mapAddedConnection = nil
-    end
-    if mapRemovedConnection then
-        mapRemovedConnection:Disconnect()
-        mapRemovedConnection = nil
-    end
-    bindPlatformsFolder(nil)
-    observedMap = generated
-    if not generated then return end
-
-    mapAddedConnection = generated.DescendantAdded:Connect(function(descendant)
-        if descendant.Name == "Arena" or descendant.Name == "Platforms" then
-            if workspace:FindFirstChild("GeneratedMap") == generated
-                and generated.Parent == workspace then
-                bindPlatformsFolder(findPlatforms(generated))
-            end
-        end
-    end)
-    mapRemovedConnection = generated.DescendantRemoving:Connect(function(descendant)
-        if descendant == activePlatforms or descendant.Name == "Arena" then
-            bindPlatformsFolder(nil)
-        end
-    end)
-    bindPlatformsFolder(findPlatforms(generated))
-end
-
-local function refreshActiveMap()
-    bindGeneratedMap(workspace:FindFirstChild("GeneratedMap"))
-end
-
-workspace.ChildAdded:Connect(function(child)
-    if child.Name == "GeneratedMap" then
-        refreshActiveMap()
-    end
+CollectionService:GetInstanceAddedSignal(TAG):Connect(bind)
+CollectionService:GetInstanceRemovedSignal(TAG):Connect(function(part)
+    unbind(part)
+    if part:IsDescendantOf(workspace) and CollectionService:HasTag(part, TAG) then bind(part) end
 end)
-workspace.ChildRemoved:Connect(function(child)
-    if child.Name == "GeneratedMap" then
-        refreshActiveMap()
-    end
-end)
-
-refreshActiveMap()
-
-ensureRenderLoop = function()
-    if loopStarted then
-        return
-    end
-    loopStarted = true
-
-    task.spawn(function()
-        while next(tracked) ~= nil do
-            local tier = profile()
-            task.wait(tier.Name == "Low" and 0.12 or 0.075)
-            local now = workspace:GetServerTimeNow()
-            local reduced = player:GetAttribute("ReduceMotion") == true
-            for part, state in pairs(tracked) do
-                if PlatformVisualRules.shouldDisplay(part, activePlatforms) then
-                    layout(part, state, now, tier.Name == "Low", reduced)
-                else
-                    clearState(part)
-                end
-            end
-        end
-        loopStarted = false
-    end)
-end
-
-ensureRenderLoop()
+for _, part in ipairs(CollectionService:GetTagged(TAG)) do bind(part) end

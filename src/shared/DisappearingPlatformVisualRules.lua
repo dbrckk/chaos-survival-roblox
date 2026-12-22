@@ -40,4 +40,25 @@ function Rules.layout(width, depth, remaining, fixed, thickness)
         2 * math.sqrt(markX * markX + markZ * markZ), math.atan2(markZ, markX)
 end
 
+-- Use distance to the true oriented deck, not its center: a survivor
+-- at the end of a long bridge still needs the nearby warning.
+function Rules.surfaceDistanceSquared(x, y, z, width, height, depth)
+    local dx = math.max(0, math.abs(x) - width * 0.5)
+    local dz = math.max(0, math.abs(z) - depth * 0.5)
+    local dy = y - height * 0.5
+    return dx * dx + dy * dy + dz * dz
+end
+
+function Rules.drawDistance(tier, alreadyDrawn)
+    local base = tier == "Low" and 66 or (tier == "Medium" and 88 or 112)
+    return base + (alreadyDrawn and 9 or 0)
+end
+
+function Rules.audibleWindow(now, started, deadline, distanceSquared, bridge)
+    local reach = bridge and 24 or 16
+    return finite(now) and finite(started) and finite(deadline)
+        and now >= started - 0.15 and deadline > started and deadline - now >= 0.16
+        and distanceSquared <= reach * reach
+end
+
 return Rules

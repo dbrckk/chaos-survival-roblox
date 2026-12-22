@@ -1,3 +1,7 @@
+## Effondrement : repères détaillés seulement près de l’action
+
+Les plateformes qui vont céder restent orange à distance. Le contour et la croix ne se chargent que près du joueur ou de la caméra. Le son tient compte de la distance au bord du tablier, pas seulement à son centre : il peut avertir un joueur au bout d’une longue passerelle, sans sonner pour une passerelle éloignée. Les délais et les collisions ne changent pas.
+
 ## Tornade : un chevron vers une sortie vérifiée
 
 Si le vent te prend près du bord, le chevron peut indiquer une direction vers une zone moins exposée. Il ne s’affiche que si le trajet reste praticable à pied, sans vide, mur ni autre danger annoncé. En l’air ou sans trajet vérifiable, l’alerte reste visible sans flèche. La force et le mouvement de la tornade ne changent pas.
