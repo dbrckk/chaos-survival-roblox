@@ -1,3 +1,7 @@
+## Transitions : les effets au sol laissent la priorité aux dangers
+
+Les contours du départ et de la ruée finale restent à l’intérieur du plateau. Sur mobile et en mouvement réduit, ils deviennent un seul contour fixe qui s’estompe, sans halo sous les pieds. Ils s’effacent devant une alerte urgente sur mobile, sont absents sous Blackout et ne se rejouent pas pour une arrivée tardive en spectateur. Les vrais repères de danger restent intacts.
+
 ## Spectateur : le nom et les PV suivent la caméra réelle
 
 La fiche n’affiche plus le nom ni les PV d’un survivant si la caméra montre une cinématique ou une autre vue. Quand la caméra rend la main, elle reprend le suivi sans attendre le prochain tick de manche. Si des survivants sont encore en jeu mais que leurs avatars ne sont pas chargés, le jeu le signale sans inventer une cible. Aucun changement de contrôle en partie.
