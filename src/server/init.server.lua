@@ -2146,6 +2146,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             overdrive = overdriveActive,
             overdriveSeconds = overdriveActive and math.max(1, t - overdriveEndRemaining) or 0,
             finalRush = finalRushActive,
+            skyNetworkCue = SkySpineSwitchyard.roundCue(
+                ctx, finalRushActive, workspace:GetServerTimeNow()),
             challengeId = roundChallenge.Id,
             challengeTitle = roundChallenge.Title,
             challengeShort = roundChallenge.Short,

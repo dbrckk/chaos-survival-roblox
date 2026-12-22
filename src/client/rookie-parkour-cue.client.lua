@@ -11,6 +11,7 @@ local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
 local JumpRouteClearance = require(ReplicatedStorage.Shared.JumpRouteClearance)
 local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
 local RoundCircuit = require(ReplicatedStorage.Shared.RoundCircuit)
+local SkyNetworkPresentation = require(ReplicatedStorage.Shared.SkyNetworkPresentation)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local HAZARD_OWNER = "imminent-hazard"
 
@@ -82,6 +83,7 @@ end
 local marker
 local caption
 local currentTarget
+local currentWalkingFill
 local showingLavaAscent = false
 local showingChallengeGuide = false
 local targetConnections = {}
@@ -124,6 +126,7 @@ local function hide()
         marker.Adornee = nil
     end
     currentTarget = nil
+    currentWalkingFill = nil
     showingLavaAscent = false
     showingChallengeGuide = false
 end
@@ -852,6 +855,14 @@ local function update()
         return rookie, collapseEscape
     end
 
+    local walkingFill
+    if not collapseEscape and not lavaClimbActive and not parkourGoal
+        and (hint == (french and "SAUT SUIVANT  ↑" or "NEXT JUMP  ↑")
+            or hint == (french and "REPRENDS LE PARCOURS  ↑" or "RESUME THE ROUTE  ↑")) then
+        walkingFill = SkyNetworkPresentation.connectedFill(arena, from, target)
+        if walkingFill then hint = french and "PASSE À PIED  ↑" or "WALK ACROSS  ↑" end
+    end
+
     -- Only standard jump/recovery cues announce the late precision grade.
     -- Never replace cargo objectives, fork choices or an emergency
     -- safe-detour hint. Reuse the one existing depth-tested BillboardGui.
@@ -889,9 +900,10 @@ local function update()
         caption.TextColor3 = guideColor
     end
     if caption.Text ~= hint then caption.Text = hint end
-    if currentTarget ~= target then
+    if currentTarget ~= target or currentWalkingFill ~= walkingFill then
         hide()
         currentTarget = target
+        currentWalkingFill = walkingFill
         sign.Adornee = target
         sign.StudsOffsetWorldSpace = typeof(rampStart) == "Vector3"
             and (rampStart + Vector3.new(0, 3.1, 0) - target.Position)
@@ -899,6 +911,17 @@ local function update()
         local targetParent = target.Parent
         watchTarget(target, targetParent == platforms
             or (targetParent ~= nil and targetParent == arena:FindFirstChild("HelixCircuit")))
+        if walkingFill then
+            local function invalidateWalk()
+                if currentWalkingFill == walkingFill
+                    and SkyNetworkPresentation.connectedFill(arena, from, target) ~= walkingFill then
+                    hide()
+                end
+            end
+            table.insert(targetConnections, walkingFill.AncestryChanged:Connect(invalidateWalk))
+            table.insert(targetConnections, walkingFill:GetPropertyChangedSignal("CanCollide"):Connect(invalidateWalk))
+            table.insert(targetConnections, walkingFill:GetPropertyChangedSignal("Transparency"):Connect(invalidateWalk))
+        end
     end
     showingLavaAscent = lavaAscent
     showingChallengeGuide = challengeGuide

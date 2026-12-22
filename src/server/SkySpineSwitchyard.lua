@@ -4,6 +4,7 @@
 -- All 26 original solid decks remain server-owned and collision-authoritative.
 -- One shared activation / no new remotes / no paid reward / no client trust.
 local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local shared = ReplicatedStorage:FindFirstChild("Shared")
 local themeModule = shared and shared:FindFirstChild("VisualTheme")
@@ -175,6 +176,7 @@ local function station(folder, deck, step, theme)
     prompt.RequiresLineOfSight = false
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.Parent = core
+    CollectionService:AddTag(prompt, "ChaosSkyNetworkCopy")
     local gui = Instance.new("BillboardGui")
     gui.Name = "SkySpineSwitchyardStatus"
     gui.Size = UDim2.fromOffset(160, 38)
@@ -195,6 +197,7 @@ local function station(folder, deck, step, theme)
     label.TextColor3 = theme.Accent
     label.Text = "3 SKY ROUTES\nHOLD TO LINK"
     label.Parent = gui
+    CollectionService:AddTag(label, "ChaosSkyNetworkCopy")
     local rounded = Instance.new("UICorner")
     rounded.CornerRadius = UDim.new(0, 8)
     rounded.Parent = label
@@ -393,11 +396,6 @@ function SkySpineSwitchyard.start(ctx)
         -- passage the bridges NEVER vanish during the round. Other
         -- humans/bots cannot repeatedly activate or duplicate a reward.
         round.joined = true
-        folder:SetAttribute("SkySpineConnected", true)
-        folder:SetAttribute("SkyNetworkConnected", true)
-        folder:SetAttribute("SkySpineActivatedByBot", fromBot == true)
-        folder:SetAttribute("SkySpineActivatedAt",
-            workspace:GetServerTimeNow())
         for _, bridge in ipairs(bridges) do
             bridge.CanCollide = true
             bridge.CanQuery = true
@@ -410,6 +408,14 @@ function SkySpineSwitchyard.start(ctx)
                 item.Transparency = 0.20
             end
         end
+        local openedAt = workspace:GetServerTimeNow()
+        folder:SetAttribute("SkySpineActivatedByBot", fromBot == true)
+        folder:SetAttribute("SkySpineActivatedAt", openedAt)
+        folder:SetAttribute("SkySpineConnected", true)
+        folder:SetAttribute("SkyNetworkConnected", true)
+        round.opened = {openedAt = openedAt, byBot = fromBot == true,
+            userId = not fromBot and actor.UserId or nil,
+            roundNumber = ctx.RoundNumber, gaps = #bridges}
         for _, control in ipairs(commands) do
             control.prompt.Enabled = false
             control.label.Text = fromBot
@@ -435,6 +441,27 @@ function SkySpineSwitchyard.start(ctx)
         end
     end
     return 9
+end
+
+-- Piggyback on the existing round snapshot. Once the final rush
+-- starts, the console can no longer promise an action the server refuses.
+function SkySpineSwitchyard.roundCue(ctx, finalRush, now)
+    local round = activeRound
+    if not round or round.ctx ~= ctx or not round.active or not round.folder.Parent then return nil end
+    if finalRush then
+        if not round.joined and not round.closedForRush then
+            round.closedForRush = true
+            for _, command in ipairs(round.commands) do
+                command.prompt.Enabled = false
+                command.claim, command.claimUntil = nil, 0
+                command.label.Text = "FINAL RUSH\nCONSOLES CLOSED"
+            end
+        end
+        return nil
+    end
+    local opened = round.opened
+    if opened and now >= opened.openedAt and now - opened.openedAt < 4.5 then return opened end
+    return nil
 end
 
 -- A bot may request a command only while physically standing on

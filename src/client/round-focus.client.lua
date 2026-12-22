@@ -12,6 +12,7 @@ local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
 local RoundCircuit = require(ReplicatedStorage.Shared.RoundCircuit)
 local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local SkyNetworkPresentation = require(ReplicatedStorage.Shared.SkyNetworkPresentation)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -505,6 +506,8 @@ local function refresh()
     local speedStatus = not rookieRound and state.doubleChaos ~= true
         and SpeedSurgeFeedback.statusKey(primaryId, state.speedTempoPhase, tonumber(state.seconds))
         or nil
+    local networkCue = state.skyNetworkCue and SkyNetworkPresentation.cueKey(
+        state.skyNetworkCue, state.roundNumber, player.UserId, workspace:GetServerTimeNow())
     if state.finalRush then
         text = CoreLocalization.text(
             localeId,
@@ -538,6 +541,9 @@ local function refresh()
     elseif not rookieRound and state.doubleCollapseUnlocked == true then
         text = CoreLocalization.text(localeId, "DOUBLE_COLLAPSE")
         color = UITheme.Colors.Orange
+    elseif networkCue then
+        text = CoreLocalization.text(localeId, networkCue)
+        color = UITheme.Colors.Green
     elseif not state.doubleChaos and introAction then
         -- First-time players also need one concrete, enabled map action:
         -- climb, move or activate a real arena mechanism. The server

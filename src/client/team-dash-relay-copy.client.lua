@@ -51,3 +51,4 @@ end
 
 bindTag("ChaosTeamDashRelayCopy", CoreLocalization.teamRelayCopy)
 bindTag("ChaosBlastShieldCopy", CoreLocalization.blastShieldCopy)
+bindTag("ChaosSkyNetworkCopy", CoreLocalization.skyNetworkCopy)

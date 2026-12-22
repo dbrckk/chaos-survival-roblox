@@ -1,3 +1,7 @@
+## Coopération : trois passerelles reliées d’un geste
+
+Le HUD confirme quand un joueur ou un bot a réellement raccordé les trois parcours aériens. Le guide indique de passer à pied seulement si le tablier correspondant est bien chargé et solide. Les quatre consoles sont localisées et ne proposent plus une activation refusée en ruée finale. [Règles et vérifications](docs/PASSERELLES_COOP_CHAOS_SURVIVAL_2026-12-22.md).
+
 ## Tower Run : un compte à rebours au bon portillon
 
 Le panneau d’une passerelle annonce le temps avant la montée du portillon, puis le temps à attendre pendant qu’il bloque le passage. Il n’apparaît que près de la passerelle concernée, à la bonne hauteur. Les alertes de survie restent prioritaires. [Règles et vérifications](docs/PORTILLONS_TOWER_RUN_2026-12-22.md).
@@ -700,7 +704,7 @@ The new **source-only** polish cuts world 3D sign distance, renders Sky Spine si
 
 Every 320×320 arena now has a **third genuinely collidable 200+ stud sky bridge** crossing PERPENDICULAR to the previous twin sky promenades. Ten permanently safe 12-stud landing decks create an H-shaped elevated parkour network with two playable junctions. Each world has an **original monumental sky fortress** (radar, cargo hoist, routing fins, orbital core or storm crane), engineered trim and navigation.
 
-**Real environmental interaction:** from either of two elevated command machines, a human or physically present bot can hold a Roblox prompt for 0.7 s to **turn nine previously open 2.4-stud sky gaps into an ACTUAL solid continuous rescue crossing** for ALL eight participants, for the rest of that round. Before activation, the ten permanent decks remain jumpable. No temporary walkway can vanish under a running player; no extra pay-to-win or teleport. [Complete design, safety and release criteria](docs/SKY_SPINE_COOPERATIVE_INTERCHANGE_2026-11-02.md). **Code is not public until next exact-SHA Cloud/Android release certification and actual publish.**
+**Real environmental interaction:** from any of four elevated consoles, a human or physically present bot can hold a Roblox prompt for 0.7 s to **fill 23 true gaps across three connected walkways** for all eight participants, for the rest of the round. Before activation, the original permanent decks remain jumpable. No temporary walkway can vanish under a running player; no extra pay-to-win or teleport. [Complete design, safety and release criteria](docs/SKY_SPINE_COOPERATIVE_INTERCHANGE_2026-11-02.md). **Code is not public until next exact-SHA Cloud/Android release certification and actual publish.**
 
 ## Public experience status
 

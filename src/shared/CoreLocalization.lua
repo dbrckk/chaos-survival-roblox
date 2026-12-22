@@ -264,6 +264,9 @@ local TEXT = {
         PRACTICE_BOOST = "TRY BOOST",
         PRACTICE_BOOST_APPLIED = "BOOST ACTIVATED",
         ESCAPE_PAD = "ESCAPE PAD",
+        SKY_NETWORK_OPEN = "3 SKY ROUTES OPEN",
+        SKY_NETWORK_ALLY_OPENED = "ALLY OPENED 3 ROUTES",
+        SKY_NETWORK_YOU_OPENED = "YOU LINKED 3 ROUTES",
         TOWER_SHUTTER_WARNING = "GATE RISING  •  JUMP / WAIT",
         TOWER_SHUTTER_GET_READY = "GATE ABOUT TO RISE",
         TOWER_SHUTTER_MOVING = "MOVING GATE  •  WAIT",
@@ -628,6 +631,9 @@ local TEXT = {
         PRACTICE_BOOST = "ESSAIE LE BOOST",
         PRACTICE_BOOST_APPLIED = "BOOST ACTIVÉ",
         ESCAPE_PAD = "PAD D'ÉVASION",
+        SKY_NETWORK_OPEN = "3 PASSERELLES OUVERTES",
+        SKY_NETWORK_ALLY_OPENED = "ALLIÉ : 3 PONTS OUVERTS",
+        SKY_NETWORK_YOU_OPENED = "TU AS RELIÉ 3 PONTS",
         TOWER_SHUTTER_WARNING = "PORTILLON  •  SAUTE / ATTENDS",
         TOWER_SHUTTER_GET_READY = "PORTILLON PRÊT À MONTER",
         TOWER_SHUTTER_MOVING = "PORTILLON EN MOUVEMENT",
@@ -1265,6 +1271,19 @@ function CoreLocalization.blastShieldCopy(value)
     amount = string.match(value, "^TEAM LINK ACTIVE\n(%d+) HP SAVED$")
     if amount then return "LIAISON ACTIVE\n" .. amount .. " PV PRÉSERVÉS" end
     return value
+end
+
+local SKY_NETWORK_FR = {
+    ["CONNECT 3 SKY ROUTES"] = "Relier les 3 passerelles",
+    ["TEAM SKY NETWORK"] = "Réseau de passerelles",
+    ["3 SKY ROUTES\nHOLD TO LINK"] = "3 PASSERELLES\nMAINTIENS POUR RELIER",
+    ["ALLY LINKED\n3 SKY ROUTES"] = "3 PASSERELLES RELIÉES\nPAR UN ALLIÉ",
+    ["NETWORK LINKED\n3 SKY ROUTES"] = "RÉSEAU ACTIF\n3 PASSERELLES RELIÉES",
+    ["FINAL RUSH\nCONSOLES CLOSED"] = "RUÉE FINALE\nCONSOLES FERMÉES",
+}
+
+function CoreLocalization.skyNetworkCopy(value)
+    return SKY_NETWORK_FR[value] or value
 end
 
 -- Server mechanic IDs are stable English tokens. Translate only the short
