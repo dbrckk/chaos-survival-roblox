@@ -1,3 +1,7 @@
+## Arène rétrécissante : distinguer le bord d’un palier qui cède
+
+Un palier haut et stable continue de masquer l’alerte du sol. S’il commence à céder, le bandeau l’indique à la place du conseil « Rejoins le centre », sans suggérer de courir dans le vide. En saut, il indique de viser l’intérieur. Après une élimination, le suivi du bord s’arrête en mode spectateur. Les collisions et le rythme du rétrécissement ne changent pas.
+
 ## Partage : capturer le bon résultat
 
 Le bouton de partage attend le résultat personnel de la manche affichée. Une capture inachevée est abandonnée en quittant les résultats ; elle ne peut pas ouvrir par surprise un menu de partage au milieu de la partie suivante. Si une capture échoue ou arrive hors délai, le bouton redevient utilisable.
