@@ -1,3 +1,7 @@
+## Nouvelle manche : de la récap au prochain danger
+
+Le panneau 3D annonce l’arène avant le vote et sépare le résultat précédent de la manche suivante. À la clôture du vote, il montre le danger choisi et une tactique courte ; si la carte doit basculer vers Classic, le nom change immédiatement. Les effets de départ et de sprint final restent sur le bon terrain et s’effacent lorsque le mobile dégrade les effets facultatifs. Pas de changement de dégâts, de durée ou de progression.
+
 ## Première partie : essayer un geste utile sans attendre
 
 En arrivant au milieu d’une manche, le mode Entraînement signale une vraie dalle de boost accessible dans le hall. La consigne suit le repère dès que le joueur atterrit ou reprend sa caméra. Dans les cinq dernières secondes, elle annonce la prochaine manche plutôt que d’envoyer le joueur chercher une dalle. La prochaine manche reste automatique : aucun menu, récompense ou accès forcé. [Protocole de validation à 0 €](docs/FIRST_SESSION_PLAYTEST.md).

@@ -27,7 +27,8 @@ local voteOptions = nil
 local voteSerial = nil
 local confirmedVote = nil
 local upcomingArena = nil
-local selectedHazard = nil
+local selectedHazardId = nil
+local resultRendered, feedbackRendered
 local preparingArena = false
 local intermissionSeconds = nil
 local latestRecap = nil
@@ -68,6 +69,7 @@ local function clear()
     wasVisible = false
     lastGlyphHazard = nil
     lastGlyphColor = nil
+    resultRendered, feedbackRendered = nil, nil
 end
 
 local function renderGlyph(container, hazardId, color)
@@ -261,24 +263,26 @@ end
 
 local function shouldShow()
     return ResultPresentation.showLobbyRecap(currentPhase, latestRecap)
-        or (currentPhase == "intermission" and (voteOptions ~= nil or preparingArena))
+        or (currentPhase == "intermission"
+            and (upcomingArena ~= nil or voteOptions ~= nil or preparingArena))
 end
 
 local function refreshNextStep()
     if not nextStep then return end
-    if not latestRecap then
-        upcomingLabel.Text = CoreLocalization.text(localeId, "RECAP_AUTO_ENTRY")
-    else
-        upcomingLabel.Text = upcomingArena
-            and CoreLocalization.text(localeId, "RECAP_NEXT_ARENA", upcomingArena)
-            or CoreLocalization.text(localeId, "RECAP_NEXT_ROUND_LABEL")
-    end
+    local admittedProfile = player:GetAttribute("DataLoaded") == true
+    upcomingLabel.Text = upcomingArena
+        and CoreLocalization.text(localeId, "RECAP_NEXT_ARENA", upcomingArena)
+        or CoreLocalization.text(localeId, "RECAP_NEXT_ROUND_LABEL")
+
     local action, detail, selected = "RECAP_NEXT_UP", intermissionSeconds or 0, false
-    if preparingArena then
-        action = selectedHazard and "RECAP_CONFIRMED_HAZARD" or "PREPARING_NEXT_ARENA"
-        detail = selectedHazard
-    elseif player:GetAttribute("DataLoaded") ~= true then
-        action = "RECAP_LOADING_PROFILE"
+    if not admittedProfile then
+        if player:GetAttribute("DataLoadFailed") == true then
+            action = "RECAP_PREPARING_TEMP_PROFILE"
+        else
+            action = "RECAP_LOADING_PROFILE"
+        end
+    elseif preparingArena then
+        action = "PREPARING_NEXT_ARENA"
     elseif voteOptions then
         if confirmedVote then
             action = intermissionSeconds and "RECAP_YOUR_VOTE_SECONDS" or "RECAP_YOUR_VOTE"
@@ -308,7 +312,15 @@ local function refresh()
     end
     refreshNextStep()
 
-    if latestRecap and hazard and meta and accent then
+    local showRecap = ResultPresentation.showLobbyRecap(currentPhase, latestRecap)
+        and not voteOptions and not preparingArena
+    local feedback = showRecap and latestRecap.personalFeedback or nil
+    if showRecap and personalReceiptRound == latestRecap.roundNumber then
+        feedback = personalReceipt
+    end
+
+    if showRecap and (resultRendered ~= latestRecap or feedbackRendered ~= feedback) then
+        resultRendered, feedbackRendered = latestRecap, feedback
         local ids = type(latestRecap.disasterIds) == "table"
             and latestRecap.disasterIds
             or {}
@@ -340,10 +352,6 @@ local function refresh()
         -- Fallback uses the server's frozen participant/survivor rosters;
         -- a later same-round personal receipt adds the real death cause.
         -- Neither path claims Coins, XP or victory for a spectator.
-        local feedback = latestRecap.personalFeedback
-        if personalReceiptRound == latestRecap.roundNumber then
-            feedback = personalReceipt
-        end
         title.Text = ResultPresentation.lobbyReplayCue(feedback, localeId)
             or CoreLocalization.text(localeId, "LAST_CHAOS")
 
@@ -360,14 +368,21 @@ local function refresh()
         end
     end
 
-    if not latestRecap then
+    if not showRecap then
+        resultRendered, feedbackRendered = nil, nil
+        local chosen = preparingArena and selectedHazardId or nil
+        local chosenName = chosen and CoreLocalization.hazardName(localeId, chosen)
+        local newHazard = chosenName and chosen or (confirmedVote and confirmedVote.id)
         title.Text = CoreLocalization.text(localeId, "RECAP_NEXT_ROUND_LABEL")
-        hazard.Text = upcomingArena or CoreLocalization.text(localeId, "RECAP_NEXT_UP")
-        meta.Text = CoreLocalization.text(localeId, "SPLASH_RULE")
-        local newHazard = confirmedVote and confirmedVote.id
+        hazard.Text = chosenName or upcomingArena or CoreLocalization.text(localeId, "RECAP_NEXT_UP")
+        local tactic = chosenName and CoreLocalization.voteTactic(localeId, chosen, true)
+        meta.Text = tactic or (chosenName and upcomingArena)
+            or CoreLocalization.text(localeId, "SPLASH_RULE")
         local color = UITheme.disasterAccent(newHazard, UITheme.Colors.Cyan)
         accent.BackgroundColor3 = color
+        meta.TextColor3 = color
         renderGlyph(glyphCanvas, newHazard, color)
+        survivorFill.Size = UDim2.fromScale(0, 1)
     end
 
     if player:GetAttribute("ReduceMotion") == true then
@@ -425,8 +440,8 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
     voteSerial = nextSerial
     upcomingArena = phase == "intermission" and type(state.arenaName) == "string"
         and CoreLocalization.arenaName(localeId, state.arenaName, state.arenaName) or nil
-    selectedHazard = preparingArena and type(state.selectedDisasterId) == "string"
-        and CoreLocalization.hazardName(localeId, state.selectedDisasterId) or nil
+    selectedHazardId = preparingArena and type(state.selectedDisasterId) == "string"
+        and state.selectedDisasterId or nil
     local seconds = tonumber(state.seconds)
     intermissionSeconds = phase == "intermission" and seconds
         and seconds > 0 and seconds < math.huge
@@ -483,7 +498,7 @@ player:GetAttributeChangedSignal("RoundEliminationHint"):Connect(function()
     end
 end)
 
-for _, attribute in ipairs({"Games", "DataLoaded", "ReduceMotion"}) do
+for _, attribute in ipairs({"DataLoaded", "DataLoadFailed", "ReduceMotion"}) do
     local attributeName = attribute
     player:GetAttributeChangedSignal(attributeName):Connect(refresh)
 end

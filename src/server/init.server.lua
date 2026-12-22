@@ -2374,17 +2374,20 @@ while true do
     local roundSettings = SoloRules.resolve(Config, #contestants)
     roundSettings.ArenaName = arenaDefinition and arenaDefinition.Name or currentArenaVariant
 
-    broadcast({
-        phase = "intermission",
-        preparingArena = true,
-        ballotSerial = ballotSerial,
-        selectedDisasterId = selected.Id,
-        title = "PREPARING THE ARENA",
-        hint = "The vote is closed. Get ready to move!",
-        seconds = 0,
-        soloMode = roundSettings.Solo,
-        arenaName = roundSettings.ArenaName,
-    })
+    local function broadcastArenaPreparation()
+        broadcast({
+            phase = "intermission",
+            preparingArena = true,
+            ballotSerial = ballotSerial,
+            selectedDisasterId = selected.Id,
+            title = "PREPARING THE ARENA",
+            hint = "The vote is closed. Get ready to move!",
+            seconds = 0,
+            soloMode = roundSettings.Solo,
+            arenaName = roundSettings.ArenaName,
+        })
+    end
+    broadcastArenaPreparation()
 
     local arenaBuilt, arenaBuildError = pcall(
         MapBuilder.buildArena,
@@ -2406,6 +2409,7 @@ while true do
             currentArenaVariant = "Classic"
             local fallbackDefinition = ArenaVariants.get("Classic")
             roundSettings.ArenaName = fallbackDefinition and fallbackDefinition.Name or "Classic"
+            broadcastArenaPreparation()
         else
             warn("Classic arena fallback failed:", fallbackError)
             broadcast({

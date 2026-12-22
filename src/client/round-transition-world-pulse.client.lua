@@ -27,11 +27,13 @@ local function clearPulses()
     folder:ClearAllChildren()
 end
 
-local function arenaBase()
+local function arenaBase(expectedVariant)
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
-    local base = arena and arena:FindFirstChild("Base")
-    return base and base:IsA("BasePart") and base or nil
+    if type(expectedVariant) ~= "string" or not arena
+        or arena:GetAttribute("VariantId") ~= expectedVariant then return nil end
+    local base = arena:FindFirstChild("Base")
+    return base and base:IsA("BasePart") and base.CanCollide and base or nil
 end
 
 local function eligible()
@@ -44,7 +46,8 @@ local function eligible()
 end
 
 local function pulseArena(state, finalRush, epoch)
-    local base = arenaBase()
+    local variant = state.arenaId
+    local base = arenaBase(variant)
     if not base or not eligible() then return end
     local ids = type(state.disasterIds) == "table" and state.disasterIds or {}
     -- Don't paint artificial light across the deck in Blackout. The actual
@@ -53,7 +56,9 @@ local function pulseArena(state, finalRush, epoch)
 
     local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
     local reduced = player:GetAttribute("ReduceMotion") == true
-    local quiet = touch or reduced or tier.Name == "Low"
+    local pressure = tonumber(player:GetAttribute("OptionalVfxPressure")) or 0
+    if pressure >= 2 then return end
+    local quiet = touch or reduced or tier.Name == "Low" or pressure >= 1
     local frame = base.CFrame * CFrame.new(0, base.Size.Y * 0.5 + 0.22, 0)
     -- Fit the short axis on rectangular decks. Leave room for the tangential
     -- pieces themselves, not just for their centers.
@@ -70,7 +75,7 @@ local function pulseArena(state, finalRush, epoch)
         local secondColor = finalRush and UITheme.Colors.Red
             or UITheme.disasterAccent(ids[2], UITheme.Colors.Violet)
         task.delay(0.09, function()
-            if epoch ~= transitionEpoch or previousPhase ~= "round" or base ~= arenaBase()
+            if epoch ~= transitionEpoch or previousPhase ~= "round" or base ~= arenaBase(variant)
                 or not eligible() then return end
             CinematicPulseRingKit.emit(folder,
                 finalRush and "FinalRushArenaPulseRed" or "RoundStartArenaPulseSecondary",
@@ -118,6 +123,9 @@ player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
 end)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(clearPulses)
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(clearPulses)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if (tonumber(player:GetAttribute("OptionalVfxPressure")) or 0) >= 1 then clearPulses() end
+end)
 if touch then
     MobileHudNotices.Changed:Connect(function(owner)
         if owner == "imminent-hazard" then clearPulses() end
