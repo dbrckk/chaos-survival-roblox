@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
@@ -19,11 +20,14 @@ folder.Name = "ResultConstellationLocal"
 folder.Parent = workspace
 
 local trackedAttachments = {}
-local previousPhase = "waiting"
+local touchDevice = UserInputService.TouchEnabled
+local rendered
+local animatedRound
 local lastState = nil
 local buildToken = 0
 
 local function clear()
+    rendered = nil
     buildToken += 1
     for _, attachment in ipairs(trackedAttachments) do
         if attachment and attachment.Parent then
@@ -89,18 +93,19 @@ local function collectSurvivors(state, budget)
         end
     end
 
+    local slots = ResultPresentation.resultAISlots(state)
     local aiFolder = workspace:FindFirstChild("AISurvivors")
-    if aiFolder then
+    if aiFolder and next(slots) ~= nil then
         local ai = {}
         for _, model in ipairs(aiFolder:GetChildren()) do
-            if model:IsA("Model") and model:GetAttribute("AISurvivor") == true then
+            local slot = tonumber(model:GetAttribute("AISurvivorSlot"))
+            if slot and slots[slot] and model:IsA("Model")
+                and model:GetAttribute("AISurvivor") == true
+                and model:GetAttribute("AISurvivorInRound") == true then
                 local root = validModel(model)
                 if root then
                     table.insert(ai, {
-                        slot = math.max(
-                            0,
-                            math.floor(tonumber(model:GetAttribute("AISurvivorSlot")) or 0)
-                        ),
+                        slot = slot,
                         model = model,
                         root = root,
                     })
@@ -180,7 +185,7 @@ local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
     gui.Adornee = centerAnchor
     gui.AlwaysOnTop = false
     gui.LightInfluence = 0
-    gui.Size = UDim2.fromOffset(360, 86)
+    gui.Size = touchDevice and UDim2.fromOffset(256, 64) or UDim2.fromOffset(360, 86)
     gui.StudsOffsetWorldSpace = Vector3.new(0, 8.6, 0)
     gui.MaxDistance = 170
     gui.Parent = centerAnchor
@@ -199,7 +204,7 @@ local function addGroupLabel(centerAnchor, state, survivorCount, accentColor)
     title.Size = UDim2.fromScale(0.66, 0.38)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBlack
-    title.Text = survivorCount == 1
+    title.Text = (state.soleSurvivorUserId ~= nil or state.soleSurvivorAISlot ~= nil)
         and CoreLocalization.text(localeId, "RESULT_SOLE_SURVIVOR")
         or CoreLocalization.text(localeId, "RESULT_SURVIVOR_COUNT", survivorCount)
     title.TextColor3 = accentColor
@@ -278,7 +283,7 @@ local function addSurvivorPedestal(item, accentColor, secondaryColor, tier, redu
         ):Play()
     end
 
-    if tier.Name == "High" then
+    if tier.Name == "High" and not touchDevice then
         local light = Instance.new("PointLight")
         light.Name = "ResultPedestalGlow"
         light.Color = ring.Color
@@ -393,38 +398,57 @@ local function addResultArchitecture(
 end
 
 local function rebuild(state)
-    clear()
-    lastState = state
-
-    if not state or tostring(state.phase or "") ~= "result" then
-        return
-    end
-
     local generated = workspace:FindFirstChild("GeneratedMap")
     local arena = generated and generated:FindFirstChild("Arena")
     local base = arena and arena:FindFirstChild("Base")
-    if not arena or not base or not base:IsA("BasePart") then
+    if not base or not base:IsA("BasePart") then
+        if rendered then clear() end
         return
     end
 
-    local tier = VfxQuality.get(player:GetAttribute("VfxQualityTier"))
-    local reducedMotion = player:GetAttribute("ReduceMotion") == true
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
+    local reduced = player:GetAttribute("ReduceMotion") == true
     local budget = ResultPresentation.constellationBudget(tier.Name)
-    local survivors = collectSurvivors(state, budget)
+    local survivors = collectSurvivors(state, touchDevice and math.min(3, budget) or budget)
     if #survivors == 0 then
+        if rendered then clear() end
         return
     end
 
-    buildToken += 1
+    local number = tonumber(state.roundNumber) or 0
+    local count = tonumber(state.survivorsAlive)
+    if not count or count < 1 or count > 8 or count ~= math.floor(count) then
+        -- Never substitute the count of locally streamed/rendered avatars.
+        if rendered then clear() end
+        return
+    end
+    local champion = state.soleSurvivorUserId ~= nil or state.soleSurvivorAISlot ~= nil
+    if rendered and rendered.base == base and rendered.round == number
+        and rendered.count == count and rendered.champion == champion
+        and rendered.tier == tier and rendered.reduced == reduced
+        and #rendered.survivors == #survivors then
+        local unchanged = true
+        for index, survivor in ipairs(survivors) do
+            local prior = rendered.survivors[index]
+            if prior.key ~= survivor.key or prior.root ~= survivor.root then
+                unchanged = false
+                break
+            end
+        end
+        if unchanged then return end
+    end
+    clear()
+    rendered = {base = base, round = number, count = count, champion = champion,
+        tier = tier, reduced = reduced, survivors = survivors}
+    -- Late-streamed avatars may update links, but never replay the intro.
+    local reducedMotion = reduced or touchDevice or animatedRound == number
+    animatedRound = number
+
     local token = buildToken
     local variant = tostring(arena:GetAttribute("VariantId") or state.arenaId or "Classic")
     local theme = VisualTheme.arena(variant)
-    local accentColor = #survivors == 1
-        and UITheme.Colors.Gold
-        or theme.Accent
-    local secondaryColor = #survivors == 1
-        and UITheme.Colors.Cyan
-        or theme.Secondary
+    local accentColor = champion and UITheme.Colors.Gold or theme.Accent
+    local secondaryColor = champion and UITheme.Colors.Cyan or theme.Secondary
 
     local center = base.Position
         + Vector3.new(0, base.Size.Y * 0.5 + 0.15, 0)
@@ -476,7 +500,7 @@ local function rebuild(state)
         secondaryColor,
         tier,
         reducedMotion,
-        #survivors
+        count
     )
 
     local centerAnchor = Instance.new("Part")
@@ -495,7 +519,7 @@ local function rebuild(state)
     hubAttachment.Name = "ResultConstellationHub"
     hubAttachment.Parent = centerAnchor
 
-    addGroupLabel(centerAnchor, state, #survivors, accentColor)
+    addGroupLabel(centerAnchor, state, count, accentColor)
 
     for index, item in ipairs(survivors) do
         if token ~= buildToken then
@@ -542,33 +566,20 @@ local function rebuild(state)
 end
 
 stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotOrder).observer(function(state)
-    local phase = tostring(state.phase or "waiting")
     lastState = state
-
-    if phase == "result" and previousPhase ~= "result" then
-        task.delay(0.10, function()
-            if lastState == state then
-                rebuild(state)
-            end
-        end)
-    elseif phase ~= "result" and previousPhase == "result" then
-        clear()
+    if state.phase == "result" then
+        rebuild(state)
+    else
+        if rendered then clear() end
+        animatedRound = nil
     end
-
-    previousPhase = phase
 end))
 
-player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
-    if lastState and tostring(lastState.phase or "") == "result" then
-        rebuild(lastState)
-    end
-end)
-
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
-    if lastState and tostring(lastState.phase or "") == "result" then
-        rebuild(lastState)
-    end
-end)
+for _, key in ipairs({"VfxQualityTier", "ReduceMotion"}) do
+    player:GetAttributeChangedSignal(key):Connect(function()
+        if lastState and lastState.phase == "result" then rebuild(lastState) end
+    end)
+end
 
 workspace.ChildRemoved:Connect(function(child)
     if child.Name == "GeneratedMap" then

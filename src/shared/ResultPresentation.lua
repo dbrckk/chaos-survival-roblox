@@ -474,6 +474,24 @@ function ResultPresentation.title(feedback, localeId)
     return title
 end
 
+function ResultPresentation.resultAISlots(state)
+    local slots = {}
+    if type(state.survivorAISlots) == "table" then
+        for _, slot in ipairs(state.survivorAISlots) do
+            if type(slot) == "number" and slot >= 1 and slot <= 7
+                and slot == math.floor(slot) then
+                slots[slot] = true
+            end
+        end
+    else
+        local slot = state.soleSurvivorAISlot
+        if type(slot) == "number" and slot >= 1 and slot <= 7 and slot == math.floor(slot) then
+            slots[slot] = true
+        end
+    end
+    return slots
+end
+
 -- One authoritative, testable choice of player-facing survivor identity.
 -- Real last survivor requires the server's soleSurvivorUserId; surviving
 -- alone in a one-contestant game must never grant the champion title.

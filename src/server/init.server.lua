@@ -2641,7 +2641,8 @@ while true do
             function(player) return player.Parent == Players end, alive
         )
     local survivors = #survivorUserIds
-    local aiSurvivorsAtFinish = AISurvivorService.aliveRoundCount()
+    local survivorAISlots = AISurvivorService.aliveRoundSlots()
+    local aiSurvivorsAtFinish = #survivorAISlots
     local feedbackDisasterName = selectedSet[1].Name
     if #selectedSet > 1 then
         feedbackDisasterName = selectedSet[1].Name .. " + " .. selectedSet[2].Name
@@ -2656,9 +2657,7 @@ while true do
         plannedSeconds = roundSettings.RoundSeconds,
         participantUserIds = participantUserIds,
         survivorUserIds = survivorUserIds,
-        aiSurvivorsAlive = aiSurvivorsAtFinish,
-        soleAliveAISlot = aiSurvivorsAtFinish == 1
-            and AISurvivorService.soleAliveRoundSlot() or nil,
+        survivorAISlots = survivorAISlots,
         contestantCount = #contestants + AISurvivorService.roundRosterCount(),
         doubleChaos = #selectedSet > 1,
         fusionName = fusionName,

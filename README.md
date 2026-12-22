@@ -1,3 +1,7 @@
+## Résultats : un seul décompte, même quand les avatars chargent
+
+La célébration utilise la liste des survivants confirmée par le serveur, bots compris. Le panneau affiche le total réel, pas le nombre d’avatars visibles : un seul avatar chargé ne suffit plus à afficher « Dernier survivant ». Les badges restent derrière les murs. Sur mobile, le cercle ne relie pas plus de trois avatars et ne rejoue pas son animation quand un avatar se charge.
+
 ## Audio du personnage : appuis et réceptions plus lisibles
 
 Les pas et les réceptions du personnage local suivent désormais le volume des effets, sans écraser la variation de volume calculée par Roblox. Le bois et la céramique ont des traitements acoustiques distincts. En l’air, la résonance du dernier appui n’est plus réinitialisée ; elle change au contact suivant. La musique reste indépendante.

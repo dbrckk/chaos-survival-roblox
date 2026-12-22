@@ -7087,6 +7087,21 @@ function AISurvivorService.aliveRoundCount()
     return count
 end
 
+-- Snapshot the actual result seats, not every live rig in the AI folder.
+-- This uses the same eligibility as aliveRoundCount().
+function AISurvivorService.aliveRoundSlots()
+    local slots = {}
+    for _, record in ipairs(records) do
+        if record.inRound then
+            local humanoid = record.model and record.model:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.Health > 0 then
+                table.insert(slots, record.slot)
+            end
+        end
+    end
+    return slots
+end
+
 -- Return the unique LAST living AI contestant's slot. Never use
 -- lobby mannequins, disconnected proxies or an AI that died during the
 -- countdown. A unique human winner is decided separately by the
