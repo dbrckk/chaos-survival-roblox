@@ -1,3 +1,4 @@
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
@@ -7,6 +8,7 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -93,20 +95,18 @@ local accentColors = {
     UITheme.Colors.Orange,
     UITheme.Colors.Muted,
 }
+local movementRow
+local rowFractions = {0, 0.21, 0.56, 0.78, 1}
 for index, key in ipairs({
     "HELP_STEP_ONE", "HELP_STEP_TWO", "HELP_STEP_THREE", "HELP_STEP_FOUR"
 }) do
     local row = Instance.new("TextLabel")
     row.Name = "Step" .. tostring(index)
-    row.Position = UDim2.new(0, 0, (index - 1) * 0.25, 0)
-    row.Size = UDim2.new(1, 0, 0.25, -2)
+    row.Position = UDim2.new(0, 0, rowFractions[index], 0)
+    row.Size = UDim2.new(1, 0, rowFractions[index + 1] - rowFractions[index], -2)
     row.BackgroundTransparency = 1
-    local instructionKey = key
-    if index == 2 and not touchDevice then
-        instructionKey = UserInputService.GamepadEnabled
-            and "HELP_STEP_TWO_GAMEPAD" or "HELP_STEP_TWO_DESKTOP"
-    end
-    row.Text = CoreLocalization.text(localeId, instructionKey)
+    if index == 2 then movementRow = row end
+    row.Text = CoreLocalization.text(localeId, key)
     row.TextXAlignment = Enum.TextXAlignment.Left
     row.TextYAlignment = Enum.TextYAlignment.Center
     row.TextWrapped = true
@@ -135,9 +135,32 @@ close.Parent = card
 UITheme.addTextConstraint(close, 14, 20)
 UITheme.addCorner(close, UITheme.Corners.Medium)
 
+local function refreshControls()
+    local input = UserInputService.PreferredInput
+    local gamepad = input == Enum.PreferredInput.Gamepad
+    local touch = input == Enum.PreferredInput.Touch
+    local move = gamepad and "HELP_STEP_TWO_GAMEPAD"
+        or (touch and "HELP_STEP_TWO" or "HELP_STEP_TWO_DESKTOP")
+    local dash
+    if gamepad or touch then
+        dash = CoreLocalization.text(localeId, gamepad and "HELP_DASH_GAMEPAD" or "HELP_DASH_TOUCH")
+    else
+        local key = UserInputService:GetStringForKeyCode(Enum.KeyCode.Q, Enum.KeyCodeStringFormat.Default)
+        dash = CoreLocalization.text(localeId, "HELP_DASH_KEYBOARD", key ~= "" and key or "Q")
+    end
+    movementRow.Text = CoreLocalization.text(localeId, move) .. "\n" .. dash
+    if backdrop.Visible and gamepad
+        and (GuiService.SelectedObject == nil or GuiService.SelectedObject == help) then
+        GuiService.SelectedObject = close
+    elseif not gamepad and GuiService.SelectedObject == close then
+        GuiService.SelectedObject = nil
+    end
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshControls)
+refreshControls()
+
 local currentState = nil
 local introduced = false
-local openedManually = false
 local firstRunHintVisible = false
 
 -- Enlarge only the existing 48px help affordance during the first quiet
@@ -153,25 +176,35 @@ local function setFirstRunHint(visible)
     help.TextSize = visible and 18 or 27
 end
 
-local function showGuide(manual)
-    openedManually = manual == true
+local function showGuide()
     backdrop.Visible = true
+    if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+        GuiService.SelectedObject = close
+    end
 end
 
-local function hideGuide()
-    openedManually = false
+local function hideGuide(restoreHelpFocus)
+    if not backdrop.Visible then return end
+    if GuiService.SelectedObject == close then
+        GuiService.SelectedObject = restoreHelpFocus == true
+            and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and help or nil
+    end
     backdrop.Visible = false
 end
 
 help.Activated:Connect(function()
     setFirstRunHint(false)
-    if backdrop.Visible then
-        hideGuide()
-    else
-        showGuide(true)
+    if backdrop.Visible then hideGuide(true) else showGuide() end
+end)
+close.Activated:Connect(function() hideGuide(true) end)
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or not backdrop.Visible or GuiService.MenuIsOpen
+        or UserInputService:GetFocusedTextBox() then return end
+    if input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.Escape then
+        hideGuide(true)
     end
 end)
-close.Activated:Connect(hideGuide)
+GuiService.MenuOpened:Connect(function() hideGuide(false) end)
 
 local function applyResponsive()
     local camera = workspace.CurrentCamera
@@ -184,7 +217,7 @@ local function applyResponsive()
     end
     help.Position = UDim2.new(0, 6, 0, topMargin)
     local cardWidth = math.min(560, math.max(230, viewport.X - 32))
-    local cardHeight = math.min(272, math.max(190, viewport.Y - 32))
+    local cardHeight = math.min(294, math.max(190, viewport.Y - 32))
     card.Size = UDim2.fromOffset(cardWidth, cardHeight)
 end
 
@@ -227,27 +260,29 @@ local function tryInitialGuide()
     end
 end
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    local previousPhase = currentState and tostring(currentState.phase or "") or ""
-    local hadVote = FirstTimeExperience.hasVoteOptions(currentState)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local previous = currentState
     currentState = state
-    local phase = tostring(state.phase or "")
-    local hasVote = FirstTimeExperience.hasVoteOptions(state)
-    local busy = phase == "ready" or phase == "round" or phase == "result"
-        or ((phase == "waiting" or phase == "intermission") and hasVote)
-    -- An explicitly reopened guide remains readable during a stable phase.
-    -- However, never leave it covering a new ballot or an entering round:
-    -- these require immediate movement or a live UI decision.
-    local enteredBusy = phase ~= previousPhase or (hasVote and not hadVote)
-    if busy then
+    local phase = state.phase
+    local hasVote = FirstTimeExperience.hasVoteOptions(state) and state.preparingArena ~= true
+    local hadVote = FirstTimeExperience.hasVoteOptions(previous) and previous.preparingArena ~= true
+    local playing = phase == "ready" or phase == "round" or phase == "result"
+    local ballot = (phase == "intermission" or phase == "waiting") and hasVote
+    local preparing = state.preparingArena == true
+    local newRound = not previous or previous.phase ~= phase
+        or previous.roundNumber ~= state.roundNumber
+    local newBallot = ballot and (not hadVote or previous.ballotSerial ~= state.ballotSerial)
+    if playing or ballot or preparing then
         setFirstRunHint(false)
     end
-    if busy and backdrop.Visible and (not openedManually or enteredBusy) then
-        hideGuide()
+    -- Close only at an actual transition. A ticking scoreboard mustn't
+    -- kick a player out of instructions they intentionally reopened.
+    if (playing and newRound) or newBallot
+        or (preparing and (not previous or previous.preparingArena ~= true)) then
+        hideGuide(false)
     end
     tryInitialGuide()
-end)
+end))
 
 player:GetAttributeChangedSignal("DataLoaded"):Connect(tryInitialGuide)
 player:GetAttributeChangedSignal("DataLoadFailed"):Connect(tryInitialGuide)

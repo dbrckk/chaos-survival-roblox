@@ -3411,8 +3411,9 @@ local function refreshRookieCoach()
     elseif votingOpen then
         coachKey = "FIRST_VOTE"
     elseif phase == "waiting" or phase == "intermission" then
-        coachKey = touchDevice and "FIRST_WAIT_TOUCH"
-            or (UserInputService.GamepadEnabled and "FIRST_WAIT_GAMEPAD"
+        local input = UserInputService.PreferredInput
+        coachKey = input == Enum.PreferredInput.Touch and "FIRST_WAIT_TOUCH"
+            or (input == Enum.PreferredInput.Gamepad and "FIRST_WAIT_GAMEPAD"
                 or "FIRST_WAIT_KEYBOARD")
     elseif phase == "result" then
         coachKey = "FIRST_RESULT"
@@ -3425,6 +3426,7 @@ local function refreshRookieCoach()
 end
 
 -- RoundState and player attributes can reach the client in either order.
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshRookieCoach)
 for _, attribute in ipairs({"Games", "SessionRoundsPlayed"}) do
     player:GetAttributeChangedSignal(attribute):Connect(refreshRookieCoach)
 end

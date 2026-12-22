@@ -1,3 +1,7 @@
+## Premiers pas : les commandes suivent l’appareil utilisé
+
+L’aide et le rappel du hall suivent la saisie active : écran tactile, clavier ou manette. L’aide explique le dash avec la touche correspondante et place le focus sur « J’ai compris » à la manette. Un nouveau vote, une manche ou l’ouverture du menu Roblox rend la main au joueur sans refermer l’aide à chaque seconde du compte à rebours.
+
 ## Relais de dash : confirmation distincte d’une propulsion
 
 Une recharge d’équipe reçoit un son court et une vibration légère, sans secousse de caméra ni jaillissement de propulsion. Les confirmations périmées ne se rejouent plus dans le hall ni dans une autre manche. Sur mobile, une alerte urgente garde la priorité et les particules décoratives s’effacent sous charge. Les charges, leurs conditions et les impulsions réelles ne changent pas.
