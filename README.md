@@ -1,3 +1,7 @@
+## Saut : la marge de rattrapage démarre au bord
+
+La marge de 100 ms pour sauter après avoir quitté un rebord démarre réellement en quittant le sol, même après une longue course sur le même matériau. La fenêtre ne repart pas si les signaux du sol et de chute arrivent à des moments différents. Aucun double saut et aucun rattrapage pendant le gel. La hauteur du saut et la durée de l’aide ne changent pas.
+
 ## Boucliers : savoir quand on est vraiment à couvert
 
 Le délai de protection contre les explosions s’affiche dans la barre du bas seulement si ton avatar est dans un bouclier ou une liaison actifs de la manche en cours. L’indication s’efface en sortant du volume, à expiration ou à l’élimination. Les alertes urgentes restent prioritaires. Aucun changement de dégâts, de collision ou de durée de protection.
