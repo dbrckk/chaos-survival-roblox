@@ -1,3 +1,7 @@
+## Tower Run : pas de propulsion vers une passerelle condamnée
+
+Une passerelle qui va céder ou dont le portillon est actif ne déclenche plus de propulsion, même tant que le sol est encore solide. Elle ne dépense pas le bonus de réserve ni ne fait avancer le combo. Les lumières de propulsion et les traînées déjà lancées s’effacent pour laisser place au danger. Les impulsions des passerelles ouvertes ne changent pas.
+
 ## Tower Run : les passerelles avertissent avant de céder
 
 Les passerelles qui vont disparaître utilisent désormais le même avertissement synchronisé que les plateformes, avec des bandes au sol à leurs deux entrées. Quand deux plateformes sont menacées, le signal sonore donne la priorité à celle qui est la plus proche du joueur, sans répéter la même vague. La collision, le délai de fermeture et la durée de la coupure ne changent pas.

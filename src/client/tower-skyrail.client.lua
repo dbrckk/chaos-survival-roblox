@@ -27,6 +27,7 @@ local bridges = {}
 local canopy = {}
 local signalConnections = {}
 local activeSurges = {}
+local surgeEffects = {}
 local draw
 
 local colors = {
@@ -178,12 +179,26 @@ local function buildCanopy(bridge, tier, reduced)
     return {Bridge = bridge, Parts = parts, Runners = animate, AlongX = alongX}
 end
 
+local function ownsBridge(bridge)
+    return bridge and bridge.Parent == currentPlatforms and bridge:IsDescendantOf(workspace)
+end
+
+local function canBoost(bridge)
+    return ownsBridge(bridge) and SkyrailPresentationRules.canBoost(bridge.CanCollide,
+        bridge:GetAttribute("CollapsePhase"), bridge:GetAttribute("BridgeShutterPhase"))
+end
+
+local function clearSurge(bridge)
+    activeSurges[bridge] = nil
+    local effect = surgeEffects[bridge]
+    surgeEffects[bridge] = nil
+    if effect and effect.Parent then effect:Destroy() end
+end
+
 -- One-shot courier flare. It uses existing bridge transforms, with
 -- a bounded local part count and no per-frame server replication.
-local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
-    if reduced or tier == "Low" or not bridge or not bridge.Parent
-        or not bridge.CanCollide
-        or bridge:GetAttribute("CollapsePhase") ~= nil then
+local function surgeBurst(bridge, tier, rank, travelSign, burstOffset)
+    if tier == "Low" or not canBoost(bridge) then
         return
     end
     local camera = workspace.CurrentCamera
@@ -201,6 +216,9 @@ local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
     local pieces = touch and (rank == 3 and 5 or 4)
         or (tier == "High" and (rank == 3 and 10 or 8) or (rank == 3 and 6 or 4))
     local top = bridge.Size.Y * 0.5 + 0.13
+    local effect = Instance.new("Folder")
+    effect.Name = "SkyrailCrossingEffect"
+    effect.Parent = art
     for index = 1, pieces do
         local side = index % 2 == 0 and 1 or -1
         local stagger = (index - 1) / pieces * math.min(1.3, travel * 0.28)
@@ -220,7 +238,7 @@ local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
         p.CanTouch = false
         p.CanQuery = false
         p.CastShadow = false
-        p.Parent = art
+        p.Parent = effect
         local finish = start.Position + direction * (travel - stagger)
         TweenService:Create(p,
             TweenInfo.new(0.40, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
@@ -240,7 +258,7 @@ local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
         display.StudsOffsetWorldSpace = Vector3.new(0, 6.6, 0)
         display.AlwaysOnTop = false
         display.MaxDistance = 78
-        display.Parent = art
+        display.Parent = effect
         local label = Instance.new("TextLabel")
         label.Name = "SkyrailMasteryTitle"
         label.Size = UDim2.fromScale(1, 1)
@@ -258,6 +276,8 @@ local function surgeBurst(bridge, tier, reduced, rank, travelSign, burstOffset)
         rounded.Parent = label
         Debris:AddItem(display, 1.1)
     end
+    Debris:AddItem(effect, rank >= 2 and 1.12 or 0.50)
+    return effect
 end
 
 local function rebuild(platforms, tier, reduced, ordered)
@@ -266,6 +286,7 @@ local function rebuild(platforms, tier, reduced, ordered)
     end
     table.clear(signalConnections)
     table.clear(activeSurges)
+    table.clear(surgeEffects)
     art:ClearAllChildren()
     table.clear(canopy)
     currentPlatforms = platforms
@@ -274,30 +295,38 @@ local function rebuild(platforms, tier, reduced, ordered)
     bridges = ordered
     for _, bridge in ipairs(bridges) do
         table.insert(canopy, buildCanopy(bridge, tier, reduced))
-        -- Sync disappearance immediately, even at Low (0.65s draw cadence).
-        -- Reuse the existing draw path, with no extra render loop.
-        table.insert(signalConnections, bridge:GetAttributeChangedSignal(
-            "CollapsePhase"
-        ):Connect(function()
+        -- Even Low uses event-driven gate/collision invalidation. An
+        -- existing flare is retired before repainting the fixed canopy.
+        local function sync()
+            if not canBoost(bridge) then clearSurge(bridge) end
             if draw then draw(os.clock()) end
-        end))
-        table.insert(signalConnections, bridge:GetPropertyChangedSignal(
-            "CanCollide"
-        ):Connect(function()
-            if draw then draw(os.clock()) end
-        end))
+        end
+        local function moved()
+            clearSurge(bridge)
+            sync()
+        end
+        for _, name in ipairs({"CollapsePhase", "BridgeShutterPhase"}) do
+            table.insert(signalConnections, bridge:GetAttributeChangedSignal(name):Connect(sync))
+        end
+        table.insert(signalConnections, bridge:GetPropertyChangedSignal("CanCollide"):Connect(sync))
+        for _, name in ipairs({"CFrame", "Size"}) do
+            table.insert(signalConnections, bridge:GetPropertyChangedSignal(name):Connect(moved))
+        end
+        table.insert(signalConnections, bridge.AncestryChanged:Connect(sync))
         table.insert(signalConnections, bridge:GetAttributeChangedSignal(
             "SkyrailVisualReceipt"
         ):Connect(function()
-            local shutter = bridge:GetAttribute("BridgeShutterPhase")
-            if bridge.Parent ~= currentPlatforms or not bridge:IsDescendantOf(workspace)
-                or not bridge.CanCollide or bridge:GetAttribute("CollapsePhase") ~= nil
-                or (shutter ~= nil and shutter ~= "Idle") then return end
+            if not canBoost(bridge) then return end
             local rank, direction, offset = SkyrailPresentationRules.read(
                 bridge:GetAttribute("SkyrailVisualReceipt"), workspace:GetServerTimeNow())
             if rank then
-                activeSurges[bridge] = os.clock() + 0.8
-                surgeBurst(bridge, tier, reduced, rank, direction, offset)
+                clearSurge(bridge)
+                local liveTier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
+                if liveTier ~= "Low" and player:GetAttribute("ReduceMotion") ~= true then
+                    activeSurges[bridge] = os.clock() + 0.8
+                    surgeEffects[bridge] = surgeBurst(bridge, liveTier, rank, direction, offset)
+                end
+                if draw then draw(os.clock()) end
             end
         end))
     end
@@ -310,24 +339,21 @@ draw = function(timestamp)
     local aceReady = player:GetAttribute("RoundSkyrailAceBoostReady") == true
         and player:GetAttribute("RoundParticipant") == true
         and player:GetAttribute("RoundEliminated") ~= true
+    local runnersEnabled = player:GetAttribute("ReduceMotion") ~= true
+        and VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name ~= "Low"
     for _, structure in ipairs(canopy) do
         local bridge = structure.Bridge
-        if bridge.Parent then
-            local phase = bridge:GetAttribute("CollapsePhase")
-            local gone = phase == "Gone" or not bridge.CanCollide
-            local shutter = bridge:GetAttribute("BridgeShutterPhase")
-            local warning = phase == "Warning"
-                or (shutter ~= nil and shutter ~= "Idle")
+        local present = ownsBridge(bridge)
+        if present then
+            local gone = not bridge.CanCollide or bridge:GetAttribute("CollapsePhase") == "Gone"
+            local warning = not gone and not canBoost(bridge)
             local safeAce = aceReady and not warning and not gone
-                and phase == nil
-            if gone or warning then
-                activeSurges[bridge] = nil
-            end
             local surging = not warning and not gone
                 and (activeSurges[bridge] or 0) > timestamp
             for _, item in ipairs(structure.Parts) do
                 if item.Part.Parent then
-                    item.Part.CFrame = bridge.CFrame * item.LocalCf
+                    local target = bridge.CFrame * item.LocalCf
+                    if item.Part.CFrame ~= target then item.Part.CFrame = target end
                     local alpha = item.BaseTransparency
                     if gone then
                         alpha = 1
@@ -348,6 +374,7 @@ draw = function(timestamp)
                         or name:find("SkyrailGroundMarker")
                         or name:find("SkyrailSignalWing")
                     if accent then
+                        if warning then alpha = 1 end -- no cyan/gold invitation on a closing route
                         local desired = safeAce and colors.Gold
                             or (name:find("SkyrailGroundMarker")
                                 and colors.Cyan
@@ -358,29 +385,46 @@ draw = function(timestamp)
                             item.Part.Color = desired
                         end
                     end
-                    item.Part.Transparency = alpha
+                    if item.Part.Transparency ~= alpha then item.Part.Transparency = alpha end
                 end
             end
 
             for _, runner in ipairs(structure.Runners) do
+                if gone or warning or not runnersEnabled then
+                    runner.Part.Transparency = 1
+                    continue
+                end
                 local progress = (timestamp * 0.27 + runner.Offset) % 1
                 local span = math.max(2, math.max(bridge.Size.X, bridge.Size.Z) - 5)
                 local distance = (progress - 0.5) * span * 0.77
                 local cf = routeTransform(structure.AlongX, distance,
                     bridge.Size.Y * 0.5 + 5.50, 0)
                 runner.Part.CFrame = bridge.CFrame * cf
-                runner.Part.Transparency = (gone or warning) and 1
-                    or (safeAce and 0.13
-                        or (0.34 + 0.28 * math.abs(2 * progress - 1)))
+                runner.Part.Transparency = safeAce and 0.13
+                    or (0.34 + 0.28 * math.abs(2 * progress - 1))
                 local runnerColor = safeAce and colors.Gold
                     or (runner.Offset == 0 and colors.Cyan or colors.Gold)
                 if runner.Part.Color ~= runnerColor then
                     runner.Part.Color = runnerColor
                 end
             end
+        else
+            for _, item in ipairs(structure.Parts) do
+                item.Part.Transparency = 1
+            end
         end
     end
 end
+
+local function applyMotionPreference()
+    local liveTier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
+    if liveTier == "Low" or player:GetAttribute("ReduceMotion") == true then
+        for _, bridge in ipairs(bridges) do clearSurge(bridge) end
+        draw(os.clock())
+    end
+end
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(applyMotionPreference)
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(applyMotionPreference)
 
 task.spawn(function()
     while art.Parent do

@@ -131,14 +131,14 @@ end
 function SkyrailSlipstream.tryTrigger(ctx, sensor, bridge, hit, ready, now)
     if not ctx or not ctx.Active or not ctx.Active()
         or not sensor or not sensor.Parent
-        or not bridge or not bridge.Parent or not bridge.CanCollide
+        or not bridge or not bridge.Parent
         or bridge:GetAttribute("ChaosSkybridge") ~= true
-        or (bridge:GetAttribute("BridgeShutterPhase") ~= nil
-            and bridge:GetAttribute("BridgeShutterPhase") ~= "Idle")
+        or not SkyrailPresentationRules.canBoost(bridge.CanCollide,
+            bridge:GetAttribute("CollapsePhase"), bridge:GetAttribute("BridgeShutterPhase"))
     then
-        -- A timed physical gate is forming at the checkpoint itself:
-        -- NEVER add a speed impulse that launches a player or bot into
-        -- the raised metal bar. They can jump, wait, or pick another bridge.
+        -- Never launch a player or bot onto a closing deck or through
+        -- a timed gate. A rejected crossing does not consume any reserve
+        -- or cooldown and does not advance the validated route chain.
         return false
     end
     local rig, hum, root, player, bot = subject(hit)
@@ -174,7 +174,6 @@ function SkyrailSlipstream.tryTrigger(ctx, sensor, bridge, hit, ready, now)
     local aceReady = (if player then
         player:GetAttribute("RoundSkyrailAceBoostReady") == true
         else rig:GetAttribute("SkyrailAceBoostReady") == true)
-        and bridge:GetAttribute("CollapsePhase") == nil
     local boost = SkyrailSlipstream.boostForSpan(
         span, along, travelSign, aceReady)
     if boost < 0.5 then return false end

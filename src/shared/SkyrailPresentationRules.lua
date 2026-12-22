@@ -1,5 +1,12 @@
 local Rules = {}
 
+-- A collidable deck can still be closing or blocked by a real shutter.
+-- Use the same gate for gameplay impulses and their cyan/gold signals.
+function Rules.canBoost(collidable, collapsePhase, shutterPhase)
+    return collidable == true and collapsePhase == nil
+        and (shutterPhase == nil or shutterPhase == "Idle")
+end
+
 -- RightVector points toward local +X; LookVector points toward local -Z.
 -- Project the position onto the SAME axis used for the travel sign.
 function Rules.longitudinal(localX, localZ, alongX)
