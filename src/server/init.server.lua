@@ -585,13 +585,15 @@ socialSignalEvent.OnServerEvent:Connect(function(player, action)
 end)
 
 
-socialReactionEvent.OnServerEvent:Connect(function(player, reactionId)
+socialReactionEvent.OnServerEvent:Connect(function(player, reactionId, resultRound)
     if player.Parent ~= Players then
         return
     end
 
+    local acceptedRound = SocialExperienceRules.resultReactionRound(lastRoundState, player.UserId)
     local reactionKey = SocialExperienceRules.reactionKey(reactionId)
-    if not reactionKey
+    if not acceptedRound or resultRound ~= acceptedRound or acceptedRound ~= roundNumber
+        or not reactionKey
         or not SocialExperienceRules.canReact(
             lastRoundState.phase,
             #Players:GetPlayers(),
@@ -601,16 +603,17 @@ socialReactionEvent.OnServerEvent:Connect(function(player, reactionId)
         return
     end
 
-    if reactionRoundByUser[player.UserId] == roundNumber
+    if reactionRoundByUser[player.UserId] == acceptedRound
         or not allowSocialReaction(player.UserId)
     then
         return
     end
-    reactionRoundByUser[player.UserId] = roundNumber
+    reactionRoundByUser[player.UserId] = acceptedRound
 
     socialReactionEvent:FireAllClients({
         userId = player.UserId,
         reactionId = tostring(reactionId),
+        roundNumber = acceptedRound,
     })
     GameAnalytics.custom(
         player,

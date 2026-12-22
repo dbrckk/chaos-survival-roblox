@@ -1,3 +1,7 @@
+## Réactions : réservées au résultat de la bonne manche
+
+Les joueurs d’une manche multijoueur peuvent se dire « GG », « Encore ! » ou « Incroyable ! » une fois, pendant leurs résultats. Une réaction reçue en retard ne déborde plus sur la manche suivante. Les bulles disparaissent en quittant les résultats, ne traversent pas les murs et restent statiques en Mouvement réduit.
+
 ## Survivants : le dernier trio sans encombrer le mode spectateur
 
 Le bandeau des survivants annonce le dernier trio aux joueurs encore en lice, puis laisse la place aux signaux de fin de manche. Il disparaît dès l’élimination locale et ne s’affiche pas pour les spectateurs. Sur mobile, une alerte urgente garde la priorité et une ancienne notification ne peut plus effacer un bandeau qui vient d’obtenir sa place.

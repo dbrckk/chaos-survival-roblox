@@ -1,7 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
 local UserInputService = game:GetService("UserInputService")
 local LocalizationService = game:GetService("LocalizationService")
 
@@ -9,6 +8,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local SocialExperienceRules = require(ReplicatedStorage.Shared.SocialExperienceRules)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -17,8 +17,10 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local stateEvent = remotes:WaitForChild("RoundState")
 local reactionEvent = remotes:WaitForChild("SocialReaction")
 
-local currentPhase = "waiting"
-local sentThisResult = false
+local currentState = {phase = "waiting"}
+local sentRound
+local liveBubbles = {}
+local seenReactions = {}
 local viewportConnection = nil
 
 local gui = Instance.new("ScreenGui")
@@ -115,12 +117,23 @@ local function bindCamera()
     applyResponsive()
 end
 
-local function refresh()
-    dock.Visible = not sentThisResult and SocialExperienceRules.canReact(
-        currentPhase,
+local function eligibleRound()
+    local round = SocialExperienceRules.resultReactionRound(currentState, player.UserId)
+    return round and sentRound ~= round and SocialExperienceRules.canReact(
+        currentState.phase,
         #Players:GetPlayers(),
         player:GetAttribute("Games")
-    )
+    ) and round or nil
+end
+
+local function refresh()
+    dock.Visible = eligibleRound() ~= nil
+end
+
+local function clearBubbles()
+    for _, bubble in pairs(liveBubbles) do bubble:Destroy() end
+    table.clear(liveBubbles)
+    table.clear(seenReactions)
 end
 
 local function reactionColor(reactionId)
@@ -147,12 +160,13 @@ local function showReactionBubble(target, reactionId)
     local bubble = Instance.new("BillboardGui")
     bubble.Name = "SocialReactionBubble"
     bubble.Adornee = head
-    bubble.AlwaysOnTop = true
+    bubble.AlwaysOnTop = false
     bubble.LightInfluence = 0
     bubble.Size = UDim2.fromOffset(138, 38)
     bubble.StudsOffsetWorldSpace = Vector3.new(0, 3.7, 0)
-    bubble.MaxDistance = 120
-    bubble.Parent = player:WaitForChild("PlayerGui")
+    bubble.MaxDistance = touchDevice and 65 or 100
+    bubble.Parent = gui
+    liveBubbles[target.UserId] = bubble
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.fromScale(1, 1)
@@ -181,7 +195,7 @@ local function showReactionBubble(target, reactionId)
     end
 
     task.delay(1.75, function()
-        if not label.Parent then
+        if liveBubbles[target.UserId] ~= bubble or player:GetAttribute("ReduceMotion") == true then
             return
         end
         TweenService:Create(
@@ -190,53 +204,45 @@ local function showReactionBubble(target, reactionId)
             {TextTransparency = 1, BackgroundTransparency = 1}
         ):Play()
     end)
-    Debris:AddItem(bubble, 2.05)
+    task.delay(2.05, function()
+        if liveBubbles[target.UserId] == bubble then
+            liveBubbles[target.UserId] = nil
+            bubble:Destroy()
+        end
+    end)
 end
 
 for reactionId, button in pairs(buttons) do
     local id = reactionId
     button.Activated:Connect(function()
-        if sentThisResult or not SocialExperienceRules.canReact(
-            currentPhase,
-            #Players:GetPlayers(),
-            player:GetAttribute("Games")
-        ) then
-            return
-        end
-
-        sentThisResult = true
-        dock.Visible = false
-        reactionEvent:FireServer(id)
+        local round = eligibleRound()
+        if not round then return end
+        sentRound = round
+        refresh()
+        reactionEvent:FireServer(id, round)
     end)
 end
 
 reactionEvent.OnClientEvent:Connect(function(payload)
-    if type(payload) ~= "table" then
-        return
-    end
-
-    local reactionId = tostring(payload.reactionId or "")
-    if not SocialExperienceRules.reactionKey(reactionId) then
-        return
-    end
-
-    local userId = tonumber(payload.userId)
-    local target = userId and Players:GetPlayerByUserId(userId) or nil
+    if type(payload) ~= "table" or type(payload.userId) ~= "number"
+        or not SocialExperienceRules.reactionKey(payload.reactionId) then return end
+    local userId = payload.userId
+    local round = SocialExperienceRules.resultReactionRound(currentState, userId)
+    if not round or payload.roundNumber ~= round or seenReactions[userId] then return end
+    local target = Players:GetPlayerByUserId(userId)
     if target then
-        showReactionBubble(target, reactionId)
+        seenReactions[userId] = true
+        showReactionBubble(target, payload.reactionId)
     end
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
-    local nextPhase = tostring(state.phase or "waiting")
-    if nextPhase == "result" and currentPhase ~= "result" then
-        sentThisResult = false
-    elseif nextPhase ~= "result" then
-        sentThisResult = false
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    if state.phase ~= currentState.phase or state.roundNumber ~= currentState.roundNumber then
+        clearBubbles()
     end
-    currentPhase = nextPhase
+    currentState = state
     refresh()
-end)
+end))
 
 Players.PlayerAdded:Connect(refresh)
 Players.PlayerRemoving:Connect(refresh)
