@@ -10,6 +10,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local ShareMomentRules = require(ReplicatedStorage.Shared.ShareMomentRules)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
@@ -22,7 +23,6 @@ local socialSignalEvent = remotes:WaitForChild("SocialSignal")
 local currentState = {
     phase = "waiting",
 }
-local previousPhase = "waiting"
 local lastFeedback = nil
 local shareBusy = false
 local exposureSentThisResult = false
@@ -32,9 +32,8 @@ local awaitingCapture = false
 local sharePromptOpen = false
 local resultSceneReady = false
 local resultSceneToken = 0
-local resultSerial = 0
-local activeShareResultSerial = 0
-local sharedResultSerial = -1
+local resultRound
+local sharedRound
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ChaosMomentShare"
@@ -101,18 +100,29 @@ local scale = Instance.new("UIScale")
 scale.Scale = 1
 scale.Parent = button
 
+local function positiveRound(value)
+    return type(value) == "number" and value >= 1
+        and value < math.huge and value % 1 == 0 and value or nil
+end
+
+local function currentFeedback()
+    if resultRound and lastFeedback and lastFeedback.roundNumber == resultRound then
+        return lastFeedback
+    end
+    return nil
+end
+
 local function currentReason()
-    return ShareMomentRules.reason(lastFeedback, currentState)
+    return ShareMomentRules.reason(currentFeedback(), currentState)
 end
 
 local function shouldShow()
-    return resultSceneReady
+    return resultRound ~= nil
+        and resultSceneReady
         and not shareBusy
-        and sharedResultSerial ~= resultSerial
+        and sharedRound ~= resultRound
         and ShareMomentRules.shouldShow(
-            lastFeedback,
-            currentState,
-            player:GetAttribute("Games")
+            currentFeedback(), currentState, player:GetAttribute("Games")
         )
 end
 
@@ -155,7 +165,7 @@ local function refresh()
     local reason = currentReason()
 
     if shareBusy then
-        button.Visible = tostring(currentState.phase or "") == "result"
+        button.Visible = resultRound ~= nil and resultSceneReady and currentFeedback() ~= nil
         return
     end
 
@@ -226,8 +236,8 @@ local function buildLaunchData(reason)
     return ""
 end
 
-local function promptShare(content, launchData, token)
-    if token ~= operationToken then
+local function promptShare(content, launchData, token, round)
+    if token ~= operationToken or not awaitingCapture or resultRound ~= round then
         return
     end
 
@@ -239,18 +249,16 @@ local function promptShare(content, launchData, token)
             content,
             launchData,
             function()
-                if token ~= operationToken then
+                if token ~= operationToken or not sharePromptOpen then
                     return
                 end
                 sharePromptOpen = false
-                if activeShareResultSerial == resultSerial then
-                    sharedResultSerial = resultSerial
-                end
+                sharedRound = round
                 socialSignalEvent:FireServer("share_accepted")
                 setBusy(false)
             end,
             function()
-                if token ~= operationToken then
+                if token ~= operationToken or not sharePromptOpen then
                     return
                 end
                 sharePromptOpen = false
@@ -273,13 +281,11 @@ local function promptShare(content, launchData, token)
 
         operationToken += 1
         sharePromptOpen = false
-        shareBusy = false
-        title.Text = CoreLocalization.text(localeId, "SHARE_MOMENT")
-        refresh()
+        setBusy(false)
     end)
 end
 
-local function tryLegacyScreenshot(launchData, token)
+local function tryLegacyScreenshot(launchData, token, round)
     local ok = pcall(function()
         CaptureService:CaptureScreenshot(function(contentId)
             if token ~= operationToken then
@@ -293,7 +299,7 @@ local function tryLegacyScreenshot(launchData, token)
                 showUnavailable(token)
                 return
             end
-            promptShare(content, launchData, token)
+            promptShare(content, launchData, token, round)
         end)
     end)
 
@@ -310,7 +316,7 @@ local function captureAndShare()
 
     operationToken += 1
     local token = operationToken
-    activeShareResultSerial = resultSerial
+    local round = resultRound
     awaitingCapture = true
     setBusy(true)
     socialSignalEvent:FireServer("share_capture_requested")
@@ -333,7 +339,7 @@ local function captureAndShare()
                 end
 
                 if result ~= Enum.ScreenshotCaptureResult.Success or not screenshotCapture then
-                    tryLegacyScreenshot(launchData, token)
+                    tryLegacyScreenshot(launchData, token, round)
                     return
                 end
 
@@ -341,11 +347,11 @@ local function captureAndShare()
                     return Content.fromObject(screenshotCapture)
                 end)
                 if not contentOk or not content then
-                    tryLegacyScreenshot(launchData, token)
+                    tryLegacyScreenshot(launchData, token, round)
                     return
                 end
 
-                promptShare(content, launchData, token)
+                promptShare(content, launchData, token, round)
             end,
             {
                 UICaptureMode = Enum.UICaptureMode.None,
@@ -354,7 +360,7 @@ local function captureAndShare()
     end)
 
     if not ok then
-        tryLegacyScreenshot(launchData, token)
+        tryLegacyScreenshot(launchData, token, round)
     end
 
     task.delay(10, function()
@@ -368,52 +374,49 @@ end
 button.Activated:Connect(captureAndShare)
 
 feedbackEvent.OnClientEvent:Connect(function(feedback)
-    if type(feedback) == "table" then
-        lastFeedback = feedback
-        refresh()
-    end
+    local round = type(feedback) == "table" and positiveRound(feedback.roundNumber)
+    local current = positiveRound(currentState.roundNumber)
+    if not round or (current and round < current)
+        or (lastFeedback and round <= lastFeedback.roundNumber) then return end
+    -- The personal result can arrive just before or after the public one.
+    lastFeedback = feedback
+    refresh()
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
-    previousPhase = tostring(currentState.phase or "waiting")
-    currentState = type(state) == "table" and state or currentState
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local previousRound = resultRound
+    local round = positiveRound(state.roundNumber)
+    currentState = state
+    resultRound = state.phase == "result" and round or nil
 
-    local phase = tostring(currentState.phase or "waiting")
-    if phase == "result" and previousPhase ~= "result" then
-        resultSerial += 1
-        resultSceneReady = false
-        resultSceneToken += 1
-        local token = resultSceneToken
-        task.delay(0.35, function()
-            if token == resultSceneToken
-                and tostring(currentState.phase or "") == "result"
-            then
-                resultSceneReady = true
-                refresh()
-            end
-        end)
-    elseif phase ~= "result" then
-        resultSceneToken += 1
-        resultSceneReady = false
-        exposureSentThisResult = false
-        if previousPhase == "result" then
-            if awaitingCapture then
-                operationToken += 1
-                awaitingCapture = false
-                shareBusy = false
-            elseif not sharePromptOpen then
-                shareBusy = false
-            end
-            title.Text = CoreLocalization.text(localeId, "SHARE_MOMENT")
-        end
-    end
-
-    if phase == "round" and previousPhase ~= "round" then
+    if round and lastFeedback and lastFeedback.roundNumber < round then
         lastFeedback = nil
     end
 
+    if previousRound ~= resultRound then
+        resultSceneToken += 1
+        resultSceneReady = false
+        exposureSentThisResult = false
+        if not sharePromptOpen then
+            -- Late capture or retry callbacks must not open a prompt for
+            -- a different arena; also restore the button's touch input.
+            operationToken += 1
+            awaitingCapture = false
+            setBusy(false)
+        end
+        if resultRound then
+            local token = resultSceneToken
+            task.delay(0.35, function()
+                if token == resultSceneToken then
+                    resultSceneReady = true
+                    refresh()
+                end
+            end)
+        end
+    end
+
     refresh()
-end)
+end))
 
 player:GetAttributeChangedSignal("Games"):Connect(refresh)
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)

@@ -1,3 +1,7 @@
+## Partage : capturer le bon résultat
+
+Le bouton de partage attend le résultat personnel de la manche affichée. Une capture inachevée est abandonnée en quittant les résultats ; elle ne peut pas ouvrir par surprise un menu de partage au milieu de la partie suivante. Si une capture échoue ou arrive hors délai, le bouton redevient utilisable.
+
 ## Réactions : réservées au résultat de la bonne manche
 
 Les joueurs d’une manche multijoueur peuvent se dire « GG », « Encore ! » ou « Incroyable ! » une fois, pendant leurs résultats. Une réaction reçue en retard ne déborde plus sur la manche suivante. Les bulles disparaissent en quittant les résultats, ne traversent pas les murs et restent statiques en Mouvement réduit.
