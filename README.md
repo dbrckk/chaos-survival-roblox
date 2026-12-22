@@ -1,3 +1,7 @@
+## Alertes de manche : le bon conseil au bon moment
+
+Les bandeaux de lave, de gravité, de panne et de sprint final s’affichent uniquement pour les joueurs encore en course, après un changement confirmé. Sur mobile, une alerte urgente peut les supprimer ; un bandeau retardé ne revient que si son conseil est toujours valable. Le mouvement réduit garde du texte fixe, sans flash. Les dangers et leurs délais ne changent pas.
+
 ## Arrivée : le vote et la manche passent avant le logo
 
 L’ouverture attend le décor et l’avatar, pas les données de progression. Si le vote, le départ, une manche ou les résultats sont déjà prêts, le logo disparaît aussitôt. Pas de barre de progression fictive, pas d’animation avec Mouvement réduit, et un plafond de 1,65 s d’affichage même si le décor tarde. Les règles d’accès à la manche et les sauvegardes ne changent pas.

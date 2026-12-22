@@ -10,17 +10,19 @@ local UIResponsive = require(ReplicatedStorage.Shared.UIResponsive)
 local RoundEventPresentation = require(ReplicatedStorage.Shared.RoundEventPresentation)
 local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 
+local playerGui = player:WaitForChild("PlayerGui")
 local gui = Instance.new("ScreenGui")
 gui.Name = "ChaosRoundEvents"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 27
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 
 local flash = Instance.new("Frame")
 flash.Name = "EventFlash"
@@ -116,21 +118,12 @@ edgeBottom.AnchorPoint = Vector2.new(0.5, 1)
 edgeBottom.Position = UDim2.fromScale(0.5, 1)
 edgeBottom.Parent = gui
 
-local token = 0
-local activePriority = 0
-local activeUntil = 0
-local lastOverdrive = false
-local lastFinalRush = false
-local lastImpactWaveMode = nil
-local lastDoubleCollapseUnlocked = false
-local lastSpeedTempoPhase = nil
-local lastGravityTideStage = nil
-local lastLavaStage = nil
-local lastBlackoutStage = nil
-local lastFusionKey = nil
-local previousPhase = "waiting"
 local touchDevice = UserInputService.TouchEnabled
-local pendingEvent = nil
+local OWNER = "escalation"
+local token = 0
+local latestState
+local active, pending
+local tweens = {}
 
 local function applyResponsive()
     local camera = workspace.CurrentCamera
@@ -154,371 +147,163 @@ local function applyResponsive()
     end
 end
 
-local function quality()
-    return VfxQuality.get(player:GetAttribute("VfxQualityTier"))
+local function eligible()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    return player:GetAttribute("RoundParticipant") == true
+        and player:GetAttribute("RoundEliminated") ~= true
+        and humanoid ~= nil and humanoid.Health > 0
 end
 
-local function show(kind, mainText, subText, color, duration)
-    local priority = RoundEventPresentation.priority(kind)
-    local now = os.clock()
-    if now < activeUntil and priority < activePriority then
-        return false
-    end
-    if touchDevice and not MobileHudNotices.claim("escalation", 70) then
-        -- An active disaster introduction wins the mobile notification
-        -- lane. Replay only the latest short-lived escalation when free.
-        if pendingEvent == nil or priority >= pendingEvent.priority then
-            pendingEvent = {
-                priority = priority,
-                deadline = now + 2.5,
-                args = {kind, mainText, subText, color, duration},
-            }
-        end
-        return false
-    end
-    pendingEvent = nil
-
-    token += 1
-    local current = token
-    activePriority = priority
-    activeUntil = now + (duration or 1.15) + 0.22
-
-    title.Text = mainText
-    subtitle.Text = subText
-    accent.BackgroundColor3 = color
-    stroke.Color = color
-    gradient.Color = ColorSequence.new(
-        color:Lerp(UITheme.Colors.PanelRaised, 0.72),
-        UITheme.Colors.Panel
-    )
-
-    card.Visible = true
-    card.BackgroundTransparency = 1
-    stroke.Transparency = 1
-    title.TextTransparency = 1
-    subtitle.TextTransparency = 1
-    local reduceMotion = player:GetAttribute("ReduceMotion") == true
-    scale.Scale = reduceMotion and 0.96 or 0.80
-
-    edgeTop.BackgroundColor3 = color
-    edgeBottom.BackgroundColor3 = color
-    -- The screenshots show edge-to-edge event rails competing with the
-    -- survival timer. Keep those cinematic rails desktop-only.
-    if touchDevice then
-        edgeTop.BackgroundTransparency = 1
-        edgeBottom.BackgroundTransparency = 1
-        edgeTop.Size = UDim2.new(0, 0, 0, 3)
-        edgeBottom.Size = edgeTop.Size
-    else
-        edgeTop.BackgroundTransparency = 0.12
-        edgeBottom.BackgroundTransparency = 0.12
-        edgeTop.Size = reduceMotion and UDim2.new(0.86, 0, 0, 3) or UDim2.new(0, 0, 0, 4)
-        edgeBottom.Size = edgeTop.Size
-        TweenService:Create(
-            edgeTop,
-            TweenInfo.new(reduceMotion and 0.12 or 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = UDim2.new(0.86, 0, 0, 3)}
-        ):Play()
-        TweenService:Create(
-            edgeBottom,
-            TweenInfo.new(reduceMotion and 0.12 or 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = UDim2.new(0.86, 0, 0, 3)}
-        ):Play()
-    end
-
-    TweenService:Create(card, TweenInfo.new(0.16), {BackgroundTransparency = 0.06}):Play()
-    TweenService:Create(stroke, TweenInfo.new(0.16), {Transparency = 0.16}):Play()
-    TweenService:Create(title, TweenInfo.new(0.13), {TextTransparency = 0}):Play()
-    TweenService:Create(subtitle, TweenInfo.new(0.13), {TextTransparency = 0}):Play()
-    TweenService:Create(
-        scale,
-        reduceMotion
-            and TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-            or TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        {Scale = 1}
-    ):Play()
-
-    -- Mobile gameplay never needs a full-screen flash. Keep the brief
-    -- colored edge cue, and honor reduced-motion on all platforms.
-    if quality().Name ~= "Low" and not touchDevice and not reduceMotion then
-        flash.BackgroundColor3 = color
-        flash.Visible = true
-        flash.BackgroundTransparency = 0.90
-        TweenService:Create(
-            flash,
-            TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {BackgroundTransparency = 1}
-        ):Play()
-    end
-
-    task.delay(duration or 1.15, function()
-        if current ~= token then
-            return
-        end
-
-        TweenService:Create(card, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
-        TweenService:Create(edgeTop, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
-        TweenService:Create(edgeBottom, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
-        TweenService:Create(stroke, TweenInfo.new(0.18), {Transparency = 1}):Play()
-        TweenService:Create(title, TweenInfo.new(0.18), {TextTransparency = 1}):Play()
-        TweenService:Create(subtitle, TweenInfo.new(0.18), {TextTransparency = 1}):Play()
-        TweenService:Create(scale, TweenInfo.new(0.18), {Scale = 0.90}):Play()
-
-        task.wait(0.20)
-        if current == token then
-            card.Visible = false
-            flash.Visible = false
-            activePriority = 0
-            activeUntil = 0
-            if touchDevice then
-                MobileHudNotices.release("escalation")
-            end
-        end
-    end)
-
-    return true
+local function stillCurrent(entry)
+    return eligible() and RoundEventPresentation.escalationCurrent(entry, latestState)
+        and entry.character == player.Character
 end
 
--- Any pending notification and its delayed hide callback are invalid
--- as soon as a round finishes or the local survivor is eliminated.
-local function clearRoundToast()
-    pendingEvent = nil
-    if touchDevice then
-        MobileHudNotices.release("escalation")
-    end
+local function animate(object, info, properties)
+    local tween = TweenService:Create(object, info, properties)
+    table.insert(tweens, tween)
+    tween:Play()
+end
+
+local function stopAnimations()
+    for _, tween in ipairs(tweens) do tween:Cancel() end
+    table.clear(tweens)
+end
+
+local function hide()
     token += 1
-    activePriority = 0
-    activeUntil = 0
+    active = nil
+    stopAnimations()
     card.Visible = false
-    card.BackgroundTransparency = 1
-    stroke.Transparency = 1
-    title.TextTransparency = 1
-    subtitle.TextTransparency = 1
-    scale.Scale = 1
     flash.Visible = false
-    flash.BackgroundTransparency = 1
     edgeTop.BackgroundTransparency = 1
     edgeBottom.BackgroundTransparency = 1
+    if touchDevice then MobileHudNotices.release(OWNER) end
 end
 
--- A new round intro interrupts an escalation instead of stacking
--- it over the main hazard banner. When the intro ends, show at most
--- one still-relevant escalation notification.
+local function clearRoundToast()
+    pending = nil
+    if active then hide() end
+end
+
+local function suppressBehindHazard()
+    local hazardGui = playerGui:FindFirstChild("HazardReadabilityCue")
+    local hazard = hazardGui and hazardGui:FindFirstChild("NearestHazardCue")
+    return hazard ~= nil and hazard.Visible
+end
+
+local function show(entry)
+    if not stillCurrent(entry) or os.clock() > entry.deadline then return end
+    if active and active.priority > entry.priority then return end
+    if suppressBehindHazard() then return end
+    if touchDevice and not MobileHudNotices.claim(OWNER, 70) then
+        -- A nearby urgent hazard makes this optional toast irrelevant.
+        -- Only a short intro can defer it, and never extend its deadline.
+        if MobileHudNotices.current() == "intro"
+            and (not pending or entry.priority >= pending.priority) then
+            pending = entry
+        end
+        return
+    end
+
+    pending = nil
+    stopAnimations()
+    token += 1
+    local current = token
+    active = entry
+    local color = UITheme.Colors[entry.color]
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touchDevice)
+    local animateCard = not reduced and tier.Name ~= "Low"
+    local cinematic = animateCard and not touchDevice and latestState.blackoutStage ~= "Dark"
+
+    title.Text = CoreLocalization.text(localeId, entry.key)
+    subtitle.Text = CoreLocalization.text(localeId, entry.key .. "_SUB")
+    accent.BackgroundColor3 = color
+    stroke.Color = color
+    gradient.Color = ColorSequence.new(color:Lerp(UITheme.Colors.PanelRaised, 0.72), UITheme.Colors.Panel)
+    card.BackgroundTransparency = animateCard and 0.35 or 0.06
+    stroke.Transparency = animateCard and 0.45 or 0.16
+    title.TextTransparency = 0
+    subtitle.TextTransparency = 0
+    scale.Scale = cinematic and 0.92 or 1
+    card.Visible = true
+    flash.Visible = cinematic
+    edgeTop.BackgroundTransparency = cinematic and 0.20 or 1
+    edgeBottom.BackgroundTransparency = edgeTop.BackgroundTransparency
+
+    if animateCard then
+        animate(card, TweenInfo.new(0.13), {BackgroundTransparency = 0.06})
+        animate(stroke, TweenInfo.new(0.13), {Transparency = 0.16})
+    end
+    if cinematic then
+        edgeTop.BackgroundColor3, edgeBottom.BackgroundColor3 = color, color
+        edgeTop.Size = UDim2.new(0, 0, 0, 3)
+        edgeBottom.Size = edgeTop.Size
+        flash.BackgroundColor3 = color
+        flash.BackgroundTransparency = 0.94
+        animate(flash, TweenInfo.new(0.22), {BackgroundTransparency = 1})
+        animate(scale, TweenInfo.new(0.18), {Scale = 1})
+        animate(edgeTop, TweenInfo.new(0.20), {Size = UDim2.new(0.78, 0, 0, 3)})
+        animate(edgeBottom, TweenInfo.new(0.20), {Size = UDim2.new(0.78, 0, 0, 3)})
+    end
+
+    task.delay(entry.hold, function()
+        if current == token then hide() end
+    end)
+end
+
 if touchDevice then
     MobileHudNotices.Changed:Connect(function(owner)
-        if owner ~= nil and owner ~= "escalation" and card.Visible then
-            -- A real lethal warning or the round introduction can take
-            -- over the mobile foreground lane immediately. Stop the
-            -- old escalation's fades/timer so its panel cannot remain
-            -- visible behind the urgent instruction.
-            clearRoundToast()
-        elseif owner == nil and pendingEvent ~= nil then
-            local entry = pendingEvent
-            pendingEvent = nil
-            if os.clock() <= entry.deadline then
-                task.defer(function()
-                    if previousPhase == "round"
-                        and player:GetAttribute("RoundEliminated") ~= true then
-                        show(table.unpack(entry.args))
-                    end
-                end)
-            end
+        if owner ~= MobileHudNotices.current() then return end
+        if owner and owner ~= OWNER then
+            if owner ~= "intro" then pending = nil end
+            if active then hide() end
+        elseif owner == nil and pending then
+            local entry = pending
+            pending = nil
+            task.defer(function() show(entry) end)
         end
     end)
 end
 
-player:GetAttributeChangedSignal("RoundEliminated"):Connect(function()
-    if player:GetAttribute("RoundEliminated") == true
-        and previousPhase == "round" then
-        clearRoundToast()
+for _, key in ipairs({"RoundParticipant", "RoundEliminated"}) do
+    player:GetAttributeChangedSignal(key):Connect(function()
+        if not eligible() then clearRoundToast() end
+    end)
+end
+player.CharacterRemoving:Connect(clearRoundToast)
+local function applyStaticPreference()
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    local low = player:GetAttribute("VfxQualityTier") == "Low"
+    if not active or (not reduced and not low) then return end
+    stopAnimations()
+    scale.Scale = 1
+    flash.Visible = false
+    edgeTop.BackgroundTransparency, edgeBottom.BackgroundTransparency = 1, 1
+    card.BackgroundTransparency, stroke.Transparency = 0.06, 0.16
+end
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(applyStaticPreference)
+player:GetAttributeChangedSignal("VfxQualityTier"):Connect(applyStaticPreference)
+
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local previous = latestState
+    latestState = state
+    if not eligible() then clearRoundToast() return end
+    if pending and not stillCurrent(pending) then pending = nil end
+    if active and not stillCurrent(active) then hide() end
+
+    -- The primary READY/start is owned by ChaosHUD. Presentation here
+    -- reacts only to a witnessed stage change inside the same round.
+    local entry = RoundEventPresentation.escalation(previous, state)
+    if entry then
+        entry.priority = RoundEventPresentation.priority(entry.kind)
+        entry.character = player.Character
+        entry.deadline = os.clock() + 1.25
+        show(entry)
     end
-end)
-
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    local phase = tostring(state.phase or "waiting")
-    if RoundEventPresentation.shouldClearRoundToast(
-        previousPhase, phase, player:GetAttribute("RoundEliminated") == true
-    ) then
-        clearRoundToast()
-    end
-    local overdrive = phase == "round" and state.overdrive == true
-    local finalRush = phase == "round" and state.finalRush == true
-    local speedTempoPhase = phase == "round"
-        and (state.speedTempoPhase == "Surge" or state.speedTempoPhase == "Recover")
-        and state.speedTempoPhase or nil
-    local gravityTideStage = phase == "round"
-        and (state.gravityTideStage == "Float"
-            or state.gravityTideStage == "PullRising"
-            or state.gravityTideStage == "Pull"
-            or state.gravityTideStage == "FloatReturning")
-        and state.gravityTideStage or nil
-    local lavaStage = phase == "round"
-        and (state.lavaStage == "Climb"
-            or state.lavaStage == "SurgeSoon"
-            or state.lavaStage == "Surge"
-            or state.lavaStage == "FinalRise")
-        and state.lavaStage or nil
-    local blackoutStage = phase == "round"
-        and (state.blackoutStage == "Dark"
-            or state.blackoutStage == "PowerReturn")
-        and state.blackoutStage or nil
-    local fusionName = type(state.fusionName) == "string" and state.fusionName or nil
-    local fusionKey = state.doubleChaos and fusionName or nil
-    local eventColor = RoundEventPresentation.accent(
-        state.disasterIds,
-        function(id)
-            return UITheme.disasterAccent(id, UITheme.Colors.Cyan)
-        end
-    )
-
-    -- The primary ready countdown/reveal is owned by ChaosHUD.
-    -- Keep this layer reserved for mid-round escalation events so mobile
-    -- never receives stacked countdowns or duplicate round-start cards.
-
-    if finalRush and not lastFinalRush then
-        show(
-            "finalRush",
-            CoreLocalization.text(localeId, "FINAL_RUSH"),
-            CoreLocalization.text(localeId, "FINAL_RUSH_SUB"),
-            UITheme.Colors.Orange,
-            1.05
-        )
-    elseif overdrive and not lastOverdrive then
-        show(
-            "overdrive",
-            CoreLocalization.text(localeId, "OVERDRIVE"),
-            CoreLocalization.text(localeId, "OVERDRIVE_SUB"),
-            UITheme.Colors.Gold,
-            1.20
-        )
-    elseif phase == "round" and state.impactWaveMode
-        and state.impactWaveMode ~= lastImpactWaveMode
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        -- Use the existing brief mobile-safe toast, never a second HUD
-        -- or additional world flash. Final Rush/Overdrive retain priority.
-        local sweep = state.impactWaveMode == "Sweep"
-        local flanks = state.impactWaveMode == "Flanks"
-        if sweep or flanks then
-            local key = sweep and "IMPACT_WAVE_SWEEP" or "IMPACT_WAVE_FLANKS"
-            show(
-                "impactWave",
-                CoreLocalization.text(localeId, key),
-                CoreLocalization.text(localeId, key .. "_SUB"),
-                sweep and UITheme.Colors.Orange or UITheme.Colors.Red,
-                0.95
-            )
-        end
-    elseif phase == "round" and state.doubleCollapseUnlocked == true
-        and not lastDoubleCollapseUnlocked
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        -- Announce a real server-staged double-deck warning once. The
-        -- original yellow contours remain the essential, local cue.
-        show(
-            "collapseWave",
-            CoreLocalization.text(localeId, "DOUBLE_COLLAPSE"),
-            CoreLocalization.text(localeId, "DOUBLE_COLLAPSE_SUB"),
-            UITheme.Colors.Orange,
-            0.95
-        )
-    elseif phase == "round" and speedTempoPhase ~= nil
-        and lastSpeedTempoPhase ~= nil
-        and speedTempoPhase ~= lastSpeedTempoPhase
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        -- No round-start spam. Only announce a real change in the
-        -- server-authoritative stage, using the existing mobile-safe toast.
-        local recovering = speedTempoPhase == "Recover"
-        local key = recovering and "SPEED_TEMPO_RECOVER" or "SPEED_TEMPO_SURGE"
-        show(
-            "speedTempo",
-            CoreLocalization.text(localeId, key),
-            CoreLocalization.text(localeId, key .. "_SUB"),
-            recovering and UITheme.Colors.Cyan or UITheme.Colors.Gold,
-            0.95
-        )
-    elseif phase == "round" and lavaStage ~= nil
-        and lastLavaStage ~= nil
-        and lavaStage ~= lastLavaStage
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        -- A single short tactical cue only when the server changes the
-        -- rising lava rate; no extra HUD and no untrusted local timer.
-        local key = RoundEventPresentation.lavaSurgeCue(
-            lastLavaStage, lavaStage
-        )
-        if key then
-            show(
-                "lavaSurge",
-                CoreLocalization.text(localeId, key),
-                CoreLocalization.text(localeId, key .. "_SUB"),
-                key == "LAVA_SURGE_ACTIVE" and UITheme.Colors.Red
-                    or UITheme.Colors.Orange,
-                0.95
-            )
-        end
-    elseif phase == "round"
-        and blackoutStage ~= nil
-        and lastBlackoutStage ~= nil
-        and blackoutStage ~= lastBlackoutStage
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        local key = RoundEventPresentation.blackoutCue(
-            lastBlackoutStage, blackoutStage
-        )
-        if key then
-            show(
-                "blackoutWindow",
-                CoreLocalization.text(localeId, key),
-                CoreLocalization.text(localeId, key .. "_SUB"),
-                blackoutStage == "PowerReturn"
-                    and UITheme.Colors.Cyan or UITheme.Colors.Violet,
-                0.95
-            )
-        end
-    elseif phase == "round"
-        and player:GetAttribute("RoundParticipant") == true
-        and player:GetAttribute("RoundEliminated") ~= true
-    then
-        -- One small, actionable toast at a server-confirmed gravity
-        -- transition, never a second HUD or an untrusted local timer.
-        local key = RoundEventPresentation.gravityTideCue(
-            lastGravityTideStage, gravityTideStage
-        )
-        if key then
-            local pulling = key == "GRAVITY_PULL_RISING"
-            show(
-                "gravityTide",
-                CoreLocalization.text(localeId, key),
-                CoreLocalization.text(localeId, key .. "_SUB"),
-                pulling and UITheme.Colors.Violet or UITheme.Colors.Cyan,
-                0.95
-            )
-        end
-    end
-
-    lastBlackoutStage = blackoutStage
-    lastLavaStage = lavaStage
-    lastGravityTideStage = gravityTideStage
-    lastSpeedTempoPhase = speedTempoPhase
-    lastImpactWaveMode = phase == "round" and state.impactWaveMode or nil
-    lastDoubleCollapseUnlocked = phase == "round"
-        and state.doubleCollapseUnlocked == true
-    lastOverdrive = overdrive
-    lastFinalRush = finalRush
-    lastFusionKey = fusionKey
-    previousPhase = phase
-end)
-
-
-applyResponsive()
+end))
 
 local responsiveCamera = nil
 local viewportConnection = nil
