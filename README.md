@@ -1,3 +1,7 @@
+## Collectes : éclats lisibles, sans faire briller toute l’arène
+
+Les éclats et les caches gardent leur silhouette de base et une étiquette traduite qui ne traverse plus les murs. Les facettes, lueurs et particules ne concernent que les objets proches : trois au plus sur mobile, aucun effet animé supplémentaire en qualité basse ou en mouvement réduit. Le contact, les gains et les emplacements ne changent pas.
+
 ## Sauts : l’appui juste avant l’atterrissage n’est plus perdu
 
 Si Roblox détecte le sol une fraction de seconde avant de confirmer l’atterrissage, le jeu garde l’appui et ne l’exécute qu’au contact confirmé. Le gel efface les demandes en attente : pas de saut déclenché à la sortie du gel. Les fenêtres d’assistance, la hauteur du saut et la gravité restent inchangées.
