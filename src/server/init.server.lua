@@ -2779,7 +2779,8 @@ while true do
                 roundMomentumBest,
                 roundFlowCoins,
                 survived,
-                roundPeakTier
+                roundPeakTier,
+                roundParkourBest
             )
             local challengeCompleted = challengeProgress >= roundChallenge.Target
             local challengeCoins = challengeCompleted and roundChallenge.Coins or 0

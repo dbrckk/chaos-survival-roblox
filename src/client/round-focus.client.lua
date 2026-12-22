@@ -10,6 +10,8 @@ local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
 local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience)
 local SpeedSurgeFeedback = require(ReplicatedStorage.Shared.SpeedSurgeFeedback)
 local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundCircuit = require(ReplicatedStorage.Shared.RoundCircuit)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local touchDevice = UserInputService.TouchEnabled
@@ -314,13 +316,11 @@ local function challengeProgress(state)
         -- landing. The local client cannot award mastery or currency.
         return math.clamp(math.floor(tonumber(
             player:GetAttribute("RoundPeakTier")) or 0), 0, 4)
-    elseif metric == "variety" then
-        local variety = 0
-        if (tonumber(player:GetAttribute("RoundChaosShards")) or 0) > 0 then variety += 1 end
-        if (tonumber(player:GetAttribute("RoundMechanicUses")) or 0) > 0 then variety += 1 end
-        if (tonumber(player:GetAttribute("RoundNearMisses")) or 0) > 0 then variety += 1 end
-        if (tonumber(player:GetAttribute("RoundMomentumBest")) or 0) >= 2 then variety += 1 end
-        return variety
+    elseif metric == "parkour" then
+        return math.clamp(math.floor(tonumber(player:GetAttribute("RoundParkourBest")) or 0), 0, 7)
+    elseif metric == "circuit" then
+        return RoundCircuit.progress(player:GetAttribute("RoundChaosShards"),
+            player:GetAttribute("RoundMechanicUses"), player:GetAttribute("RoundParkourBest"))
     end
     return 0
 end
@@ -408,6 +408,7 @@ local function refresh()
         and not localAlert
         and state.finalRush ~= true
         and state.challengeMetric ~= "highGround"
+        and state.challengeMetric ~= "parkour"
         and (not touchDevice or player:GetAttribute("VfxQualityTier") ~= "Low")
     if parkourChip.Visible then
         parkourChip.Text = (localeId:sub(1, 2) == "fr"
@@ -430,7 +431,7 @@ local function refresh()
     -- On Android a shards challenge already includes the shard count
     -- (e.g. "ÉCLATS 0/2"). Avoid displaying the same value twice.
     setRookieCompactMode((rookieRound and count <= 0)
-        or (touchDevice and state.challengeMetric == "shards"))
+        or (touchDevice and (state.challengeMetric == "shards" or state.challengeMetric == "circuit")))
     local challengeId = state.challengeId
     local challengeTarget = math.max(1, math.floor(tonumber(state.challengeTarget) or 1))
     local progress = math.min(challengeTarget, challengeProgress(state))
@@ -451,6 +452,11 @@ local function refresh()
             state.challengeId,
             tostring(state.challengeShort or CoreLocalization.text(localeId, "ROUND_CHALLENGE"))
         )
+        if not completed and state.challengeMetric == "circuit" then
+            local hint = RoundCircuit.hintKey(player:GetAttribute("RoundChaosShards"),
+                player:GetAttribute("RoundMechanicUses"), player:GetAttribute("RoundParkourBest"))
+            if hint then challengeShort = CoreLocalization.text(localeId, hint) end
+        end
         challenge.Text = completed
             and (CoreLocalization.text(localeId, "DONE") .. "  " .. challengeShort)
             or string.format("%s  %d/%d", challengeShort, progress, challengeTarget)
@@ -663,6 +669,7 @@ player:GetAttributeChangedSignal("RoundNearMisses"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundMechanicUses"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundMomentumBest"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundParkourChain"):Connect(refresh)
+player:GetAttributeChangedSignal("RoundParkourBest"):Connect(refresh)
 player:GetAttributeChangedSignal("RoundPeakTier"):Connect(function()
     -- Each increase is confirmed by the server after two grounded
     -- observations of a real deck. Give the player a restrained cue
@@ -733,11 +740,14 @@ player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
     refresh()
 end)
 
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" then return end
-    if state.phase ~= "round" then
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    local number = tonumber(state.roundNumber)
+    local previousNumber = currentState and tonumber(currentState.roundNumber)
+    if number and previousNumber and number < previousNumber then return end
+    if state.phase ~= "round" or (currentState and currentState.roundNumber ~= state.roundNumber) then
         lastNotifiedPeakTier = 0
+        completedChallengeId = nil
     end
     currentState = state
     refresh()
-end)
+end))
