@@ -1,3 +1,7 @@
+## Parcours : repères du défi Sauts liés
+
+Sur les cinq arènes, un repère doré indique un départ proche, puis un saut que le serveur peut réellement compter pour le défi. Il favorise un itinéraire qui offre deux vrais sauts, pas une rampe qui se monte à pied. Le repère disparaît si le chemin est bloqué ou dangereux, ou dès que le défi est rempli. [Vérifications des parcours](docs/REPERES_SAUTS_LIES_CHAOS_SURVIVAL_2026-12-22.md).
+
 ## Bilan fiable et nouveau rang
 
 Le score, l’issue de la manche et les exploits restent visibles en mode entraînement si le profil est en lecture seule, sans afficher de gains non confirmés. Un changement de rang réellement attribué peut apparaître dans le bilan et le rappel du lobby. [Règles et vérifications](docs/BILAN_PROFIL_CHAOS_SURVIVAL_2026-12-22.md).
