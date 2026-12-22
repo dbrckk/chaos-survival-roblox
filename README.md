@@ -1,3 +1,7 @@
+## Sensation de vitesse : des traits stables qui suivent le déplacement
+
+Les filets de vitesse réagissent au déplacement horizontal réel et s’estompent au freinage, sans trembler. Sur mobile, ils se limitent à deux traits discrets et s’effacent devant les alertes urgentes. Ils sont désactivés pendant le Blackout, en qualité basse ou en Mouvement réduit. Aucun calcul de vitesse ne tourne dans le hall.
+
 ## Fin de manche : couleurs d’arène, sans flou ni filtre dans le hall
 
 La caméra garde brièvement une teinte inspirée du danger et de la palette de l’arène. Elle reste nette. Le filtre disparaît dès que la caméra quitte l’arène ou change de vue. En qualité basse, en Mouvement réduit ou sous forte charge graphique, il ne s’affiche pas.
