@@ -1,3 +1,7 @@
+## Maîtrise : un repère de montée discret sur mobile
+
+Pendant un défi de hauteur, un joueur expérimenté peut suivre un seul petit repère posé sur le prochain palier ou à l’entrée d’une rampe d’Orbital. Il s’efface dès un saut ou une alerte urgente, laisse passer le guide prioritaire et ne pointe pas vers une plateforme condamnée. Les rampes mobiles gardent leur repère à leur véritable entrée. Le défi et ses récompenses restent inchangés.
+
 ## Premiers pas : les commandes suivent l’appareil utilisé
 
 L’aide et le rappel du hall suivent la saisie active : écran tactile, clavier ou manette. L’aide explique le dash avec la touche correspondante et place le focus sur « J’ai compris » à la manette. Un nouveau vote, une manche ou l’ouverture du menu Roblox rend la main au joueur sans refermer l’aide à chaque seconde du compte à rebours.

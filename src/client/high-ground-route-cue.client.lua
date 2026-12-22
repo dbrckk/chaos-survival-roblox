@@ -7,6 +7,7 @@
 -- react to changes on the displayed landing.
 -- Also respects rookie tutoring, live collapse warnings, streaming,
 -- mobile graphic tiers and the optional Storm Harbor cargo objective.
+local LocalizationService = game:GetService("LocalizationService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -15,14 +16,22 @@ local FirstTimeExperience = require(ReplicatedStorage.Shared.FirstTimeExperience
 local JumpRouteClearance = require(ReplicatedStorage.Shared.JumpRouteClearance)
 local JumpRouteHazards = require(ReplicatedStorage.Shared.JumpRouteHazards)
 local JumpRouteCueRules = require(ReplicatedStorage.Shared.JumpRouteCueRules)
+local MobileHudNotices = require(ReplicatedStorage.Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
+local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 
 local player = Players.LocalPlayer
+local touch = UserInputService.TouchEnabled
+local french = string.sub(string.lower(LocalizationService.RobloxLocaleId), 1, 2) == "fr"
+local watchedCharacter, removingCharacter
+local rigConnections = {}
+local floorConnection
 local states = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 local playerGui = player:WaitForChild("PlayerGui")
 local marker, caption
 local latestState = nil
 local currentTarget = nil
-local currentArena, routeClearance
+local currentArena, routeClearance, mobileClearance
 local targetConnections = {}
 
 local rayParams = RaycastParams.new()
@@ -147,6 +156,13 @@ local function orbitalNext(arena, from, root, isSafe)
     return nil
 end
 
+local function syncMarkerOffset(target)
+    local rampStart = rampEntry(target)
+    local offset = rampStart and (rampStart + Vector3.new(0, 3.0, 0) - target.Position)
+        or Vector3.new(0, target.Size.Y * 0.5 + 2.7, 0)
+    if marker.StudsOffsetWorldSpace ~= offset then marker.StudsOffsetWorldSpace = offset end
+end
+
 local function watchTarget(target, refresh)
     local function onAncestryChanged()
         if currentTarget == target then refresh() end
@@ -165,6 +181,15 @@ local function watchTarget(target, refresh)
         target:GetPropertyChangedSignal("Transparency"):Connect(onSurfaceChanged),
         target.AncestryChanged:Connect(onAncestryChanged),
     }
+    if rampEntry(target) then
+        -- ShrinkingArena moves the inclined ramp and its authored entry.
+        -- Recompute only for the one visible ramp, not every world part.
+        local function onRampMoved()
+            if currentTarget == target then syncMarkerOffset(target) end
+        end
+        table.insert(targetConnections, target:GetAttributeChangedSignal("HelixStart"):Connect(onRampMoved))
+        table.insert(targetConnections, target:GetPropertyChangedSignal("CFrame"):Connect(onRampMoved))
+    end
 end
 
 local function show(target, isRamp, achieved, required, returnToRamp)
@@ -174,7 +199,7 @@ local function show(target, isRamp, achieved, required, returnToRamp)
         marker.AlwaysOnTop = false
         marker.LightInfluence = 0
         marker.ResetOnSpawn = false
-        marker.Size = UDim2.fromOffset(144, 34)
+        marker.Size = touch and UDim2.fromOffset(98, 26) or UDim2.fromOffset(144, 34)
         marker.Parent = playerGui
 
         caption = Instance.new("TextLabel")
@@ -199,9 +224,11 @@ local function show(target, isRamp, achieved, required, returnToRamp)
         stroke.Parent = caption
     end
 
-    local french = player.LocaleId:sub(1, 2) == "fr"
     local message
-    if returnToRamp then
+    if touch then
+        message = isRamp and (french and "RAMPE" or "RAMP")
+            or (french and "MONTE" or "CLIMB")
+    elseif returnToRamp then
         message = french and "SORS DU HUB  •  RAMPE" or "EXIT HUB  •  RAMP"
     elseif isRamp then
         message = french and "SUIS LA RAMPE  ↑" or "FOLLOW RAMP  ↑"
@@ -213,46 +240,31 @@ local function show(target, isRamp, achieved, required, returnToRamp)
     -- server-issued requirement; never count local raycasts as score.
     local progress = string.format("  %d/%d",
         math.min(achieved, required), required)
-    caption.Text = message .. progress
-    local tier = player:GetAttribute("VfxQualityTier")
-    marker.MaxDistance = tier == "Low" and 36 or (tier == "Medium" and 44 or 48)
+    local text = message .. progress
+    if caption.Text ~= text then caption.Text = text end
+    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch).Name
+    local distance = touch and (tier == "Low" and 30 or 36)
+        or (tier == "Low" and 36 or (tier == "Medium" and 44 or 48))
+    if marker.MaxDistance ~= distance then marker.MaxDistance = distance end
     if currentTarget ~= target then
         disconnectTarget()
         currentTarget = target
         marker.Adornee = target
-        local rampStart = isRamp and target:GetAttribute("HelixStart") or nil
-        if typeof(rampStart) == "Vector3" then
-            -- The physical ramp entrance is the actionable place to run.
-            -- Its center can be many studs away from the takeoff lip,
-            -- particularly on a long reactor spoke on a narrow phone.
-            -- World-space offset stays coupled to the REAL authored Part.
-            marker.StudsOffsetWorldSpace = rampStart
-                + Vector3.new(0, 3.0, 0) - target.Position
-        else
-            marker.StudsOffsetWorldSpace = Vector3.new(
-                0, target.Size.Y * 0.5 + 2.7, 0
-            )
-        end
     end
+    syncMarkerOffset(target)
     marker.Enabled = achieved < required
 end
 
 local function update()
-    -- The Android round HUD already owns the objective/progress lane.
-    -- The optional high-ground mastery billboard becomes a second
-    -- world-space text card over traversal and danger instructions.
-    -- Retain all desktop physical-route guidance without duplicating it
-    -- on touch devices (no new loops, parts or server changes).
-    if UserInputService.TouchEnabled then
-        hide()
-        return
-    end
-
     local state = latestState
-    if not state or state.phase ~= "round"
+    local owner = touch and MobileHudNotices.current()
+    -- A small depth-tested mobile marker is useful during an optional
+    -- climb, but not during the endgame or a competing escape cue.
+    if not state or state.phase ~= "round" or state.finalRush == true
         or state.challengeMetric ~= "highGround"
         or player:GetAttribute("RoundParticipant") ~= true
-        or player:GetAttribute("RoundEliminated") == true then
+        or player:GetAttribute("RoundEliminated") == true
+        or owner == "imminent-hazard" or owner == "shrinking-edge" then
         hide()
         return
     end
@@ -275,7 +287,7 @@ local function update()
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or humanoid.Health <= 0
+    if character == removingCharacter or not humanoid or humanoid.Health <= 0
         or not root or not root:IsA("BasePart")
         or humanoid.FloorMaterial == Enum.Material.Air then
         hide()
@@ -303,6 +315,8 @@ local function update()
         hide()
         currentArena = arena
         routeClearance = variant == "Harbor" and JumpRouteClearance.forArena(arena) or nil
+        mobileClearance = touch and variant ~= "Orbital"
+            and (routeClearance or JumpRouteClearance.forArena(arena)) or nil
     end
 
     local platforms = arena and arena:FindFirstChild("Platforms")
@@ -322,9 +336,13 @@ local function update()
         return
     end
 
-    local warnings, lava = JumpRouteHazards.read(arena)
+    local warnings, lava = JumpRouteHazards.read(arena, state.roundNumber)
     local function safeLanding(target)
         if not target then return false end
+        if touch then
+            local aim = rampEntry(target) or target.Position
+            if (root.Position - aim).Magnitude > 34 then return false end
+        end
         local entry = rampEntry(target)
         return eligibleTarget(target, root.Position, required, entry)
             and JumpRouteHazards.landingPathIsSafe(root.Position, target, warnings, lava, entry)
@@ -341,7 +359,23 @@ local function update()
         returnToRamp = from.Parent == platforms and from.Name == "Platform17"
     elseif from == base or from.Parent == platforms then
         local decks = platforms:GetChildren()
-        if from == base then
+        local checks, checked = 0, {}
+        local function clearMobile(source, destination, floorPoint, deckPoint)
+            local clear = checked[destination]
+            if clear ~= nil then return clear end
+            if checks >= 4 then return false end
+            checks += 1
+            clear = mobileClearance(source, destination, floorPoint, deckPoint)
+            checked[destination] = clear
+            return clear
+        end
+        if from == base and mobileClearance then
+            target = JumpRouteCueRules.firstClearFloorEntry(function(canApproach)
+                return JumpRouteCueRules.nearestEntry(decks, hit.Position, 34, canApproach)
+            end, safeLanding, function(destination)
+                return clearMobile(base, destination, hit.Position)
+            end)
+        elseif from == base then
             target = JumpRouteCueRules.nearestEntry(decks, hit.Position, 42, function(destination)
                 return safeLanding(destination)
                     and (not routeClearance or routeClearance(base, destination, hit.Position))
@@ -349,8 +383,9 @@ local function update()
         else
             target = JumpRouteCueRules.nextPhysical(from, decks, base.Position, variant, nil,
                 function(source, destination)
-                    return safeLanding(destination)
-                        and (not routeClearance or routeClearance(source, destination, nil, hit.Position))
+                    if not safeLanding(destination) then return false end
+                    if mobileClearance then return clearMobile(source, destination, nil, hit.Position) end
+                    return not routeClearance or routeClearance(source, destination, nil, hit.Position)
                 end)
         end
     end
@@ -365,17 +400,36 @@ local function update()
     end
 end
 
-states.OnClientEvent:Connect(function(state)
-    latestState = type(state) == "table" and state or nil
+states.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    latestState = state
     update()
+end))
+
+MobileHudNotices.Changed:Connect(function()
+    if not touch or not currentTarget then return end
+    local owner = MobileHudNotices.current()
+    if owner == "imminent-hazard" or owner == "shrinking-edge" then hide() end
 end)
+
+local rookieConnection
+local function bindOtherGuide(guide)
+    if guide.Name ~= "RookiePhysicalJumpCue" or not guide:IsA("BillboardGui") then return end
+    if rookieConnection then rookieConnection:Disconnect() end
+    local function yieldIfVisible()
+        if guide.Enabled then hide() end
+    end
+    rookieConnection = guide:GetPropertyChangedSignal("Enabled"):Connect(yieldIfVisible)
+    yieldIfVisible()
+end
+playerGui.ChildAdded:Connect(bindOtherGuide)
+for _, child in ipairs(playerGui:GetChildren()) do bindOtherGuide(child) end
 
 JumpRouteHazards.WarningsChanged:Connect(function()
     local target = currentTarget
     local character = player.Character
     local root = target and character and character:FindFirstChild("HumanoidRootPart")
     if not root or not root:IsA("BasePart") then return end
-    local warnings, lava = JumpRouteHazards.read(currentArena)
+    local warnings, lava = JumpRouteHazards.read(currentArena, latestState and latestState.roundNumber)
     if not JumpRouteHazards.landingPathIsSafe(root.Position, target, warnings, lava, rampEntry(target)) then
         hide()
     end
@@ -385,4 +439,37 @@ player:GetAttributeChangedSignal("RoundPeakTier"):Connect(update)
 for _, attribute in ipairs({"RoundParticipant", "RoundEliminated"}) do
     player:GetAttributeChangedSignal(attribute):Connect(update)
 end
-player.CharacterRemoving:Connect(hide)
+local function disconnectRig()
+    if floorConnection then floorConnection:Disconnect(); floorConnection = nil end
+    for _, connection in ipairs(rigConnections) do connection:Disconnect() end
+    table.clear(rigConnections)
+end
+
+local function bindRig(character)
+    disconnectRig()
+    watchedCharacter = character
+    removingCharacter = nil
+    if not character then hide(); return end
+    local function bindHumanoid()
+        if floorConnection then floorConnection:Disconnect(); floorConnection = nil end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if not humanoid then hide(); return end
+        floorConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+            -- Remove the optional guidance when takeoff starts; the
+            -- regular heartbeat can choose the next deck after landing.
+            if watchedCharacter == character and humanoid.FloorMaterial == Enum.Material.Air then hide() end
+        end)
+    end
+    table.insert(rigConnections, character.ChildAdded:Connect(function(child)
+        if watchedCharacter == character and child:IsA("Humanoid") then bindHumanoid() end
+    end))
+    bindHumanoid()
+end
+player.CharacterAdded:Connect(bindRig)
+player.CharacterRemoving:Connect(function(character)
+    if watchedCharacter ~= character then return end
+    removingCharacter, watchedCharacter = character, nil
+    disconnectRig()
+    hide()
+end)
+bindRig(player.Character)
