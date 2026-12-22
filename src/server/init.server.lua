@@ -2162,6 +2162,8 @@ local function runDisasterSet(selected, contestants, roundSettings)
             contestantCount = #contestants + AISurvivorService.roundRosterCount(),
             aiSurvivors = aiSurvivorsAlive,
             lastSurvivorUserId = (survivorsAlive == 1 and humanSurvivorsAlive == 1) and lastSurvivorUserId() or nil,
+            lastSurvivorBotSlot = (survivorsAlive == 1 and aiSurvivorsAlive == 1)
+                and AISurvivorService.soleAliveRoundSlot() or nil,
             arenaMechanicName = arenaMechanic and arenaMechanic.name or nil,
             arenaMechanicHint = arenaMechanic and arenaMechanic.hint or nil,
             -- This mode is derived only AFTER the real arena mechanic

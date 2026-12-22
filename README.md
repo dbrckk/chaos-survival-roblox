@@ -1,3 +1,7 @@
+## Dernier survivant : un repère de finale fiable et discret
+
+Le repère vise le dernier concurrent désigné par le serveur, y compris en finale solo, et disparaît si son avatar est éliminé ou si la manche se termine. Il ne traverse plus les murs. Sur mobile, une alerte urgente peut le masquer ; en mouvement réduit, il reste fixe. Il indique qui est encore debout, pas qui a gagné. Aucune lumière attachée ni animation permanente.
+
 ## Esquives de justesse : un retour fiable qui ne flotte plus
 
 La série d’esquives suit le moment des réussites côté serveur, pas celui où les notifications arrivent. Une confirmation trop tardive ou répétée ne rejoue ni carte, ni son, ni vibration. L’anneau vert ne s’affiche que sur un vrai sol sous l’avatar ; près du bord, il rétrécit ou disparaît plutôt que de flotter dans le vide. Le score, l’élan et les dégâts ne changent pas.

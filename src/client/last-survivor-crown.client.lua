@@ -2,287 +2,247 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local LocalizationService = game:GetService("LocalizationService")
+local UserInputService = game:GetService("UserInputService")
 
-local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
-local CoreLocalization = require(ReplicatedStorage.Shared.CoreLocalization)
+local Shared = ReplicatedStorage.Shared
+local VfxQuality = require(Shared.VfxQuality)
+local CoreLocalization = require(Shared.CoreLocalization)
+local MobileHudNotices = require(Shared.MobileHudNotices)
+local RoundSnapshotOrder = require(Shared.RoundSnapshotOrder)
+local UITheme = require(Shared.UITheme)
 
 local localPlayer = Players.LocalPlayer
 local localeId = LocalizationService.RobloxLocaleId
+local touch = UserInputService.TouchEnabled
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
+local gold = Color3.fromRGB(255, 220, 133)
 
 local gui = Instance.new("BillboardGui")
 gui.Name = "LastSurvivorCrown"
 gui.ResetOnSpawn = false
-gui.AlwaysOnTop = true
-gui.LightInfluence = 0
-gui.Size = UDim2.fromOffset(190, 48)
-gui.StudsOffsetWorldSpace = Vector3.new(0, 3.7, 0)
-gui.MaxDistance = 180
+gui.AlwaysOnTop = false
+gui.LightInfluence = 0.12
+gui.Size = UDim2.fromOffset(touch and 148 or 172, touch and 30 or 34)
+gui.StudsOffsetWorldSpace = Vector3.new(0, 3.18, 0)
 gui.Enabled = false
 gui.Parent = localPlayer:WaitForChild("PlayerGui")
 
+local plaque = Instance.new("Frame")
+plaque.Size = UDim2.fromScale(1, 1)
+plaque.BackgroundColor3 = Color3.fromRGB(30, 25, 16)
+plaque.BackgroundTransparency = 0.08
+plaque.BorderSizePixel = 0
+plaque.Parent = gui
+UITheme.addCorner(plaque, UITheme.Corners.Small)
+UITheme.addStroke(plaque, gold, 1.15, 0.33)
+
+local crest = Instance.new("TextLabel")
+crest.Size = UDim2.fromOffset(23, 22)
+crest.Position = UDim2.new(0, 5, 0.5, -11)
+crest.BackgroundColor3 = gold
+crest.BorderSizePixel = 0
+crest.Text = "★"
+crest.TextColor3 = Color3.fromRGB(40, 29, 13)
+crest.Font = Enum.Font.GothamBlack
+crest.TextScaled = true
+crest.Parent = plaque
+UITheme.addCorner(crest, UITheme.Corners.Small)
+UITheme.addTextConstraint(crest, 12, 16)
+
 local label = Instance.new("TextLabel")
-label.Size = UDim2.fromScale(1, 1)
-label.BackgroundColor3 = Color3.fromRGB(30, 24, 10)
-label.BackgroundTransparency = 0.10
-label.BorderSizePixel = 0
-label.Font = Enum.Font.GothamBlack
-label.Text = "★  " .. CoreLocalization.text(localeId, "RESULT_SOLE_SURVIVOR")
-label.TextColor3 = Color3.fromRGB(255, 225, 100)
+label.Size = UDim2.new(1, -39, 1, -6)
+label.Position = UDim2.fromOffset(33, 3)
+label.BackgroundTransparency = 1
+label.Font = Enum.Font.GothamBold
+label.TextColor3 = Color3.fromRGB(255, 238, 193)
 label.TextScaled = true
-label.TextStrokeColor3 = Color3.fromRGB(60, 34, 5)
-label.TextStrokeTransparency = 0.35
-label.Parent = gui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(1, 0)
-corner.Parent = label
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(255, 190, 55)
-stroke.Thickness = 1.4
-stroke.Transparency = 0.18
-stroke.Parent = label
+label.TextXAlignment = Enum.TextXAlignment.Left
+label.Parent = plaque
+UITheme.addTextConstraint(label, 9, touch and 13 or 14)
 
 local scale = Instance.new("UIScale")
-scale.Scale = 0.86
-scale.Parent = label
+scale.Parent = plaque
 
-local activeHighlight = nil
-local activeAura = nil
-local activeCharacter = nil
-local activeKey = nil
-local pulseClock = 0
+local desired, active, animation, retiredKey, presentedKey
+local pendingRetry = false
+local latestRound = 0
+
+local function stopAnimation()
+    if not animation then return end
+    animation:Cancel()
+    animation = nil
+    scale.Scale = 1
+end
 
 local function clear()
-    activeKey = nil
-    activeCharacter = nil
+    local previous = active
+    active = nil
     gui.Enabled = false
     gui.Adornee = nil
+    stopAnimation()
+    if not previous then return end
+    for _, connection in ipairs(previous.connections) do connection:Disconnect() end
+    if previous.highlight then previous.highlight:Destroy() end
+end
 
-    if activeHighlight then
-        activeHighlight:Destroy()
-        activeHighlight = nil
+local function integer(value)
+    return type(value) == "number" and value > 0
+        and value < math.huge and value % 1 == 0
+end
+
+local function selectTarget(state)
+    if state.phase ~= "round" or not integer(state.roundNumber) or state.survivorsAlive ~= 1
+        or not integer(state.contestantCount) or state.contestantCount < 2 then return nil end
+    local human, bot = state.lastSurvivorUserId, state.lastSurvivorBotSlot
+    if type(human) == "number" and math.abs(human) < math.huge and human ~= 0 and human % 1 == 0
+        and bot == nil and state.aiSurvivors == 0 then return "human", human, "RESULT_SOLE_SURVIVOR" end
+    if human == nil and integer(bot) and state.aiSurvivors == 1 then
+        local caption = state.botShowdownLastStanding == true and "BOT_SHOWDOWN_LAST" or "RESULT_SOLE_SURVIVOR"
+        return "bot", bot, caption
     end
+    return nil
+end
 
-    if activeAura then
-        activeAura:Destroy()
-        activeAura = nil
+local function ownsTarget(subject, mode)
+    if mode == "human" then
+        return subject:GetAttribute("RoundParticipant") == true
+            and subject:GetAttribute("RoundEliminated") ~= true
+    end
+    return subject:GetAttribute("AISurvivorInRound") == true
+end
+
+local function findAvatar(target)
+    if target.mode == "human" then
+        local subject = Players:GetPlayerByUserId(target.id)
+        return subject and subject.Character, subject
+    end
+    local folder = workspace:FindFirstChild("AISurvivors")
+    if folder then
+        for _, avatar in ipairs(folder:GetChildren()) do
+            if avatar:IsA("Model") and avatar:GetAttribute("AISurvivor") == true
+                and avatar:GetAttribute("AISurvivorSlot") == target.id then
+                return avatar, avatar
+            end
+        end
+    end
+    return nil
+end
+
+local function refreshAppearance()
+    if not active then return end
+    local tier = VfxQuality.deviceTier(localPlayer:GetAttribute("VfxQualityTier"), touch)
+    local reduced = localPlayer:GetAttribute("ReduceMotion") == true
+    local visible = not touch or MobileHudNotices.current() ~= "imminent-hazard"
+    gui.MaxDistance = if touch then (tier.Name == "Low" and 58 or 78) else 115
+    gui.Enabled = visible
+    if not visible or reduced then stopAnimation() end
+
+    local outline = not touch and not reduced and tier.Name ~= "Low"
+    if not outline and active.highlight then
+        active.highlight:Destroy()
+        active.highlight = nil
+    elseif outline and not active.highlight then
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "LastSurvivorHighlightLocal"
+        highlight.Adornee = active.character
+        highlight.FillColor = gold
+        highlight.FillTransparency = 0.96
+        highlight.OutlineColor = gold
+        highlight.OutlineTransparency = 0.44
+        highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+        highlight.Parent = active.character
+        active.highlight = highlight
     end
 end
 
-local function bindCharacter(key, character)
+local function refreshTarget()
+    local target = desired
+    if not target or target.key == retiredKey then clear(); return false end
+    local character, subject = findAvatar(target)
     local head = character and character:FindFirstChild("Head")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not key
-        or not character
-        or not head
-        or not head:IsA("BasePart")
-        or not humanoid
-        or humanoid.Health <= 0
-    then
+    if not subject or not head or not head:IsA("BasePart") or not head:IsDescendantOf(workspace)
+        or not humanoid or humanoid.Health <= 0 or not ownsTarget(subject, target.mode) then
         clear()
-        return
+        return false
     end
 
-    if activeKey == key and activeCharacter == character then
-        return
+    label.Text = CoreLocalization.text(localeId, target.caption)
+    if active and active.key == target.key and active.character == character and gui.Adornee == head then
+        return true
     end
-
     clear()
-    activeKey = key
-    activeCharacter = character
+
+    local bound = {key = target.key, character = character, subject = subject, connections = {}}
+    active = bound
     gui.Adornee = head
-    gui.Enabled = true
-
-    label.TextTransparency = 1
-    label.BackgroundTransparency = 1
-    stroke.Transparency = 1
-    scale.Scale = 0.78
-
-    TweenService:Create(label, TweenInfo.new(0.18), {
-        TextTransparency = 0,
-        BackgroundTransparency = 0.10,
-    }):Play()
-    TweenService:Create(stroke, TweenInfo.new(0.18), {
-        Transparency = 0.18,
-    }):Play()
-    TweenService:Create(
-        scale,
-        TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        {Scale = 1}
-    ):Play()
-
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "LastSurvivorHighlightLocal"
-    highlight.Adornee = character
-    highlight.FillColor = Color3.fromRGB(255, 205, 70)
-    highlight.FillTransparency = 0.88
-    highlight.OutlineColor = Color3.fromRGB(255, 235, 145)
-    highlight.OutlineTransparency = 0.10
-    highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-    highlight.Parent = character
-    activeHighlight = highlight
-
-    local aura = Instance.new("Attachment")
-    aura.Name = "LastSurvivorAuraLocal"
-    aura.Position = Vector3.new(0, 1.15, 0)
-    aura.Parent = head
-
-    local emitter = Instance.new("ParticleEmitter")
-    emitter.Name = "CrownMotes"
-    emitter.Rate = 0
-    emitter.Lifetime = NumberRange.new(0.45, 0.85)
-    emitter.Speed = NumberRange.new(0.45, 1.2)
-    emitter.Acceleration = Vector3.new(0, 1.8, 0)
-    emitter.SpreadAngle = Vector2.new(55, 55)
-    emitter.LightEmission = 1
-    emitter.Color = ColorSequence.new(
-        Color3.fromRGB(255, 235, 145),
-        Color3.fromRGB(255, 155, 55)
-    )
-    emitter.Size = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.18),
-        NumberSequenceKeypoint.new(0.55, 0.11),
-        NumberSequenceKeypoint.new(1, 0),
-    })
-    emitter.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.05),
-        NumberSequenceKeypoint.new(1, 1),
-    })
-    emitter.Parent = aura
-
-    local light = Instance.new("PointLight")
-    light.Name = "CrownLight"
-    light.Color = Color3.fromRGB(255, 205, 80)
-    light.Brightness = 0.85
-    light.Range = 8
-    light.Shadows = false
-    light.Parent = aura
-
-    local tier = VfxQuality.get(localPlayer:GetAttribute("VfxQualityTier"))
-    if tier.Name ~= "Low" then
-        emitter:Emit(VfxQuality.particleCount(tier.Name, 16, 6))
+    local function onDeath()
+        if active ~= bound then return end
+        retiredKey = bound.key
+        clear()
     end
-    light.Enabled = tier.Name == "High"
+    local function onEnrollmentChanged()
+        if active == bound and not ownsTarget(subject, target.mode) then clear() end
+    end
+    table.insert(bound.connections, humanoid.Died:Connect(onDeath))
+    table.insert(bound.connections, head.AncestryChanged:Connect(function()
+        if active == bound and (head.Parent ~= character or not head:IsDescendantOf(workspace)) then
+            clear()
+        end
+    end))
+    if target.mode == "human" then
+        table.insert(bound.connections, subject.CharacterRemoving:Connect(function(leaving)
+            if leaving == character then onDeath() end
+        end))
+        table.insert(bound.connections, subject:GetAttributeChangedSignal("RoundEliminated"):Connect(onEnrollmentChanged))
+        table.insert(bound.connections, subject:GetAttributeChangedSignal("RoundParticipant"):Connect(onEnrollmentChanged))
+    else
+        table.insert(bound.connections, subject:GetAttributeChangedSignal("AISurvivorInRound"):Connect(onEnrollmentChanged))
+    end
 
-    activeAura = aura
+    refreshAppearance()
+    if presentedKey ~= target.key then
+        presentedKey = target.key
+        if gui.Enabled and localPlayer:GetAttribute("ReduceMotion") ~= true then
+            scale.Scale = 0.90
+            animation = TweenService:Create(scale,
+                TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1})
+            animation:Play()
+        end
+    end
+    return true
 end
 
-local function bindPlayer(userId)
-    local target = userId and Players:GetPlayerByUserId(userId)
-    bindCharacter(
-        target and ("player:" .. tostring(target.UserId)) or nil,
-        target and target.Character or nil
-    )
-end
-
-local function bindLastAI()
-    local folder = workspace:FindFirstChild("AISurvivors")
-    if not folder then
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
+    if integer(state.roundNumber) and state.roundNumber < latestRound then return end
+    if integer(state.roundNumber) then latestRound = state.roundNumber end
+    local mode, id, caption = selectTarget(state)
+    if not mode then
+        desired = nil
         clear()
         return
     end
-
-    local candidate = nil
-    local candidateSlot = nil
-    local aliveCount = 0
-
-    for _, model in ipairs(folder:GetChildren()) do
-        if model:IsA("Model") and model:GetAttribute("AISurvivor") == true then
-            local humanoid = model:FindFirstChildOfClass("Humanoid")
-            if humanoid and humanoid.Health > 0 then
-                aliveCount += 1
-                candidate = model
-                candidateSlot = math.max(
-                    0,
-                    math.floor(tonumber(model:GetAttribute("AISurvivorSlot")) or 0)
-                )
-                if aliveCount > 1 then
-                    break
-                end
-            end
-        end
+    desired = {
+        key = tostring(latestRound) .. ":" .. mode .. ":" .. tostring(id),
+        mode = mode, id = id, caption = caption,
+    }
+    -- One retry for split replication of the actual rig/head/enrolment.
+    -- No idle animation worker, frame callbacks, lights or emitter.
+    if not refreshTarget() and desired.key ~= retiredKey and not pendingRetry then
+        pendingRetry = true
+        task.delay(0.18, function()
+            pendingRetry = false
+            if desired then refreshTarget() end
+        end)
     end
+end))
 
-    if aliveCount == 1 and candidate then
-        bindCharacter("ai:" .. tostring(candidateSlot), candidate)
-    else
-        clear()
-    end
-end
-
-stateEvent.OnClientEvent:Connect(function(state)
-    if state.phase ~= "round" or tonumber(state.survivorsAlive) ~= 1 then
-        clear()
-        return
-    end
-
-    local userId = tonumber(state.lastSurvivorUserId)
-    if userId then
-        bindPlayer(userId)
-    elseif tonumber(state.aiSurvivors) == 1 then
-        bindLastAI()
-    else
+Players.PlayerRemoving:Connect(function(subject)
+    if active and active.subject == subject then
+        retiredKey = active.key
         clear()
     end
 end)
-
-Players.PlayerRemoving:Connect(function(player)
-    if activeKey == "player:" .. tostring(player.UserId) then
-        clear()
-    end
-end)
-
-
-local emitClock = 0
-task.spawn(function()
-    while true do
-        if not activeAura or not activeAura.Parent or not activeHighlight then
-            task.wait(0.18)
-            continue
-        end
-
-        local tier = VfxQuality.get(localPlayer:GetAttribute("VfxQualityTier"))
-        local reduced = localPlayer:GetAttribute("ReduceMotion") == true
-        local cadence = tier.DecorUpdateInterval or math.max(1 / 30, tier.UpdateInterval)
-        if reduced then
-            cadence = math.max(cadence, 0.18)
-        end
-        local dt = task.wait(cadence)
-        pulseClock += dt
-        emitClock += dt
-        local pulse = reduced
-            and 0.5
-            or ((math.sin(pulseClock * 3.4) + 1) * 0.5)
-
-        activeHighlight.FillTransparency = math.clamp(
-            0.91 - (pulse * 0.07 * tier.Scale),
-            0.78,
-            0.95
-        )
-        activeHighlight.OutlineTransparency = math.clamp(
-            0.15 - (pulse * 0.08 * tier.Scale),
-            0.02,
-            0.24
-        )
-        stroke.Transparency = math.clamp(0.24 - pulse * 0.12, 0.06, 0.28)
-
-        local light = activeAura:FindFirstChild("CrownLight")
-        if light and light:IsA("PointLight") then
-            light.Enabled = tier.Name == "High" and not reduced
-            light.Brightness = reduced and 0.72 or (0.72 + pulse * 0.42)
-        end
-
-        if tier.Name ~= "Low"
-            and not reduced
-            and emitClock >= math.max(0.45, 0.72 / tier.Scale)
-        then
-            emitClock = 0
-            local emitter = activeAura:FindFirstChild("CrownMotes")
-            if emitter and emitter:IsA("ParticleEmitter") then
-                emitter:Emit(VfxQuality.particleCount(tier.Name, 5, 2))
-            end
-        end
-    end
-end)
+localPlayer:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshAppearance)
+localPlayer:GetAttributeChangedSignal("VfxQualityTier"):Connect(refreshAppearance)
+if touch then MobileHudNotices.Changed:Connect(refreshAppearance) end
