@@ -21,6 +21,13 @@ function Cue.inApproach(along, across, heightAboveDeck, length, width)
         and heightAboveDeck >= 1.0 and heightAboveDeck <= 7.5
 end
 
+-- Suppress the sign after a player has cleared or retreated from the
+-- midpoint; keep it while stationary, near the gate, or coming back.
+function Cue.isMovingAway(along, alongVelocity)
+    return finite(along) and finite(alongVelocity) and math.abs(along) >= 5
+        and ((along >= 0 and alongVelocity >= 4) or (along < 0 and alongVelocity <= -4))
+end
+
 function Cue.readClock(raw, phase)
     if type(raw) ~= "string" then return nil, nil end
     local recorded, start, finish = raw:match("^(%a+):(%d+%.%d+):(%d+%.%d+)$")
@@ -30,7 +37,8 @@ end
 
 function Cue.caption(phase, collidable, startedAt, endsAt, now)
     if not Cue.activePhase(phase) then return nil end
-    if phase == "Raising" or (phase == "Raised" and not collidable) then
+    if phase == "Raising" or (phase == "Raised" and not collidable)
+        or (phase == "Warning" and collidable) then
         return "TOWER_SHUTTER_MOVING"
     end
     local fallback = phase == "Warning" and "TOWER_SHUTTER_GET_READY" or "TOWER_SHUTTER_JUMP"

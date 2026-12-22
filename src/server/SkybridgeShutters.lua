@@ -69,16 +69,16 @@ function SkybridgeShutters.gateFor(bridge, folder, roundNumber)
     -- Tags replicate with streamed-in gates; no descendant polling.
     CollectionService:AddTag(gate, "TowerSkybridgeShutter")
 
-    -- A flush, non-colliding warning strip is readable BEFORE the shutter
-    -- emerges from beneath the deck. This avoids an invisible late blocker
-    -- and preserves the genuine jumpable bridge collision.
+    -- Paint above the actual walking skin, not the physical collider:
+    -- MapBuilder's opaque PlatformPanel ends at physicalTop + 0.105.
+    -- The thin stripe has no touch/query/collision and never moves the gate.
     local stripe = Instance.new("Part")
     stripe.Name = "BridgeShutterWarning" .. bridge.Name
     stripe.Size = alongX
-        and Vector3.new(1.1, 0.08, width)
-        or Vector3.new(width, 0.08, 1.1)
+        and Vector3.new(1.1, 0.05, width)
+        or Vector3.new(width, 0.05, 1.1)
     stripe.CFrame = bridge.CFrame * CFrame.new(
-        0, bridge.Size.Y * 0.5 + 0.055, 0
+        0, bridge.Size.Y * 0.5 + 0.145, 0
     )
     stripe.Anchored = true
     stripe.CanCollide = false

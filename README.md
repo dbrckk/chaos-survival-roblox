@@ -1,3 +1,7 @@
+## Tower Run : la bande des portillons reste visible sur le revêtement
+
+La bande ambrée passe au-dessus du revêtement de la passerelle au lieu de rester dessous. Le compte à rebours suit l’état réel du portillon ; si la collision et l’état ne concordent pas encore, il conseille d’attendre. Le panneau se retire quand le joueur s’éloigne. Aucun changement de collision ni de durée.
+
 ## Tower Run : pas de propulsion vers une passerelle condamnée
 
 Une passerelle qui va céder ou dont le portillon est actif ne déclenche plus de propulsion, même tant que le sol est encore solide. Elle ne dépense pas le bonus de réserve ni ne fait avancer le combo. Les lumières de propulsion et les traînées déjà lancées s’effacent pour laisser place au danger. Les impulsions des passerelles ouvertes ne changent pas.

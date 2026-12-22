@@ -16,6 +16,7 @@ local roundState = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Round
 local phase, roundNumber = "waiting", nil
 local tracked = {}
 local scheduled = false
+local refreshQueued = false
 
 local PALETTE = {
     warning = Color3.fromRGB(255, 222, 155),
@@ -23,6 +24,7 @@ local PALETTE = {
 }
 
 local function actualBridge(gate)
+    if gate:GetAttribute("BridgeShutter") ~= true then return nil end
     local folder = gate.Parent
     local mechanics = folder and folder.Parent
     local arena = mechanics and mechanics.Parent
@@ -33,7 +35,8 @@ local function actualBridge(gate)
     local platforms = arena:FindFirstChild("Platforms")
     local bridge = platforms and type(bridgeName) == "string" and platforms:FindFirstChild(bridgeName)
     if not bridge or not bridge:IsA("BasePart") or not bridge.CanCollide
-        or bridge:GetAttribute("ChaosSkybridge") ~= true then return nil end
+        or bridge:GetAttribute("ChaosSkybridge") ~= true
+        or bridge:GetAttribute("CollapsePhase") ~= nil then return nil end
     return bridge
 end
 
@@ -65,8 +68,11 @@ refresh = function()
             local rel = bridge.CFrame:PointToObjectSpace(root.Position)
             local size = bridge.Size
             local alongX = size.X > size.Z
-            visible = Cue.inApproach(alongX and rel.X or rel.Z, alongX and rel.Z or rel.X,
+            local along = alongX and rel.X or rel.Z
+            local localVelocity = bridge.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity)
+            visible = Cue.inApproach(along, alongX and rel.Z or rel.X,
                 rel.Y - size.Y * 0.5, math.max(size.X, size.Z), math.min(size.X, size.Z))
+                and not Cue.isMovingAway(along, alongX and localVelocity.X or localVelocity.Z)
         end
         local sign = bundle.sign
         if sign.Enabled ~= visible then sign.Enabled = visible end
@@ -106,17 +112,25 @@ refresh = function()
     end
 end
 
+local function queueRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    task.defer(function()
+        refreshQueued = false
+        refresh()
+    end)
+end
+
 local function remove(gate)
     local bundle = tracked[gate]
     if not bundle then return end
     tracked[gate] = nil
-    if bundle.connection then bundle.connection:Disconnect() end
+    for _, connection in ipairs(bundle.connections) do connection:Disconnect() end
     bundle.sign:Destroy()
 end
 
 local function attach(gate)
-    if not gate:IsA("BasePart") or tracked[gate]
-        or gate:GetAttribute("BridgeShutter") ~= true then return end
+    if not gate:IsA("BasePart") or tracked[gate] then return end
     local sign = Instance.new("BillboardGui")
     sign.Name = "TowerTimedGateGuide"
     sign.Size = UDim2.fromOffset(164, 38)
@@ -165,10 +179,17 @@ local function attach(gate)
     rail.BorderSizePixel = 0
     rail.Parent = track
 
-    local bundle = {sign = sign, label = label, outline = outline, track = track, rail = rail}
+    local bundle = {sign = sign, label = label, outline = outline, track = track,
+        rail = rail, connections = {}}
     tracked[gate] = bundle
-    bundle.connection = gate:GetAttributeChangedSignal("ShutterPhase"):Connect(refresh)
-    refresh()
+    -- A streamed tag, collision and its clock can arrive in separate
+    -- updates. Coalesce each packet without waiting for the proximity poll.
+    for _, key in ipairs({"BridgeShutter", "BridgeName", "ShutterPhase", "ShutterClock", "ShutterRound"}) do
+        table.insert(bundle.connections, gate:GetAttributeChangedSignal(key):Connect(queueRefresh))
+    end
+    table.insert(bundle.connections, gate:GetPropertyChangedSignal("CanCollide"):Connect(queueRefresh))
+    table.insert(bundle.connections, gate.AncestryChanged:Connect(queueRefresh))
+    queueRefresh()
 end
 
 roundState.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
