@@ -864,10 +864,15 @@ ensureRenderLoop = function()
             elseif cueMode == "freeze" or cueMode == "frozen" then
                 local active = cueMode == "frozen"
                 local freezeState = freezeWarning and warningStates[freezeWarning]
-                renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId,
-                    active and "ALERT_FREEZE_ACTIVE" or "ALERT_FREEZE_INCOMING"),
-                    not active and freezeRemaining or nil,
-                    not active and freezeState and freezeState.duration or nil)
+                local remaining = freezeRemaining
+                local action = airborne and "ALERT_FREEZE_LAND" or "ALERT_FREEZE_INCOMING"
+                if active then
+                    action = "ALERT_FREEZE_ACTIVE"
+                    remaining = humanoid and WarningRules.freezeRecoveryRemaining(
+                        humanoid:GetAttribute("ChaosFreezePulseEndsAt"), serverNow)
+                end
+                renderAction("Freeze", KIND_COLORS.Freeze, CoreLocalization.text(localeId, action),
+                    remaining, not active and freezeState and freezeState.duration or nil)
             end
 
             displayedWarning = showShock and shockWarning

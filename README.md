@@ -1,3 +1,7 @@
+## Gel : voir quoi faire et combien de temps le saut reste bloqué
+
+Avant l’impulsion, le bandeau indique de rester au sol ou d’atterrir si le joueur est en l’air. Une fois gelé, il affiche le temps restant d’après l’horloge serveur. Si l’estimation expire avant la fin confirmée, « Saut bloqué » reste affiché sans chiffre. La teinte locale s’éteint hors gel et ne s’active pas en mouvement réduit. Le ralentissement, la durée et les règles de saut ne changent pas.
+
 ## Impacts : contours plus légers à afficher
 
 Les contours creux des bombes et des météores se montent seulement à portée de caméra. À distance, le repère d’impact d’origine reste visible. Leur surface graphique est plafonnée par niveau de qualité, sans réduire la taille réelle d’un contour proche ni changer le périmètre des dégâts.

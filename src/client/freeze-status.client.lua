@@ -16,7 +16,7 @@ if not tint then
     tint = Instance.new("ColorCorrectionEffect")
 end
 tint.Name = "FreezeStatusTint"
-tint.Enabled = true
+tint.Enabled = false
 tint.Brightness = 0
 tint.Contrast = 0
 tint.Saturation = 0
@@ -28,6 +28,7 @@ local humanoidConnection = nil
 local deathConnection = nil
 local frozenCharacter = nil
 local characterToken = 0
+local boundCharacter = nil
 local tintTween = nil
 local activeArmor = {}
 
@@ -67,30 +68,41 @@ local function applyFrozenVisual(character, frozen)
     end
 
     if tintTween then
-        tintTween:Cancel()
+        local previous = tintTween
         tintTween = nil
+        previous:Cancel()
     end
 
-    local properties = frozen and {
+    local reduced = player:GetAttribute("ReduceMotion") == true
+    if reduced or (not frozen and not tint.Enabled) then
+        -- Keep the armor and status card, with no full-screen pass.
+        tint.Enabled = false
+        tint.TintColor = Color3.new(1, 1, 1)
+        tint.Saturation, tint.Contrast, tint.Brightness = 0, 0, 0
+    else
+        local properties = if frozen then {
             TintColor = Color3.fromRGB(232, 246, 255),
             Saturation = -0.045,
             Contrast = 0.015,
             Brightness = 0,
-        } or {
+        } else {
             TintColor = Color3.new(1, 1, 1),
             Saturation = 0,
             Contrast = 0,
             Brightness = 0,
         }
-    if player:GetAttribute("ReduceMotion") == true then
-        -- The armor and status card still communicate freeze, without a
-        -- screen tint pulse or animated recovery in reduced motion.
-        tint.TintColor = Color3.new(1, 1, 1)
-        tint.Saturation, tint.Contrast, tint.Brightness = 0, 0, 0
-    else
-        tintTween = TweenService:Create(tint,
+        local tween = TweenService:Create(tint,
             TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
-        tintTween:Play()
+        tintTween = tween
+        tween.Completed:Once(function(playbackState)
+            if tintTween ~= tween then return end
+            tintTween = nil
+            if not frozen and playbackState == Enum.PlaybackState.Completed then
+                tint.Enabled = false
+            end
+        end)
+        tint.Enabled = true
+        tween:Play()
     end
     frozenCharacter = frozen and character or nil
 end
@@ -105,6 +117,7 @@ local function bindCharacter(character)
     if character ~= player.Character then return end
     characterToken += 1
     local token = characterToken
+    boundCharacter = character
 
     disconnectHumanoid()
     applyFrozenVisual(nil, false)
@@ -157,7 +170,8 @@ end)
 
 player.CharacterAdded:Connect(bindCharacter)
 player.CharacterRemoving:Connect(function(character)
-    if character == player.Character then
+    if character == boundCharacter then
+        boundCharacter = nil
         characterToken += 1
         disconnectHumanoid()
         applyFrozenVisual(nil, false)

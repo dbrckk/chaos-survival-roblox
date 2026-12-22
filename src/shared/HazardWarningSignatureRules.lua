@@ -230,6 +230,16 @@ function HazardWarningSignatureRules.displayTenths(remaining)
     return math.ceil(remaining * 10)
 end
 
+-- An expired or missing estimate must never imply that the server has
+-- released the jump lock. Keep the active status but hide its clock.
+function HazardWarningSignatureRules.freezeRecoveryRemaining(endsAt, now)
+    if not finitePositive(endsAt, 0) or not finitePositive(now, 0) then
+        return nil
+    end
+    local remaining = endsAt - now
+    return remaining > 0 and remaining or nil
+end
+
 -- Derive the visual rail from the same authoritative countdown, not
 -- from the time when the local player first noticed the danger.
 function HazardWarningSignatureRules.clockProgress(tenths, duration)
