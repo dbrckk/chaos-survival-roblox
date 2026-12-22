@@ -10,10 +10,11 @@ function FrozenArmorKit.count(tier, reducedMotion)
     return reducedMotion == true and math.min(count, 1) or count
 end
 
--- Sculpted patches on the FRONT and SIDES of an avatar torso.
+-- First silhouette facet sits on the back, where the normal follow camera
+-- sees it even with a one-piece budget. Other facets rise from the sides.
 -- Coordinates are normalized to the actual R6/R15 torso dimensions.
 local PATCHES = {
-    {x = 0, y = 0.03, z = -1, pitch = 18, yaw = -14, roll = -24},
+    {x = 0, y = 0.15, z = 1.12, pitch = -16, yaw = 165, roll = 18},
     {x = -0.36, y = 0.24, z = -0.9, pitch = -9, yaw = -38, roll = 24},
     {x = 0.37, y = 0.22, z = -0.9, pitch = 14, yaw = 37, roll = -27},
     {x = -0.50, y = -0.22, z = 0.25, pitch = 28, yaw = -67, roll = 15},
@@ -28,15 +29,19 @@ local COLORS = {
     Color3.fromRGB(149, 217, 246),
 }
 
+function FrozenArmorKit.torso(character)
+    if typeof(character) ~= "Instance" or not character:IsA("Model")
+        or not character.Parent then return nil end
+    local upper = character:FindFirstChild("UpperTorso")
+    if upper and upper:IsA("BasePart") then return upper end
+    local classic = character:FindFirstChild("Torso")
+    return classic and classic:IsA("BasePart") and classic or nil
+end
+
 function FrozenArmorKit.build(character, tier, reducedMotion)
     local pieces = {}
-    if typeof(character) ~= "Instance" or not character:IsA("Model")
-        or not character.Parent then
-        return pieces
-    end
-    local torso = character:FindFirstChild("UpperTorso")
-        or character:FindFirstChild("Torso")
-    if not torso or not torso:IsA("BasePart") then return pieces end
+    local torso = FrozenArmorKit.torso(character)
+    if not torso then return pieces end
 
     local count = FrozenArmorKit.count(tier, reducedMotion)
     local size = torso.Size

@@ -1,3 +1,7 @@
+## Gel : le givre reste visible sans voiler la partie
+
+Le cristal principal est placé dans le dos, face à la caméra de suivi, même en qualité basse. Le filtre bleu s’efface dès que la caméra quitte ton avatar ou que tu es éliminé. En qualité basse, en Mouvement réduit ou sous forte charge, l’avatar garde un repère de gel mais l’écran reste net. Le gel et sa durée ne changent pas.
+
 ## Tower Run : la bande des portillons reste visible sur le revêtement
 
 La bande ambrée passe au-dessus du revêtement de la passerelle au lieu de rester dessous. Le compte à rebours suit l’état réel du portillon ; si la collision et l’état ne concordent pas encore, il conseille d’attendre. Le panneau se retire quand le joueur s’éloigne. Aucun changement de collision ni de durée.
