@@ -1,3 +1,7 @@
+## Vibrations : le retour suit la commande active
+
+Avec une manette connectée à un téléphone, seul l’appareil utilisé vibre. Une vibration en cours se coupe si le joueur change de commande ou quitte la fenêtre, sans rejouer la fin du motif sur le nouvel appareil. Le sprint final passe avant le retour discret d’une collecte ou d’un dash ; un impact proche ou un résultat garde la priorité. Mouvement réduit et Vibrations désactivées restent respectés.
+
 ## Interface mobile : la survie passe devant les bonus
 
 Quand une alerte locale, une surcharge ou le sprint final prend la priorité, la barre du bas affiche un seul état lisible sur toute sa largeur. Les défis et les éclats reprennent leur place après l’urgence, sans perdre leur progression. La barre garde sa disposition lors d’un redimensionnement et ne se met pas à rebondir pour un bonus masqué.

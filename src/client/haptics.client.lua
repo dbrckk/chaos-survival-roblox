@@ -20,7 +20,8 @@ local stateEvent = remotes:WaitForChild("RoundState")
 local lastPulseAt = -math.huge
 local activeUntil = -math.huge
 local lastPriority = 0
-local activeTargets = {}
+local activeTarget
+local windowFocused = true
 local impactPhase = "waiting"
 local impactRound = nil
 local lastFinalRush = false
@@ -30,10 +31,33 @@ local dashConnection
 local watchedCharacter
 local pulseToken = 0
 
-local candidateInputs = {
-    Enum.UserInputType.Gamepad1,
-    Enum.UserInputType.Touch,
-}
+local function isGamepad(input)
+    return input and input.Value >= Enum.UserInputType.Gamepad1.Value
+        and input.Value <= Enum.UserInputType.Gamepad8.Value
+end
+
+local lastGamepad
+
+local function activeInput()
+    local lastInput = UserInputService:GetLastInputType()
+    if isGamepad(lastInput) then lastGamepad = lastInput end
+    local preferred = UserInputService.PreferredInput
+    if preferred == Enum.PreferredInput.Touch then
+        return UserInputService.TouchEnabled and Enum.UserInputType.Touch or nil
+    end
+    if preferred ~= Enum.PreferredInput.Gamepad or not UserInputService.GamepadEnabled then
+        return nil
+    end
+    if lastGamepad and UserInputService:GetGamepadConnected(lastGamepad) then
+        return lastGamepad
+    end
+    -- Stable fallback until the first input from one of the connected pads.
+    local first
+    for _, input in ipairs(UserInputService:GetConnectedGamepads()) do
+        if not first or input.Value < first.Value then first = input end
+    end
+    return first
+end
 
 local function supported(inputType, motor)
     local okVibration, vibration = pcall(
@@ -66,16 +90,44 @@ end
 
 local function stopAllMotors()
     pulseToken += 1
-    for _, target in ipairs(activeTargets) do
-        setMotor(target.inputType, Enum.VibrationMotor.Large, 0)
-        setMotor(target.inputType, Enum.VibrationMotor.Small, 0)
+    if activeTarget then
+        setMotor(activeTarget.inputType, activeTarget.motor, 0)
+        activeTarget = nil
     end
-    table.clear(activeTargets)
     activeUntil = -math.huge
 end
 
+local routedInput = activeInput()
+local function refreshRoute()
+    local input = activeInput()
+    if input ~= routedInput then
+        routedInput = input
+        -- Do not carry a delayed second beat over to a different device.
+        roundEpoch += 1
+        stopAllMotors()
+    end
+    return input
+end
+
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshRoute)
+-- refreshRoute reads current input even for deferred signal callbacks.
+UserInputService.LastInputTypeChanged:Connect(refreshRoute)
+UserInputService.GamepadConnected:Connect(refreshRoute)
+UserInputService.GamepadDisconnected:Connect(refreshRoute)
+UserInputService.WindowFocusReleased:Connect(function()
+    windowFocused = false
+    roundEpoch += 1
+    stopAllMotors()
+end)
+UserInputService.WindowFocused:Connect(function()
+    windowFocused = true
+    refreshRoute()
+end)
+
 local function pulse(strength, duration, large, priority)
-    if player:GetAttribute("HapticsDisabled") == true then return end
+    if not windowFocused or player:GetAttribute("HapticsDisabled") == true then return end
+    local input = refreshRoute()
+    if not input then return end
 
     local reducedMotion = player:GetAttribute("ReduceMotion") == true
     local now = os.clock()
@@ -84,46 +136,23 @@ local function pulse(strength, duration, large, priority)
 
     local scale = reducedMotion and 0.40 or 1
     local amount = math.clamp((tonumber(strength) or 0) * scale, 0, 1)
-    if amount <= 0 then
-        return
+    if amount <= 0 then return end
+
+    local motor = large and Enum.VibrationMotor.Large or Enum.VibrationMotor.Small
+    if not supported(input, motor) then
+        if not large or not supported(input, Enum.VibrationMotor.Small) then return end
+        motor = Enum.VibrationMotor.Small
+        amount *= 0.86
     end
 
-    local requestedMotor = large and Enum.VibrationMotor.Large or Enum.VibrationMotor.Small
-    local targets = {}
-
-    for _, inputType in ipairs(candidateInputs) do
-        local relevant = (inputType == Enum.UserInputType.Touch and UserInputService.TouchEnabled)
-            or (inputType == Enum.UserInputType.Gamepad1 and UserInputService.GamepadEnabled)
-
-        if relevant and supported(inputType, requestedMotor) then
-            table.insert(targets, {
-                inputType = inputType,
-                motor = requestedMotor,
-                amount = amount,
-            })
-        elseif relevant and large and supported(inputType, Enum.VibrationMotor.Small) then
-            table.insert(targets, {
-                inputType = inputType,
-                motor = Enum.VibrationMotor.Small,
-                amount = amount * 0.86,
-            })
-        end
-    end
-
-    -- Do not invalidate the cleanup token of an active pulse unless this pulse
-    -- can actually drive at least one motor.
-    if #targets == 0 then
-        return
-    end
-
+    -- Only interrupt the current pulse after finding a supported motor.
     stopAllMotors()
     lastPulseAt = now
     local length = math.clamp(duration, 0.03, 0.22)
-    activeUntil, lastPriority, activeTargets = now + length, priority, targets
+    activeUntil, lastPriority = now + length, priority
+    activeTarget = {inputType = input, motor = motor}
     local token = pulseToken
-    for _, target in ipairs(targets) do
-        setMotor(target.inputType, target.motor, target.amount)
-    end
+    setMotor(input, motor, amount)
 
     task.delay(length, function()
         if token == pulseToken then stopAllMotors() end
@@ -233,6 +262,7 @@ feedbackEvent.OnClientEvent:Connect(function(feedback)
         local epoch = roundEpoch
         if played and player:GetAttribute("ReduceMotion") ~= true then
             task.delay(0.145, function()
+                refreshRoute()
                 if currentOutcome(round) and roundEpoch == epoch
                     and player.Character == character
                     and player:GetAttribute("ReduceMotion") ~= true then
@@ -261,7 +291,9 @@ stateEvent.OnClientEvent:Connect(require(ReplicatedStorage.Shared.RoundSnapshotO
     local finalRush = state.phase == "round" and state.finalRush == true
     if sameLiveRound and finalRush and not lastFinalRush
         and state.botShowdown ~= true and liveCharacter() then
-        pulse(0.30, 0.08, false, 24)
+        -- The closing seconds outrank a pickup, pad or dash; a close
+        -- impact or confirmed result still wins.
+        pulse(0.30, 0.08, false, 36)
     end
     lastFinalRush = finalRush
 end))
