@@ -333,6 +333,7 @@ function D.start(ctx)
         tonumber(ctx.RoundSeconds or ctx.Config.RoundSeconds) or 1
     )
 
+    base:SetAttribute("ShrinkBoundaryRound", ctx.RoundNumber)
     base:SetAttribute("ShrinkBoundaryActive", true)
     task.spawn(function()
         local started = os.clock()
@@ -458,6 +459,7 @@ function D.start(ctx)
         OrbitalHelix.restore(helixSnapshot)
         if base and base.Parent then
             base:SetAttribute("ShrinkBoundaryActive", nil)
+            base:SetAttribute("ShrinkBoundaryRound", nil)
             base.Size = originalSize
             base.CFrame = originalCFrame
         end

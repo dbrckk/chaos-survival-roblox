@@ -1,3 +1,7 @@
+## Dangers de terrain : rebords et refuges plus lisibles
+
+Au sol, les liserés du rétrécissement préfigurent le bord dont le joueur se rapproche, sans avancer le message d’urgence. Ils ne s’affichent que pour le terrain et la manche courants. Sous forte charge mobile, le texte du rebord et le repère du refuge de lave le plus proche restent disponibles, mais les liserés et contours secondaires se coupent. Aucun changement de collision ou de dégâts.
+
 ## Défis : trois chemins pour réussir le Circuit
 
 Le HUD du Circuit affiche éclat, boost et sauts liés dans le même emplacement que l’indicateur de parkour. Les actions confirmées sont cochées et le compteur montre le meilleur enchaînement validé. Le bandeau s’efface devant les alertes mobiles prioritaires, l’Overdrive ou le sprint final. Les sursauts de récompense se coupent si le mobile réduit les effets, sans cacher la progression ni changer les gains.
