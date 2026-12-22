@@ -1,3 +1,7 @@
+## Crossroads : savoir quand une arche Flux est utilisable
+
+Les arches affichent le temps d’ouverture ou d’attente d’après l’horloge serveur. Elles tiennent compte de la recharge personnelle après un boost. L’indication « Suite » ne s’affiche que pour la bonne paire et si le temps de marche estimé laisse une marge. Les effets de réussite proches ne se rejouent pas après un retard de chargement. Les fenêtres, la poussée et le score n’ont pas changé.
+
 ## Orbital : les rampes restent lisibles, sans animer toute l’arène
 
 Les traits lumineux se limitent aux rampes proches : deux ou trois rampes maximum sur mobile, aucune en qualité basse ou en mouvement réduit. Les panneaux fixes restent disponibles sur les rampes praticables. Les célébrations de combo sont traduites et ne rejouent pas d’ancien événement lors du chargement d’une rampe. Aucun changement de trajet, de collision ou de score.

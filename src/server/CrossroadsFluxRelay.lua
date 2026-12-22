@@ -109,6 +109,7 @@ function CrossroadsFluxRelay.tryTrigger(ctx, trigger, hit, ready, epoch, now, se
         end
     end
     if player then
+        player:SetAttribute("RoundFluxRelayPersonalReadyAt", serverTime + (ready[character] - now))
         player:SetAttribute("RoundFluxWeaveCombo", tier)
         player:SetAttribute("RoundFluxWeaveNextParity",
             FluxRelayRules.nextParity(weave))

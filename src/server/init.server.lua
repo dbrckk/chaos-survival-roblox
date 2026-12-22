@@ -1255,6 +1255,7 @@ local function runDisasterSet(selected, contestants, roundSettings)
         player:SetAttribute("RoundFluxWeaveBest", 0)
         player:SetAttribute("RoundFluxWeaveNextParity", -1)
         player:SetAttribute("RoundFluxWeaveDeadline", 0)
+        player:SetAttribute("RoundFluxRelayPersonalReadyAt", 0)
         -- Crossroads mastery is earned at most once and spent at most
         -- once in this round, never carried into another arena.
         player:SetAttribute("RoundFluxJunctionBoostEarned", false)
