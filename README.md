@@ -1,3 +1,7 @@
+## Caméra mobile : une passerelle en danger reste bien visible
+
+Un obstacle peut s’estomper devant la caméra pour dégager la vue. Une passerelle cesse immédiatement de s’estomper si elle va céder ou si son portillon s’active. L’aide reprend uniquement quand le passage est rouvert et bloque encore la caméra. Aucun changement de collision ni de zoom.
+
 ## Lave : braises proches et plateformes mieux dégagées
 
 Les braises apparaissent sur la lave près de la caméra, au lieu de sortir toujours du centre. Elles s’effacent quand on prend de la hauteur ou qu’on s’éloigne. L’éclairage d’ambiance se coupe en qualité basse ou sous charge ; la surface reste visible et distingue toujours la montée rapide. La hauteur et les dégâts de la lave ne changent pas.
