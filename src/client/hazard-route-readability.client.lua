@@ -370,25 +370,25 @@ local function makeArrowPart(name, color)
     return part
 end
 
--- The SAME primary danger HUD handles Storm Harbor's server-owned
--- cargo lanes. Reuse its existing adaptive loop; no new scheduler.
-local harborArrows = nil
+-- Storm Harbor cargo and tornado retreats are mutually exclusive
+-- foreground cues. Reuse the same two pieces and adaptive loop.
+local walkArrows = nil
 
-local function hideHarborArrows()
-    if not harborArrows then return end
-    for _, part in ipairs(harborArrows) do
+local function hideWalkArrows()
+    if not walkArrows then return end
+    for _, part in ipairs(walkArrows) do
         if part and part.Parent then part.Transparency = 1 end
     end
 end
 
 local ESCAPE_INK = Color3.fromRGB(255, 242, 170)
 
-local function drawHarborExit(direction, characterRoot, tier, now, surfaceY)
-    if not harborArrows or not harborArrows[1].Parent
-        or not harborArrows[2].Parent then
-        harborArrows = {
-            makeArrowPart("LocalHarborExitLeft", ESCAPE_INK),
-            makeArrowPart("LocalHarborExitRight", ESCAPE_INK),
+local function drawWalkExit(direction, characterRoot, tier, now, surfaceY)
+    if not walkArrows or not walkArrows[1].Parent
+        or not walkArrows[2].Parent then
+        walkArrows = {
+            makeArrowPart("LocalWalkExitLeft", ESCAPE_INK),
+            makeArrowPart("LocalWalkExitRight", ESCAPE_INK),
         }
     end
     local lateral = Vector3.new(direction.Z, 0, -direction.X)
@@ -400,7 +400,7 @@ local function drawHarborExit(direction, characterRoot, tier, now, surfaceY)
     local pulse = fixed and 0 or (math.sin(now * 5) + 1) * 0.5
     local transparency = (tier.Name == "Low" and 0.35 or 0.22)
         + pulse * 0.16
-    for index, part in ipairs(harborArrows) do
+    for index, part in ipairs(walkArrows) do
         local side = index == 1 and -1 or 1
         part.CFrame = CFrame.new(origin + lateral * side * 0.52)
             * CFrame.Angles(0, yaw - side * math.rad(43), 0)
@@ -518,7 +518,7 @@ local function clearLocalGuidance()
     HazardAudioFocus.set(nil, nil, nil)
     offscreenArrow.Visible = false
     hideBlastArrows()
-    hideHarborArrows()
+    hideWalkArrows()
 end
 
 local function isParticipant()
@@ -815,11 +815,11 @@ ensureRenderLoop = function()
                 hideBlastArrows()
             end
 
-            local harborDirection, harborSurfaceY
+            local walkDirection, walkSurfaceY
             if showHarbor and humanoid then
                 local probe, surfaceY = makeWalkProbe(root, humanoid, harborGuide.band)
                 if probe then
-                    harborDirection = HarborSweepGuidance.findWalkExit(
+                    walkDirection = HarborSweepGuidance.findWalkExit(
                         harborGuide, humanoid.WalkSpeed,
                         function(direction, distance)
                             return EmergencyEscapeRules.canFollow(root.Position, direction,
@@ -827,13 +827,34 @@ ensureRenderLoop = function()
                         end,
                         probe, tier.Name == "Low" and 2 or 3
                     )
-                    harborSurfaceY = surfaceY
+                    walkSurfaceY = surfaceY
                 end
             end
-            if harborDirection then
-                drawHarborExit(harborDirection, root, tier, now, harborSurfaceY)
+            if cueMode == "tornado" and humanoid and windZone and not airborne then
+                local probe, surfaceY
+                local floorSampled = false
+                local dx, dz = TornadoWindRules.walkRetreat(root.Position, windZone.Position,
+                    humanoid.WalkSpeed, tier.Name == "Low" and 2 or 3,
+                    function(x, z, distance)
+                        local direction = Vector3.new(x, 0, z)
+                        if not EmergencyEscapeRules.canFollow(root.Position, direction,
+                            humanoid.WalkSpeed, threatCandidates, distance) then return false end
+                        -- Don't raycast if the wind geometry cannot offer
+                        -- a short escape or the path enters another impact.
+                        if not floorSampled then
+                            floorSampled = true
+                            probe, surfaceY = makeWalkProbe(root, humanoid)
+                        end
+                        return probe ~= nil and probe(direction, distance)
+                    end)
+                if dx then
+                    walkDirection, walkSurfaceY = Vector3.new(dx, 0, dz), surfaceY
+                end
+            end
+            if walkDirection then
+                drawWalkExit(walkDirection, root, tier, now, walkSurfaceY)
             else
-                hideHarborArrows()
+                hideWalkArrows()
             end
             if showCue then
                 local kind = nearestState.kind

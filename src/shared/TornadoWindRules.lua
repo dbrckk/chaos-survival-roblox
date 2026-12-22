@@ -31,4 +31,38 @@ function TornadoWindRules.showExitCue(strength, wasExposed)
     return strength >= (wasExposed and TornadoWindRules.ContactStrength or 0.15)
 end
 
+-- Determine how much uninterrupted walking reaches a quieter part of the
+-- current wind field. The caller still has to verify floor and threats.
+local ROTATIONS = {0, 35, -35, 60, -60}
+function TornadoWindRules.walkRetreat(root, marker, walkSpeed, maxProbes, canWalk)
+    if type(walkSpeed) ~= "number" or not (walkSpeed >= 6 and walkSpeed < math.huge)
+        or type(canWalk) ~= "function" then return nil end
+    local x, z = root.X - marker.X, root.Z - marker.Z
+    local radius = math.sqrt(x * x + z * z)
+    local height = root.Y - (marker.Y - TornadoWindRules.ZoneHeightOffset)
+    if not (radius > 0.1 and radius < TornadoWindRules.Radius)
+        or TornadoWindRules.strength(radius, height) < TornadoWindRules.ContactStrength then
+        return nil
+    end
+    local exposure = TornadoWindRules.verticalExposure(height)
+    -- Aim below the exit hysteresis, with a small buffer for a moving funnel.
+    local quietRadius = TornadoWindRules.Radius * (1 - 0.09 / exposure) + 2.5
+    local limit = math.min(15, walkSpeed * 0.90)
+    local probes = math.clamp(math.floor(tonumber(maxProbes) or 2), 1, 3)
+    for _, degrees in ipairs(ROTATIONS) do
+        local projection = radius * math.cos(math.rad(degrees))
+        local target = math.max(4.5, -projection + math.sqrt(
+            projection * projection + quietRadius * quietRadius - radius * radius))
+        if target <= limit then
+            local angle = math.rad(degrees)
+            local dx = (x * math.cos(angle) - z * math.sin(angle)) / radius
+            local dz = (x * math.sin(angle) + z * math.cos(angle)) / radius
+            probes -= 1
+            if canWalk(dx, dz, target) then return dx, dz end
+            if probes == 0 then return nil end
+        end
+    end
+    return nil
+end
+
 return TornadoWindRules

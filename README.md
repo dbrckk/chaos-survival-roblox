@@ -1,3 +1,7 @@
+## Tornade : un chevron vers une sortie vérifiée
+
+Si le vent te prend près du bord, le chevron peut indiquer une direction vers une zone moins exposée. Il ne s’affiche que si le trajet reste praticable à pied, sans vide, mur ni autre danger annoncé. En l’air ou sans trajet vérifiable, l’alerte reste visible sans flèche. La force et le mouvement de la tornade ne changent pas.
+
 ## Lobby : un boost se confirme sur la bonne dalle
 
 Le son et le retour visuel suivent la dalle qui a réellement propulsé le joueur. Une confirmation trop tardive ou reçue après un KO ne se rejoue pas. Les quatre dalles gardent leurs flèches mais n’émettent plus de particules en continu. La poussée et le compteur d’entraînement ne changent pas.
