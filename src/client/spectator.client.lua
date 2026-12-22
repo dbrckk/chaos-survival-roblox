@@ -208,6 +208,8 @@ local cardEntranceTween = nil
 local spectateIndex
 local viewportConnection = nil
 local cameraModeConnection = nil
+local cameraSubjectConnection = nil
+local scheduledCamera = nil
 local applyResponsive
 
 local function renderSpectatorGlyph(container, hazardId, color, transparency)
@@ -367,6 +369,24 @@ applyResponsive = function()
     end
 end
 
+-- React to native camera handoffs, including a Custom director replacing
+-- its subject without changing CameraType. Deferral coalesces our own
+-- CameraSubject write and reads the actual state after both properties settle.
+local function reconcileCamera(camera)
+    if not camera or scheduledCamera == camera then return end
+    scheduledCamera = camera
+    task.defer(function()
+        if scheduledCamera ~= camera then return end
+        scheduledCamera = nil
+        if workspace.CurrentCamera ~= camera then return end
+        if roundActive and card.Visible and not practiceMode and spectateIndex then
+            spectateIndex(false)
+        elseif restoreCamera then
+            restoreCamera()
+        end
+    end)
+end
+
 local function bindCamera()
     if viewportConnection then
         viewportConnection:Disconnect()
@@ -377,37 +397,24 @@ local function bindCamera()
         cameraModeConnection:Disconnect()
         cameraModeConnection = nil
     end
+    if cameraSubjectConnection then
+        cameraSubjectConnection:Disconnect()
+        cameraSubjectConnection = nil
+    end
     local camera = workspace.CurrentCamera
     if camera then
         viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
         cameraModeConnection = camera:GetPropertyChangedSignal("CameraType"):Connect(function()
-            -- A temporary cutscene can release the same CurrentCamera
-            -- without replacing it. Resume only once it becomes native.
-            if workspace.CurrentCamera ~= camera
-                or camera.CameraType ~= Enum.CameraType.Custom then return end
-            if roundActive and card.Visible and not practiceMode and spectateIndex then
-                spectateIndex(false)
-            elseif restoreCamera then
-                restoreCamera()
-            end
+            reconcileCamera(camera)
         end)
+        cameraSubjectConnection = camera:GetPropertyChangedSignal("CameraSubject"):Connect(function()
+            reconcileCamera(camera)
+        end)
+    elseif roundActive and card.Visible and not practiceMode and spectateIndex then
+        spectateIndex(false)
     end
     applyResponsive()
-    -- Roblox may replace CurrentCamera during streaming or a respawn.
-    -- Restore the selected spectator target immediately instead of waiting
-    -- for the next one-second RoundState update.
-    if roundActive and card.Visible then
-        task.defer(function()
-            if workspace.CurrentCamera == camera
-                and roundActive and card.Visible then
-                if practiceMode then
-                    if restoreCamera then restoreCamera() end
-                elseif spectateIndex then
-                    spectateIndex(false)
-                end
-            end
-        end)
-    end
+    reconcileCamera(camera)
 end
 
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
@@ -687,9 +694,10 @@ spectateIndex = function(advance)
     if #targets == 0 then
         targetIndex = 0
         -- Keep the previous seat in memory if a rig is briefly unloaded.
-        showLines(CoreLocalization.text(localeId,
-            player:GetAttribute("RoundParticipant") == true and "ELIMINATED_WAITING" or "JOINING_WAITING"),
-            roundSummary())
+        local alive = latestState and latestState.survivorsAlive
+        local waitingKey = type(alive) == "number" and alive > 0 and "SPECTATOR_LOADING_ARENA"
+            or (player:GetAttribute("RoundParticipant") == true and "ELIMINATED_WAITING" or "JOINING_WAITING")
+        showLines(CoreLocalization.text(localeId, waitingKey), roundSummary())
         updateNextControl(false)
         clearTargetHealth()
         restoreCamera()
@@ -712,6 +720,16 @@ spectateIndex = function(advance)
             camera.CameraSubject = hum
             ownedCamera, ownedSubject = camera, hum
         end
+    end
+
+    -- A selected seat is not necessarily the actual camera feed. Don't
+    -- label a cutscene, local spawn or another director's view as this
+    -- survivor, and don't expose their health until the subject is live.
+    if not camera or camera.CameraType ~= Enum.CameraType.Custom or camera.CameraSubject ~= hum then
+        showLines(CoreLocalization.text(localeId, "SPECTATOR_CAMERA_PAUSED"), roundSummary())
+        updateNextControl(false)
+        clearTargetHealth()
+        return
     end
 
     local displayName = tostring(target.DisplayName or CoreLocalization.text(localeId, "SURVIVOR_LABEL"))

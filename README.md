@@ -1,3 +1,7 @@
+## Spectateur : le nom et les PV suivent la caméra réelle
+
+La fiche n’affiche plus le nom ni les PV d’un survivant si la caméra montre une cinématique ou une autre vue. Quand la caméra rend la main, elle reprend le suivi sans attendre le prochain tick de manche. Si des survivants sont encore en jeu mais que leurs avatars ne sont pas chargés, le jeu le signale sans inventer une cible. Aucun changement de contrôle en partie.
+
 ## Manche : le compteur réagit aux vraies sorties
 
 Le rappel indique le passage de l’ancien au nouveau nombre de concurrents, à partir de l’état du serveur. Deux sorties rapprochées peuvent apparaître dans un même rappel ; un départ n’est plus présenté comme une élimination. L’interface ne dépend plus des avatars chargés localement. Sur mobile, le rappel cède la place aux alertes et ne s’affiche pas sur un écran trop bas.
