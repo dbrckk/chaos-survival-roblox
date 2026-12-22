@@ -1,3 +1,7 @@
+## Fin de manche : couleurs d’arène, sans flou ni filtre dans le hall
+
+La caméra garde brièvement une teinte inspirée du danger et de la palette de l’arène. Elle reste nette. Le filtre disparaît dès que la caméra quitte l’arène ou change de vue. En qualité basse, en Mouvement réduit ou sous forte charge graphique, il ne s’affiche pas.
+
 ## Traces de dangers : pas de marques suspendues dans le vide
 
 Les cratères, brûlures et traces de gel ne sont dessinés que sur une surface de l’arène réellement présente et praticable. Près d’un bord, la marque est réduite ou retirée. Si un support bouge, se ferme ou disparaît, ses traces se retirent. Le rendu des avertissements et les zones de dégâts ne changent pas.

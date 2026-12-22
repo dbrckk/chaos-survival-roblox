@@ -76,13 +76,13 @@ local function blendColor(a, b)
 end
 
 function DisasterAftermathTone.combine(ids)
-    local first = nil
-    local second = nil
-    for _, id in ipairs(ids or {}) do
+    if type(ids) ~= "table" then return nil end
+    local first, firstId, second
+    for _, id in ipairs(ids) do
         local p = DisasterAftermathTone.Profiles[id]
         if p and not first then
-            first = p
-        elseif p and first and not second and id ~= ids[1] then
+            first, firstId = p, id
+        elseif p and id ~= firstId then
             second = p
             break
         end
@@ -122,6 +122,41 @@ function DisasterAftermathTone.presentation(ids, tier, reduceMotion)
         Blur = reduceMotion and 0 or math.min(1.05, profile.Blur * scale),
         Hold = quality == "Low" and 0.45 or 0.85,
         Release = quality == "Low" and 0.45 or 0.9,
+    }
+end
+
+function DisasterAftermathTone.resultTransition(previous, result)
+    if type(previous) ~= "table" or type(result) ~= "table"
+        or previous.phase ~= "round" or result.phase ~= "result" then return false end
+    local round = result.roundNumber
+    return type(round) == "number" and round > 0 and round < math.huge
+        and round == math.floor(round) and previous.roundNumber == round
+        and type(result.arenaId) == "string" and previous.arenaId == result.arenaId
+end
+
+function DisasterAftermathTone.cameraInside(x, y, z, width, depth)
+    return math.abs(x) <= width * 0.5 + 24 and math.abs(z) <= depth * 0.5 + 24
+        and y >= -20 and y <= 140
+end
+
+-- Preserve the base lighting and the current map's palette. Never blur
+-- the players or add an optional effect on a pressured phone or Low tier.
+function DisasterAftermathTone.viewportGrade(ids, tier, touch, reduced, pressure, accent)
+    local load = tonumber(pressure) or 0
+    if reduced == true or tier == "Low" or load >= (touch and 1 or 2) then return nil end
+    local p = DisasterAftermathTone.presentation(ids, tier, false)
+    if not p then return nil end
+    local white = Color3.new(1, 1, 1)
+    local tint = p.Tint
+    if typeof(accent) == "Color3" then
+        tint = tint:Lerp(white:Lerp(accent, touch and 0.045 or 0.075), 0.22)
+    end
+    return {
+        Tint = touch and white:Lerp(tint, 0.72) or tint,
+        Contrast = math.min(touch and 0.025 or 0.04, p.Contrast),
+        Saturation = math.max(touch and -0.07 or -0.10, p.Saturation),
+        Hold = touch and 0.53 or 0.76,
+        Release = touch and 0.38 or 0.60,
     }
 end
 
