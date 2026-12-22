@@ -104,6 +104,21 @@
           "StudsPerTile": 7
         }
       }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": false,
+        "GlobalShadows": true
+      },
+      "ChaosToneMapping": {
+        "$className": "ColorGradingEffect",
+        "$properties": {
+          "TonemapperPreset": "Default",
+          "Enabled": true
+        }
+      }
     }
   }
 }

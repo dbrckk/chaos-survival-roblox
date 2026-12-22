@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLightingReadabilityRules)
+local ArenaRenderBudget = require(ReplicatedStorage.Shared.ArenaRenderBudget)
 local CloudLayer = require(script.Parent.CloudLayer)
 local ArenaPostProcessLayer = require(script.Parent.ArenaPostProcessLayer)
 local MapVisualReadiness = require(ReplicatedStorage.Shared.MapVisualReadiness)
@@ -21,20 +22,11 @@ local bloom = post.Bloom
 local depth = post.Depth
 local sunRays = post.SunRays
 
-bloom.Intensity = bloom.Intensity or 0
-bloom.Size = bloom.Size > 0 and bloom.Size or 18
-bloom.Threshold = bloom.Threshold > 0 and bloom.Threshold or 1.22
+-- No startup blur/halo before the first authored phase is applied.
+bloom.Enabled = false
+depth.Enabled = false
+sunRays.Enabled = false
 
-depth.Enabled = true
-depth.FocusDistance = depth.FocusDistance > 0 and depth.FocusDistance or 55
-depth.InFocusRadius = depth.InFocusRadius > 0 and depth.InFocusRadius or 45
-depth.NearIntensity = depth.NearIntensity or 0
-depth.FarIntensity = depth.FarIntensity or 0
-
-sunRays.Intensity = sunRays.Intensity or 0
-sunRays.Spread = sunRays.Spread > 0 and sunRays.Spread or 0.78
-
-local terrain = workspace:FindFirstChildOfClass("Terrain")
 local clouds = CloudLayer.getOrCreate()
 
 local MOODS = {
@@ -179,6 +171,7 @@ local phase = "waiting"
 local darknessActive = false
 local currentVariant = "Classic"
 local disconnectMapWatch = nil
+local watchedMap
 local refreshPending = false
 
 local function readVariant()
@@ -187,35 +180,37 @@ local function readVariant()
     return tostring(arena and arena:GetAttribute("VariantId") or "Classic")
 end
 
+local tweens = {}
+local function dress(target, duration, properties)
+    if tweens[target] then
+        tweens[target]:Cancel()
+        tweens[target] = nil
+    end
+    if not properties then return end
+    if not duration or duration <= 0 then
+        for key, value in pairs(properties) do target[key] = value end
+        return
+    end
+    local tween = TweenService:Create(target, TweenInfo.new(duration,
+        Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+    tweens[target] = tween
+    tween:Play()
+end
+
 local function applyMood(duration)
     currentVariant = readVariant()
     local mood = MOODS[currentVariant] or MOODS.Classic
     local reducedMotion = player:GetAttribute("ReduceMotion") == true
     local quality = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
+    local budget = ArenaRenderBudget.resolve(quality.Name, UserInputService.TouchEnabled,
+        player:GetAttribute("OptionalVfxPressure"), phase, reducedMotion, darknessActive)
+    local fade = reducedMotion and 0 or duration
     local roundScale = phase == "round" and 0.14 or (phase == "ready" and 0.50 or 1)
     local accessibilityScale = reducedMotion and 0.72 or 1
     local scale = roundScale * accessibilityScale
 
     local colorShiftScale = quality.Name == "Low" and 0.42
         or (quality.Name == "Medium" and 0.72 or 1)
-    -- A small halo is enough for neon; high settings previously made
-    -- cyan trim bleed over silhouettes, especially on OLED phones.
-    local bloomBase = quality.Name == "Low" and 0.035
-        or (quality.Name == "Medium" and 0.070 or 0.105)
-    local bloomPhaseScale = phase == "round" and 0.16
-        or (phase == "ready" and 0.52 or 1)
-    local bloomIntensity = bloomBase * bloomPhaseScale
-    local bloomSize = quality.Name == "Low" and 12
-        or (quality.Name == "Medium" and 18 or 24)
-    local bloomThreshold = phase == "round" and 1.48
-        or (phase == "ready" and 1.38 or 1.30)
-    local depthQualityScale = quality.Name == "Low" and 0
-        or (quality.Name == "Medium" and 0.45 or 1)
-    local depthPhaseScale = phase == "round" and 0
-        or (phase == "ready" and 0.36 or (phase == "result" and 0.72 or 1))
-    local depthMotionScale = reducedMotion and 0.45 or 1
-    local farIntensity = 0.12 * depthQualityScale * depthPhaseScale * depthMotionScale
-    local nearIntensity = 0.035 * depthQualityScale * depthPhaseScale * depthMotionScale
     -- Keep genuine material surface relief readable on Low/Medium as
     -- well as High. The disaster owner takes over during ready/round,
     -- so these scales affect only lobby, results and ambient daylight.
@@ -224,10 +219,7 @@ local function applyMood(duration)
     local environmentDiffuse = (mood.EnvironmentDiffuse or 0.30) * renderScale
     local environmentSpecular = (mood.EnvironmentSpecular or 0.70) * renderScale
     local exposure = (mood.Exposure or 0) * exposureScale
-    local sunRayIntensity = (mood.SunRays or 0.025)
-        * (phase == "round" and 0 or (phase == "ready" and 0.35 or 1))
-        * (quality.Name == "Low" and 0 or 1)
-        * accessibilityScale
+    local sunRayIntensity = budget.Rays and (mood.SunRays or 0.025) * accessibilityScale or 0
     local disasterOwnsEnvironment = phase == "round" or phase == "ready"
     local disasterOwnsPostProcess = disasterOwnsEnvironment
     local shadowSoftness = math.clamp(
@@ -258,22 +250,20 @@ local function applyMood(duration)
     local colorShiftBottom = Color3.new():Lerp(mood.ColorShiftBottom or Color3.new(), colorShiftScale)
 
     if not disasterOwnsPostProcess then
-        TweenService:Create(
-            effect,
-            TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {
-                TintColor = Color3.new(1, 1, 1):Lerp(mood.Tint, 0.34 * scale),
-                Saturation = mood.Saturation * scale,
-                Contrast = mood.Contrast * scale,
-            }
-        ):Play()
+        dress(effect, fade, {
+            TintColor = Color3.new(1, 1, 1):Lerp(mood.Tint, 0.34 * scale),
+            Saturation = mood.Saturation * scale,
+            Contrast = mood.Contrast * scale,
+        })
+    else
+        -- Stop any lobby fade before it can rewrite the disaster grade.
+        dress(effect)
     end
 
-    pcall(function()
-        Lighting.LightingStyle = Enum.LightingStyle.Realistic
-        Lighting.PrioritizeLightingQuality = quality.Name ~= "Low"
-        Lighting.GlobalShadows = quality.Name ~= "Low"
-    end)
+    -- LightingStyle and PrioritizeLightingQuality are Studio properties;
+    -- set them in the serialized place. A script-security error there
+    -- used to skip GlobalShadows entirely because all three shared a pcall.
+    if Lighting.GlobalShadows ~= budget.Shadows then Lighting.GlobalShadows = budget.Shadows end
 
     local lightingGoal = {
         Ambient = mood.Ambient,
@@ -311,69 +301,44 @@ local function applyMood(duration)
         lightingGoal.Brightness = quality.Name == "Low" and 3.0 or 2.85
     end
 
-    TweenService:Create(
-        Lighting,
-        TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        lightingGoal
-    ):Play()
+    -- Replacing the complete tween also releases the lobby's in-flight
+    -- exposure/specular/diffuse writes when juice takes those properties.
+    dress(Lighting, fade, lightingGoal)
 
     if not disasterOwnsPostProcess then
-        bloom.Enabled = true
-        sunRays.Enabled = quality.Name ~= "Low"
-
-        TweenService:Create(
-            bloom,
-            TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {
-                Intensity = bloomIntensity,
-                Size = bloomSize,
-                Threshold = bloomThreshold,
-            }
-        ):Play()
-
-        TweenService:Create(
-            sunRays,
-            TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {
-                Intensity = sunRayIntensity,
-                Spread = quality.Name == "High" and 0.82 or 0.70,
-            }
-        ):Play()
+        bloom.Enabled = budget.Bloom
+        sunRays.Enabled = budget.Rays
+        dress(bloom, budget.Bloom and fade or 0, {
+            Intensity = budget.BloomCap,
+            Size = budget.BloomSize,
+            Threshold = budget.BloomThreshold,
+        })
+        dress(sunRays, budget.Rays and fade or 0, {Intensity = sunRayIntensity, Spread = 0.78})
+        dress(atmosphere, fade, {
+            Color = mood.AtmosColor or mood.Tint,
+            Decay = mood.AtmosDecay or mood.Ambient,
+            Density = (mood.Density or 0.18) * (quality.Name == "Low" and 0.58 or 1),
+            Haze = (mood.Haze or 1.0) * (quality.Name == "Low" and 0.55 or 1),
+            Glare = (mood.Glare or 0.08) * (quality.Name == "Low" and 0 or 1),
+            Offset = (mood.AtmosOffset or 0.10) * (quality.Name == "Low" and 0.55 or 1),
+        })
+    else
+        dress(bloom)
+        dress(sunRays)
+        dress(atmosphere)
     end
 
-    TweenService:Create(
-        depth,
-        TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {
-            FocusDistance = currentVariant == "Towers" and 62
-                or (currentVariant == "Orbital" and 58 or 54),
-            InFocusRadius = phase == "round" and 72 or 46,
-            NearIntensity = nearIntensity,
-            FarIntensity = farIntensity,
-        }
-    ):Play()
-
-    if not disasterOwnsPostProcess then
-        TweenService:Create(
-            atmosphere,
-            TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {
-                Color = mood.AtmosColor or mood.Tint,
-                Decay = mood.AtmosDecay or mood.Ambient,
-                Density = (mood.Density or 0.18)
-                    * (quality.Name == "Low" and 0.58 or 1),
-                Haze = (mood.Haze or 1.0)
-                    * (quality.Name == "Low" and 0.55 or 1),
-                Glare = (mood.Glare or 0.08)
-                    * (quality.Name == "Low" and 0 or 1),
-                Offset = (mood.AtmosOffset or 0.10)
-                    * (quality.Name == "Low" and 0.55 or 1),
-            }
-        ):Play()
-    end
+    depth.Enabled = budget.Depth
+    dress(depth, budget.Depth and fade or 0, {
+        FocusDistance = currentVariant == "Towers" and 62
+            or (currentVariant == "Orbital" and 58 or 54),
+        InFocusRadius = budget.Depth and 54 or 72,
+        NearIntensity = 0,
+        FarIntensity = budget.FarIntensity,
+    })
 
     if clouds and not disasterOwnsEnvironment then
-        clouds.Enabled = quality.Name ~= "Low"
+        clouds.Enabled = budget.Clouds
         clouds.Color = mood.CloudColor or Color3.fromRGB(210, 220, 240)
         clouds.Cover = math.clamp(mood.CloudCover or 0.35, 0, 1)
         clouds.Density = math.clamp(
@@ -402,6 +367,8 @@ local function scheduleMoodRefresh()
 end
 
 local function bindMap(generated)
+    if watchedMap == generated then return end
+    watchedMap = generated
     if disconnectMapWatch then
         disconnectMapWatch()
         disconnectMapWatch = nil
@@ -415,14 +382,14 @@ end
 
 workspace.ChildAdded:Connect(function(child)
     if child.Name == "GeneratedMap" then
-        bindMap(child)
+        bindMap(workspace:FindFirstChild("GeneratedMap"))
         scheduleMoodRefresh()
     end
 end)
 
 workspace.ChildRemoved:Connect(function(child)
     if child.Name == "GeneratedMap" then
-        bindMap(nil)
+        bindMap(workspace:FindFirstChild("GeneratedMap"))
         scheduleMoodRefresh()
     end
 end)
@@ -452,6 +419,10 @@ end)
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
     applyMood(0.35)
+end)
+
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if UserInputService.TouchEnabled then applyMood(0) end
 end)
 
 bindMap(workspace:FindFirstChild("GeneratedMap"))

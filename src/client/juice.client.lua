@@ -12,6 +12,8 @@ local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local VfxQuality = require(ReplicatedStorage.Shared.VfxQuality)
 local ArenaLightingReadabilityRules = require(ReplicatedStorage.Shared.ArenaLightingReadabilityRules)
 local ArenaRoundArtRules = require(ReplicatedStorage.Shared.ArenaRoundArtRules)
+local ArenaRenderBudget = require(ReplicatedStorage.Shared.ArenaRenderBudget)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 local VisualBudgetRules = require(ReplicatedStorage.Shared.VisualBudgetRules)
 local PerformancePulseRules = require(ReplicatedStorage.Shared.PerformancePulseRules)
 local FramePacingRules = require(ReplicatedStorage.Shared.FramePacingRules)
@@ -531,6 +533,16 @@ local function activeRoundArenaVariant(expectedVariant)
     return replicated
 end
 
+-- Countdown snapshots may repeat the same authored grade. Avoid
+-- invalidating native effect properties for unchanged (float32) values.
+local function setOptic(target, property, goal)
+    local current = target[property]
+    if current == goal then return end
+    if type(current) == "number" and type(goal) == "number"
+        and math.abs(current - goal) < 0.0001 then return end
+    target[property] = goal
+end
+
 local function setMood(state)
     local phase = state.phase
     local doubleChaos = state.doubleChaos == true
@@ -545,8 +557,11 @@ local function setMood(state)
         variant, profile, vfxTier.Name, doubleChaos,
         player:GetAttribute("ReduceMotion") == true, darknessMode, phase
     )
+    local budget = ArenaRenderBudget.resolve(vfxTier.Name, UserInputService.TouchEnabled,
+        player:GetAttribute("OptionalVfxPressure"), phase, player:GetAttribute("ReduceMotion") == true,
+        darknessMode)
     if ownsRoundLook then
-        clouds.Enabled = vfxTier.Name ~= "Low"
+        setOptic(clouds, "Enabled", budget.Clouds)
         local cover, density, cloudColor
         local weather = ArenaRoundArtRules.skyWeather(ids, darknessMode)
         if weather == "Tornado" then
@@ -566,7 +581,9 @@ local function setMood(state)
         end
         cover, density, cloudColor = ArenaRoundArtRules.cloudWeather(
             grade, cover, density, cloudColor, weather == "Tornado")
-        clouds.Cover, clouds.Density, clouds.Color = cover, density, cloudColor
+        setOptic(clouds, "Cover", cover)
+        setOptic(clouds, "Density", density)
+        setOptic(clouds, "Color", cloudColor)
     end
 
     -- The disaster controller OWNS exposure/diffuse/specular during
@@ -578,13 +595,13 @@ local function setMood(state)
         ArenaLightingReadabilityRules.disasterLighting(
             phase, vfxTier.Name, doubleChaos, ids, variant)
     if exposure then
-        if Lighting.ExposureCompensation ~= exposure then
+        if math.abs(Lighting.ExposureCompensation - exposure) >= 0.0001 then
             Lighting.ExposureCompensation = exposure
         end
-        if Lighting.EnvironmentDiffuseScale ~= diffuse then
+        if math.abs(Lighting.EnvironmentDiffuseScale - diffuse) >= 0.0001 then
             Lighting.EnvironmentDiffuseScale = diffuse
         end
-        if Lighting.EnvironmentSpecularScale ~= specular then
+        if math.abs(Lighting.EnvironmentSpecularScale - specular) >= 0.0001 then
             Lighting.EnvironmentSpecularScale = specular
         end
         -- Values describe the authored target, not a screenshot/measurement.
@@ -601,20 +618,20 @@ local function setMood(state)
     end
 
     if ownsRoundLook then
-        rays.Enabled = phase == "ready" and vfxTier.RaysEnabled
-        rays.Intensity = phase == "ready" and (0.018 * vfxTier.Scale) or 0
-        rays.Spread = 0.78
+        setOptic(rays, "Enabled", budget.Rays)
+        setOptic(rays, "Intensity", budget.Rays and (0.018 * vfxTier.Scale) or 0)
+        setOptic(rays, "Spread", 0.78)
 
-        bloom.Enabled = true
-        bloom.Size = grade and grade.BloomSize or 22
-        bloom.Threshold = grade and grade.Threshold or (phase == "round" and 1.22 or 1.26)
+        setOptic(bloom, "Enabled", budget.Bloom)
+        setOptic(bloom, "Size", math.min(budget.BloomSize, grade and grade.BloomSize or budget.BloomSize))
+        setOptic(bloom, "Threshold", math.max(budget.BloomThreshold, grade and grade.Threshold or budget.BloomThreshold))
 
-        atmosphere.Glare = 0
-        atmosphere.Offset = 0.08
+        setOptic(atmosphere, "Glare", 0)
+        setOptic(atmosphere, "Offset", 0.08)
         -- Always write the current arena's distance palette. Otherwise
         -- an early round or streamed map inherits the previous map's
         -- lobby Decay even after its active weather grade arrives.
-        atmosphere.Decay = ArenaRoundArtRules.atmosphereDecay(grade, darknessMode)
+        setOptic(atmosphere, "Decay", ArenaRoundArtRules.atmosphereDecay(grade, darknessMode))
 
         roundDanger = phase == "round" and (tonumber(state.seconds) or 99) <= 5
 
@@ -625,10 +642,10 @@ local function setMood(state)
             activeAccent = profile.Accent
             secondaryAccent = secondaryProfile and secondaryProfile.Accent or nil
             activeDoubleChaos = doubleChaos
-            atmosphere.Density = grade and grade.Density or profile.Density
-            atmosphere.Haze = grade and grade.Haze or profile.Haze
-            atmosphere.Color = grade and grade.Atmosphere or profile.Atmosphere
-            bloom.Intensity = grade and grade.Bloom or profile.Bloom * vfxTier.Scale
+            setOptic(atmosphere, "Density", grade and grade.Density or profile.Density)
+            setOptic(atmosphere, "Haze", grade and grade.Haze or profile.Haze)
+            setOptic(atmosphere, "Color", grade and grade.Atmosphere or profile.Atmosphere)
+            setOptic(bloom, "Intensity", math.min(budget.BloomCap, grade and grade.Bloom or profile.Bloom * vfxTier.Scale))
             local roundParticipant = player:GetAttribute("RoundParticipant") == true
             local roundEliminated = player:GetAttribute("RoundEliminated") == true
             local targetBrightness = (roundParticipant and not roundEliminated)
@@ -645,9 +662,9 @@ local function setMood(state)
                     and -0.14 or -0.08
             end
             setHazardBrightness(targetBrightness, blackoutWindow)
-            color.Contrast = grade and grade.Contrast or profile.Contrast
-            color.Saturation = grade and grade.Saturation or profile.Saturation
-            color.TintColor = grade and grade.Tint or profile.Tint
+            setOptic(color, "Contrast", grade and grade.Contrast or profile.Contrast)
+            setOptic(color, "Saturation", grade and grade.Saturation or profile.Saturation)
+            setOptic(color, "TintColor", grade and grade.Tint or profile.Tint)
             vignette.BackgroundColor3 = profile.Accent
             local targetFov = profile.Fov
             if phase == "ready" then
@@ -657,23 +674,23 @@ local function setMood(state)
             end
             tweenCamera(targetFov, 0.24)
         elseif doubleChaos then
-            atmosphere.Density = 0.23
-            atmosphere.Haze = 1.15
-            bloom.Intensity = 0.75 * vfxTier.Scale
+            setOptic(atmosphere, "Density", 0.23)
+            setOptic(atmosphere, "Haze", 1.15)
+            setOptic(bloom, "Intensity", budget.BloomCap)
             setHazardBrightness(0, false)
-            color.Contrast = 0.16
-            color.Saturation = 0.22
-            color.TintColor = Color3.fromRGB(245, 225, 255)
+            setOptic(color, "Contrast", 0.16)
+            setOptic(color, "Saturation", 0.22)
+            setOptic(color, "TintColor", Color3.fromRGB(245, 225, 255))
             vignette.BackgroundColor3 = Color3.fromRGB(115, 15, 160)
             tweenCamera(roundDanger and 82 or 78, 0.24)
         else
-            atmosphere.Density = 0.18
-            atmosphere.Haze = 0.82
-            bloom.Intensity = 0.48 * vfxTier.Scale
+            setOptic(atmosphere, "Density", 0.18)
+            setOptic(atmosphere, "Haze", 0.82)
+            setOptic(bloom, "Intensity", budget.BloomCap)
             setHazardBrightness(0, false)
-            color.Contrast = 0.10
-            color.Saturation = 0.14
-            color.TintColor = Color3.new(1, 1, 1)
+            setOptic(color, "Contrast", 0.10)
+            setOptic(color, "Saturation", 0.14)
+            setOptic(color, "TintColor", Color3.new(1, 1, 1))
             vignette.BackgroundColor3 = Color3.fromRGB(255, 70, 35)
             tweenCamera(roundDanger and 79 or 75, 0.24)
         end
@@ -750,8 +767,11 @@ end
 player:GetAttributeChangedSignal("RoundParticipant"):Connect(refreshParticipantMood)
 player:GetAttributeChangedSignal("RoundEliminated"):Connect(refreshParticipantMood)
 player:GetAttributeChangedSignal("ReduceMotion"):Connect(refreshParticipantMood)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(function()
+    if UserInputService.TouchEnabled then refreshParticipantMood() end
+end)
 
-stateEvent.OnClientEvent:Connect(function(state)
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     if type(state) ~= "table" then return end
     local previousNumber = currentState and tonumber(currentState.roundNumber)
     local incomingNumber = tonumber(state.roundNumber)
@@ -793,7 +813,7 @@ stateEvent.OnClientEvent:Connect(function(state)
     elseif state.phase ~= "round" or (alive and alive > 1) then
         lastSurvivorAnnounced = false
     end
-end)
+end))
 
 local function celebrateCharacter(masterRound)
     local character = player.Character

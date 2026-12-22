@@ -1,3 +1,7 @@
+## Rendu : éclairage natif Realistic et effets adaptés au jeu
+
+Le niveau de rendu Realistic et le tone mapping natif sont intégrés au fichier de place. Les cinq arènes conservent leurs matériaux PBR approuvés et leurs profils de ciel, de brume et de lumière. L’image reste nette pendant la manche ; le bloom se concentre sur les hautes lumières et tombe sous charge mobile. Les transitions du hall ne réécrivent plus l’exposition ou la brume d’un danger actif. [Périmètre et validation](docs/NATIVE_RENDER_PIPELINE.md).
+
 ## Arènes : cinq signatures d’entrée
 
 Le lancement suit les lignes du décor : grille Classic, balises montantes Tower Run, axes sortants Crossroads, couronne Orbital, lignes de quai Storm Harbor. L’animation se coupe au changement de manche ou de carte. Sur mobile sous charge et en Mouvement réduit, elle se simplifie sans masquer les consignes ni ajouter d’obstacle.
