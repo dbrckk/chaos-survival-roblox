@@ -1,3 +1,7 @@
+## Noms en jeu : mêmes repères pour tous les avatars
+
+Les humains et les bots utilisent la même portée de noms et de barres de vie. Sur mobile et pendant la panne, les noms lointains se font moins envahissants ; le retour de la lumière restaure leur portée. Les réactions des bots restent masquées derrière les murs, et les noms s’adaptent dès le chargement de l’avatar sans attendre son panneau de réaction.
+
 ## Alertes de manche : le bon conseil au bon moment
 
 Les bandeaux de lave, de gravité, de panne et de sprint final s’affichent uniquement pour les joueurs encore en course, après un changement confirmé. Sur mobile, une alerte urgente peut les supprimer ; un bandeau retardé ne revient que si son conseil est toujours valable. Le mouvement réduit garde du texte fixe, sans flash. Les dangers et leurs délais ne changent pas.
