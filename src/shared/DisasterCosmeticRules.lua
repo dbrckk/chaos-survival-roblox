@@ -28,6 +28,21 @@ function DisasterCosmeticRules.tornadoDebrisCount(tier, reducedMotion, simultane
     return math.max(3, math.min(base, amount))
 end
 
+-- This budget only applies to the flying shards; the real wind
+-- perimeter and the storm silhouette are never visibility-gated here.
+function DisasterCosmeticRules.tornadoNearfieldCount(base, distance, depth, touch, pressure, resident)
+    if type(distance) ~= "number" or not (distance >= 0 and distance < math.huge)
+        or type(depth) ~= "number" or not (math.abs(depth) < math.huge) then return 0 end
+    pressure = tonumber(pressure) or 0
+    if pressure >= 2 then return 0 end
+    local reach = (touch and 74 or 112) + (resident and 12 or 0)
+    local close = resident and 25 or 18
+    if distance > reach or (distance > close and depth < distance * (resident and -0.32 or -0.12)) then
+        return 0
+    end
+    return pressure >= 1 and math.min(base, 4) or base
+end
+
 function DisasterCosmeticRules.lavaEmberRate(particleScale, reducedMotion, simultaneous)
     local scale = math.max(0, tonumber(particleScale) or 0)
     return 10 * scale * (reducedMotion == true and 0.35 or 1)

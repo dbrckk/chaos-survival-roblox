@@ -1,3 +1,7 @@
+## Tornade : contour conservé, débris réservés à la vue proche
+
+Les débris 3D suivent la caméra et se retirent quand la tornade est loin ou derrière la caméra. Sur mobile, ils se réduisent sous charge et disparaissent sous forte charge, sans retirer le contour ambré ni la silhouette de la tornade. Même si la tornade est déjà chargée à l’arrivée, le contour suit son déplacement réel. Le vent et son rayon ne changent pas.
+
 ## Gel : le givre reste visible sans voiler la partie
 
 Le cristal principal est placé dans le dos, face à la caméra de suivi, même en qualité basse. Le filtre bleu s’efface dès que la caméra quitte ton avatar ou que tu es éliminé. En qualité basse, en Mouvement réduit ou sous forte charge, l’avatar garde un repère de gel mais l’écran reste net. Le gel et sa durée ne changent pas.

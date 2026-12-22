@@ -8,10 +8,13 @@ local TornadoBoundaryRules = require(ReplicatedStorage.Shared.TornadoBoundaryRul
 local TornadoVisualBindRules = require(ReplicatedStorage.Shared.TornadoVisualBindRules)
 local DisasterVisuals = require(ReplicatedStorage.Shared.DisasterVisuals)
 local DisasterCosmeticRules = require(ReplicatedStorage.Shared.DisasterCosmeticRules)
+local RoundSnapshotOrder = require(ReplicatedStorage.Shared.RoundSnapshotOrder)
 
 local player = Players.LocalPlayer
 local stateEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundState")
 local activeDisasterCount = 1
+local phase = "waiting"
+local touch = UserInputService.TouchEnabled
 local lastRoundNumber = nil
 local activeModel = nil
 local dangerZone = nil
@@ -187,17 +190,23 @@ local function poseShard(state, center, time)
         )
 end
 
-local function buildDebris()
-    clearDebris()
-    if not activeModel or not activeModel.Parent or not middle then
-        return
+local function reconcileDebris()
+    local count = 0
+    local camera = workspace.CurrentCamera
+    if phase == "round" and activeModel and activeModel.Parent and middle and middle.Parent
+        and (not lastRoundNumber or activeModel:GetAttribute("Round") == lastRoundNumber)
+        and dangerZone and dangerZone.Parent and camera then
+        local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), touch)
+        local base = DisasterCosmeticRules.tornadoDebrisCount(
+            tier.Name, player:GetAttribute("ReduceMotion") == true, activeDisasterCount)
+        local offset = middle.Position - camera.CFrame.Position
+        count = DisasterCosmeticRules.tornadoNearfieldCount(base, offset.Magnitude,
+            offset:Dot(camera.CFrame.LookVector), touch, player:GetAttribute("OptionalVfxPressure"),
+            debrisFolder ~= nil)
     end
-
-    local tier = VfxQuality.deviceTier(player:GetAttribute("VfxQualityTier"), UserInputService.TouchEnabled)
-    local count = DisasterCosmeticRules.tornadoDebrisCount(
-        tier.Name, player:GetAttribute("ReduceMotion") == true,
-        activeDisasterCount
-    )
+    if count == #debris and (count == 0 or (debrisFolder and debrisFolder.Parent)) then return end
+    clearDebris()
+    if count == 0 then return end
 
     debrisFolder = Instance.new("Folder")
     debrisFolder.Name = "TornadoDebrisLocal"
@@ -291,7 +300,7 @@ local function bind(model)
         local parts = TornadoVisualBindRules.read(model)
         if not parts then
             lower, middle, upper, light = nil, nil, nil, nil
-            if debrisFolder then clearDebris() end
+            reconcileDebris()
             if dangerZone and ensureRenderLoop then ensureRenderLoop() end
             return
         end
@@ -301,14 +310,16 @@ local function bind(model)
             if not light or not light.Parent then
                 light = parts.MiddleFunnel:FindFirstChild("TornadoGlow")
             end
+            if dangerZone and ensureRenderLoop then ensureRenderLoop() end
             return
         end
 
+        clearDebris() -- a replacement funnel cannot retain its old shards
         lower = parts.LowerFunnel
         middle = parts.MiddleFunnel
         upper = parts.UpperFunnel
         light = middle:FindFirstChild("TornadoGlow")
-        buildDebris()
+        reconcileDebris()
         if ensureRenderLoop then ensureRenderLoop() end
     end
 
@@ -349,12 +360,7 @@ workspace.ChildRemoved:Connect(function(child)
     end
 end)
 
-findExisting()
-
-stateEvent.OnClientEvent:Connect(function(state)
-    if type(state) ~= "table" or type(state.phase) ~= "string" then
-        return
-    end
+stateEvent.OnClientEvent:Connect(RoundSnapshotOrder.observer(function(state)
     local candidate = tonumber(state.roundNumber)
     local number = candidate and candidate == candidate
         and candidate >= 1 and candidate < math.huge
@@ -363,6 +369,7 @@ stateEvent.OnClientEvent:Connect(function(state)
         return
     end
     if number then lastRoundNumber = number end
+    phase = state.phase
 
     local nextCount = 1
     if state.phase == "round" and type(state.disasterIds) == "table" then
@@ -378,25 +385,17 @@ stateEvent.OnClientEvent:Connect(function(state)
         end
         nextCount = math.max(1, count)
     end
-    if activeDisasterCount ~= nextCount then
-        activeDisasterCount = nextCount
-        if activeModel and activeModel.Parent and middle and middle.Parent then
-            -- Only optional shards are rebuilt. The moving amber boundary
-            -- remains intact regardless of Double Chaos pressure.
-            buildDebris()
-        end
-    end
-end)
+    activeDisasterCount = nextCount
+    reconcileDebris()
+end))
 
-player:GetAttributeChangedSignal("ReduceMotion"):Connect(function()
-    if activeModel and activeModel.Parent and middle and middle.Parent then
-        buildDebris()
-    end
-end)
+player:GetAttributeChangedSignal("ReduceMotion"):Connect(reconcileDebris)
+player:GetAttributeChangedSignal("OptionalVfxPressure"):Connect(reconcileDebris)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(reconcileDebris)
 
 player:GetAttributeChangedSignal("VfxQualityTier"):Connect(function()
     if activeModel and activeModel.Parent then
-        if middle then buildDebris() end
+        if middle then reconcileDebris() end
         if dangerZone then buildBoundary() end
     end
 end)
@@ -418,8 +417,9 @@ ensureRenderLoop = function()
             if not reduceMotion then
                 pulseClock += math.clamp(tonumber(dt) or 0, 0, 0.22)
             end
-            local pulse = reduceMotion and 0.5
-                or (math.sin(pulseClock * 3) + 1) * 0.5
+            reconcileDebris()
+            local animateGlow = not reduceMotion and #debris > 0
+            local pulse = animateGlow and (math.sin(pulseClock * 3) + 1) * 0.5 or 0.5
             followBoundary()
 
             if lower and middle and upper then
@@ -440,10 +440,10 @@ ensureRenderLoop = function()
                 if upper.LocalTransparencyModifier ~= fade then upper.LocalTransparencyModifier = fade end
             end
             if light and light.Parent then
-                local brightness = (reduceMotion and 0.52 or (0.48 + pulse * 0.14)) * tier.Scale
+                local brightness = (animateGlow and (0.48 + pulse * 0.14) or 0.52) * tier.Scale
                 local range = 20 + (6 * tier.Scale)
-                if light.Brightness ~= brightness then light.Brightness = brightness end
-                if light.Range ~= range then light.Range = range end
+                if math.abs(light.Brightness - brightness) > 0.014 then light.Brightness = brightness end
+                if math.abs(light.Range - range) > 0.01 then light.Range = range end
             end
 
             if middle and middle.Parent then
@@ -464,3 +464,7 @@ ensureRenderLoop = function()
     end)
 end
 if dangerZone then ensureRenderLoop() end
+
+-- A model already in Workspace on join must start its drift follower
+-- even when all descendants streamed before this controller initialized.
+findExisting()
