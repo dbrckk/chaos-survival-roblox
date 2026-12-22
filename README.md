@@ -1,3 +1,7 @@
+## Dalles de mobilité : bonus et transfert lisibles sur le terrain
+
+À Storm Harbor, les autres dalles indiquent le temps restant pour réussir le transfert. À Harbor et Classic, un bonus personnel est affiché « en réserve » pendant l’overdrive, quand il ne peut pas être dépensé. Les particules sont coupées en qualité basse ou en mouvement réduit. Aucun changement de poussée, de durée ni de récompense.
+
 ## Storm Harbor : grues animées seulement quand elles peuvent être vues
 
 Le chariot, le câble et la charge attendent que tout leur assemblage soit chargé pour bouger ensemble. Sur mobile, deux grues au plus s’animent devant la caméra. Hors du port, la boucle d’animation s’arrête ; les versions 3D fixes restent disponibles selon la qualité graphique. Le décor ne modifie ni les collisions ni le parcours.
